@@ -2531,7 +2531,8 @@ void WiiUMenuApp::launchAlbumAppletMode() {
     // Forwarders (non-0x0100) often run hbmenu/Sphaira in Full RAM; opening
     // hbmenu again in Applet Mode while suspended can black-screen.
     if (suspended != 0 && (suspended >> 48) != 0x0100u && m_dialog) {
-        std::string titleName = "Software";
+        std::string titleName =
+            nxui::I18n::instance().tr("game.software_name", "Software");
         for (const auto& app : m_allApps) {
             if (app.titleId == suspended && !app.title.empty()) {
                 titleName = app.title;
@@ -2593,7 +2594,8 @@ void WiiUMenuApp::launchAlbumFullRamMode() {
     }
     const std::uint64_t suspended = m_launcher.suspendedTitleId();
     if (suspended != 0 && m_dialog) {
-        std::string titleName = "Software";
+        std::string titleName =
+            nxui::I18n::instance().tr("game.software_name", "Software");
         for (const auto& app : m_allApps) {
             if (app.titleId == suspended && !app.title.empty()) {
                 titleName = app.title;
@@ -2777,7 +2779,8 @@ void WiiUMenuApp::activateRailTitle(std::uint64_t titleId) {
 #ifdef SWITCHU_MENU
     const std::uint64_t suspended = m_launcher.suspendedTitleId();
     if (suspended != 0 && suspended != titleId && m_dialog) {
-        std::string suspendedName = "Software";
+        std::string suspendedName =
+            nxui::I18n::instance().tr("game.software_name", "Software");
         for (const auto& app : m_allApps) {
             if (app.titleId == suspended && !app.title.empty()) {
                 suspendedName = app.title;
@@ -3403,7 +3406,9 @@ bool WiiUMenuApp::enterEditModeFromRail() {
             m_editHeldTitle = buf;
         }
     } else {
-        m_editHeldTitle = switchu::siderail::systemLabelFallback(held.systemId);
+        m_editHeldTitle = nxui::I18n::instance().tr(
+            switchu::siderail::systemLabelKey(held.systemId),
+            switchu::siderail::systemLabelFallback(held.systemId));
     }
 
     // Pin source before revealing holes so setEditRailSlotsVisible won't remount.

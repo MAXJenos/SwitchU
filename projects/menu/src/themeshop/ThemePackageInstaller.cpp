@@ -271,12 +271,16 @@ std::vector<PackageFile> listThemeFilesFromTree(const GitHubRepoSource& repo,
     try {
         root = nlohmann::json::parse(body);
     } catch (const std::exception& ex) {
-        throw std::runtime_error(std::string("Invalid GitHub tree JSON: ") + ex.what());
+        auto& i18n = nxui::I18n::instance();
+        throw std::runtime_error(i18n.tr("themeshop.themes.invalid_tree_json",
+                                         "Invalid GitHub tree JSON: ") + ex.what());
     }
 
     auto treeIt = root.find("tree");
     if (treeIt == root.end() || !treeIt->is_array())
-        throw std::runtime_error("GitHub tree response is missing entries");
+        throw std::runtime_error(nxui::I18n::instance().tr(
+            "themeshop.themes.tree_missing_entries",
+            "GitHub tree response is missing entries"));
 
     const std::string cleanRoot = trimSlashes(themePath);
     const std::string prefix = cleanRoot.empty() ? std::string() : cleanRoot + "/";
@@ -320,10 +324,14 @@ void listThemeFilesFromContentsRecursive(const GitHubRepoSource& repo,
     try {
         entries = nlohmann::json::parse(body);
     } catch (const std::exception& ex) {
-        throw std::runtime_error(std::string("Invalid GitHub contents JSON: ") + ex.what());
+        auto& i18n = nxui::I18n::instance();
+        throw std::runtime_error(i18n.tr("themeshop.themes.invalid_contents_json",
+                                         "Invalid GitHub contents JSON: ") + ex.what());
     }
     if (!entries.is_array())
-        throw std::runtime_error("GitHub contents response is not a directory listing");
+        throw std::runtime_error(nxui::I18n::instance().tr(
+            "themeshop.themes.contents_not_dir",
+            "GitHub contents response is not a directory listing"));
 
     const std::string cleanRoot = trimSlashes(rootPath);
     const std::string prefix = cleanRoot.empty() ? std::string() : cleanRoot + "/";
@@ -626,17 +634,21 @@ std::vector<PackageFile> listThemeFiles(const std::string& catalogUrl,
 }
 
 void writeFileBinary(const std::string& path, const std::string& data) {
+    auto& i18n = nxui::I18n::instance();
     std::string parent = parentDirectory(path);
     if (!parent.empty() && !ensureDirectoryRecursive(parent))
-        throw std::runtime_error("Failed to create directory: " + parent);
+        throw std::runtime_error(i18n.tr("themeshop.transfer.create_dir_failed",
+                                         "Failed to create directory: ") + parent);
 
     std::ofstream output(path, std::ios::binary | std::ios::trunc);
     if (!output)
-        throw std::runtime_error("Failed to open file for writing: " + path);
+        throw std::runtime_error(i18n.tr("themeshop.transfer.open_write_failed",
+                                         "Failed to open file for writing: ") + path);
 
     output.write(data.data(), static_cast<std::streamsize>(data.size()));
     if (!output)
-        throw std::runtime_error("Failed to write file: " + path);
+        throw std::runtime_error(i18n.tr("themeshop.transfer.write_failed",
+                                         "Failed to write file: ") + path);
 }
 
 } // namespace
@@ -684,14 +696,15 @@ ThemePackageInstaller::Result ThemePackageInstaller::run(const std::string& cata
     result.themeId = entry.id;
     result.installed = true;
     result.destinationPath = destinationRootFor(entry.id, mode);
+    auto& i18n = nxui::I18n::instance();
 
     const std::string themePath = trimSlashes(!entry.path.empty() ? entry.path : parentDirectory(entry.manifest));
     const std::string manifestPath = trimSlashes(!entry.manifest.empty() ? entry.manifest : joinPath(themePath, "theme.json"));
     if (manifestPath.empty())
-        throw std::runtime_error("Catalog entry is missing a manifest path");
+        throw std::runtime_error(i18n.tr("themeshop.themes.missing_manifest",
+                                         "Catalog entry is missing a manifest path"));
 
     if (onProgress) {
-        auto& i18n = nxui::I18n::instance();
         onProgress(mode == Mode::InstallAndApply
                        ? i18n.tr("themeshop.transfer.prepare_apply", "Preparing download + apply...")
                        : i18n.tr("themeshop.transfer.prepare_install", "Preparing download + install..."),
@@ -701,11 +714,13 @@ ThemePackageInstaller::Result ThemePackageInstaller::run(const std::string& cata
     if (pathExists(result.destinationPath))
         removeDirectoryRecursive(result.destinationPath);
     if (!ensureDirectoryRecursive(result.destinationPath))
-        throw std::runtime_error("Failed to prepare destination: " + result.destinationPath);
+        throw std::runtime_error(i18n.tr("themeshop.transfer.prepare_destination_failed",
+                                         "Failed to prepare destination: ") + result.destinationPath);
 
     const std::vector<PackageFile> files = listThemeFiles(catalogUrl, themePath, manifestPath, entry);
     if (files.empty())
-        throw std::runtime_error("Theme package contains no downloadable files");
+        throw std::runtime_error(i18n.tr("themeshop.themes.no_files",
+                                         "Theme package contains no downloadable files"));
 
     DebugLog::log("[themeshop] package file list: id=%s count=%zu root=%s",
                   entry.id.c_str(),
@@ -722,7 +737,6 @@ ThemePackageInstaller::Result ThemePackageInstaller::run(const std::string& cata
         }
         float progress = files.size() > 1 ? (float)i / (float)files.size() : 0.f;
         if (onProgress) {
-            auto& i18n = nxui::I18n::instance();
             onProgress(i18n.tr("themeshop.transfer.downloading_file", "Downloading")
                            + " " + file.relativePath + " (" + std::to_string(i + 1)
                            + "/" + std::to_string(files.size()) + ")",
@@ -734,7 +748,6 @@ ThemePackageInstaller::Result ThemePackageInstaller::run(const std::string& cata
     }
 
     if (onProgress) {
-        auto& i18n = nxui::I18n::instance();
         onProgress(mode == Mode::InstallAndApply
                        ? i18n.tr("themeshop.transfer.finalize_apply", "Finalizing install before apply...")
                        : i18n.tr("themeshop.transfer.finalize_install", "Finalizing installation..."),
@@ -744,7 +757,6 @@ ThemePackageInstaller::Result ThemePackageInstaller::run(const std::string& cata
     (void)themeshop::writeInstallStamp(result.destinationPath);
 
     result.success = true;
-    auto& i18n = nxui::I18n::instance();
     result.message = mode == Mode::InstallAndApply
         ? i18n.tr("themeshop.transfer.installed_applying", "Theme installed. Applying it now...")
         : i18n.tr("themeshop.transfer.installed", "Theme installed.");

@@ -631,7 +631,9 @@ void PaletteCustomizeScreen::drawSchematicPreview(nxui::Renderer& ren,
     }
 
     if (m_smallFont) {
-        ren.drawText("Preview", {plate.x + gap, plate.y + 2.f}, m_smallFont,
+        ren.drawText(nxui::I18n::instance().tr(
+                         "themeshop.customize.preview", "Preview"),
+                     {plate.x + gap, plate.y + 2.f}, m_smallFont,
                      text.withAlpha(0.70f), 0.62f);
     }
 }

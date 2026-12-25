@@ -30,6 +30,35 @@ bool isOfflineUpdateCheckError(const std::string& error) {
         || error.find("Network is unreachable") != std::string::npos;
 }
 
+// Raw exceptions from the clock fetch are English internal strings. Map the
+// common ones to localized, user-friendly text; keep unknown details verbatim
+// so they still help diagnose unusual failures.
+std::string localizeClockSyncError(const std::string& error) {
+    auto& i18n = nxui::I18n::instance();
+    if (isRetriableClockSyncError(error))
+        return i18n.tr("settings.system.web_time_no_network",
+                       "No internet connection.");
+    if (error.find("Couldn't connect") != std::string::npos
+        || error.find("Could not resolve") != std::string::npos
+        || error.find("Failed to connect") != std::string::npos
+        || error.find("Network is unreachable") != std::string::npos
+        || error.find("timed out") != std::string::npos
+        || error.find("Timeout") != std::string::npos) {
+        return i18n.tr("settings.system.web_time_no_connection",
+                       "Could not connect to the server.");
+    }
+    if (error.find("No Date header") != std::string::npos
+        || error.find("Date header") != std::string::npos
+        || error.find("HTTP error") != std::string::npos) {
+        return i18n.tr("settings.system.web_time_bad_response",
+                       "The server returned an invalid response.");
+    }
+    if (error.find("Unknown clock sync error") != std::string::npos)
+        return i18n.tr("settings.system.web_time_unknown_error",
+                       "Unknown clock sync error.");
+    return error;
+}
+
 } // namespace
 
 void SettingsScreen::buildTabs() {
@@ -322,7 +351,9 @@ void SettingsScreen::startWebClockSync(bool toastFailureOnly) {
             out.error = ex.what();
         } catch (...) {
             out.ok = false;
-            out.error = "Unknown clock sync error";
+            out.error = nxui::I18n::instance().tr(
+                "settings.system.web_time_unknown_error",
+                "Unknown clock sync error.");
         }
         // Don't keep nifm/sockets pinned after a one-shot clock fetch — other
         // sysmodules (Discord Activity, etc.) also need those services.
@@ -352,10 +383,11 @@ void SettingsScreen::pollClockSync() {
         const std::string prefix = i18n.tr(
             "settings.system.web_time_failed",
             "Could not sync clock from the web.");
-        if (fetched.error.empty())
+        const std::string detail = localizeClockSyncError(fetched.error);
+        if (detail.empty())
             emitClockSyncToast(prefix);
         else
-            emitClockSyncToast(prefix + " " + fetched.error);
+            emitClockSyncToast(prefix + " " + detail);
         return;
     }
 

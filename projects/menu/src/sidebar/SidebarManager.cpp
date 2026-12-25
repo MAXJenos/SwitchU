@@ -150,7 +150,8 @@ void SidebarManager::rebuildButtons(const Actions& actions) {
         auto btn = std::make_shared<AppletButton>();
         btn->setIcon(tex);
         btn->setLabelKey(labelKey, fallback);
-        btn->setAccessibilityLabel(fallback);
+        btn->setAccessibilityLabel(
+            nxui::I18n::instance().tr(labelKey, fallback));
         btn->setAccessibilityRole(
             nxui::I18n::instance().tr("accessibility.roles.button", "button"));
         btn->setAccessibilityHint(

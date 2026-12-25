@@ -5016,9 +5016,20 @@ std::string WiiUMenuApp::widgetDurationLabel(std::uint64_t seconds) const {
         return i18n.tr("widget.no_playtime", "No recent playtime");
     const std::uint64_t hours = seconds / 3600;
     const std::uint64_t minutes = (seconds % 3600) / 60;
+    auto replaceToken = [](std::string text, const char* token, const std::string& value) {
+        const std::string needle(token);
+        const auto pos = text.find(needle);
+        if (pos != std::string::npos)
+            text.replace(pos, needle.size(), value);
+        return text;
+    };
     if (hours > 0)
-        return std::to_string(hours) + " h " + std::to_string(minutes) + " min";
-    return std::to_string(std::max<std::uint64_t>(1, minutes)) + " min";
+        return replaceToken(
+            replaceToken(i18n.tr("widget.duration_hm", "{h} h {m} min"),
+                         "{h}", std::to_string(hours)),
+            "{m}", std::to_string(minutes));
+    return replaceToken(i18n.tr("widget.duration_m", "{m} min"),
+                        "{m}", std::to_string(std::max<std::uint64_t>(1, minutes)));
 }
 
 void WiiUMenuApp::refreshRecentActivityDuration() {
@@ -8280,7 +8291,8 @@ void WiiUMenuApp::activateApplication(GlossyIcon* source, AppEntry* entry,
 #ifdef SWITCHU_MENU
     const std::uint64_t suspended = m_launcher.suspendedTitleId();
     if (!skipCloseConfirm && suspended != 0 && suspended != titleId && m_dialog) {
-        std::string suspendedName = "Software";
+        std::string suspendedName =
+            nxui::I18n::instance().tr("game.software_name", "Software");
         for (const auto& app : m_allApps) {
             if (app.titleId == suspended && !app.title.empty()) {
                 suspendedName = app.title;
@@ -10782,7 +10794,9 @@ void WiiUMenuApp::buildGrid() {
                 DebugLog::log("[customize] local wallpaper import failed path=%s",
                               path.c_str());
                 m_steamGridDbPicker->setMessage(
-                    "Couldn't import wallpaper", false);
+                    nxui::I18n::instance().tr("themeshop.customize.wallpaper_import_failed",
+                                              "Couldn't import wallpaper"),
+                    false);
                 focusManager().setFocus(m_steamGridDbPicker.get());
             }
             return;
@@ -10813,8 +10827,15 @@ void WiiUMenuApp::buildGrid() {
                 browse.titleId, browse.title, query, browse.kind, true,
                 SteamGridDbPickerScreen::Source::SteamGridDb,
                 m_steamGridDbPicker->slotCols(), m_steamGridDbPicker->slotRows());
-            m_steamGridDbPicker->setMessage("Loading artwork for " + match.name + "...",
-                                            true);
+            {
+                std::string loadingText = nxui::I18n::instance().tr(
+                    "picker.loading_artwork_for", "Loading artwork for {name}...");
+                const std::string token = "{name}";
+                const auto pos = loadingText.find(token);
+                if (pos != std::string::npos)
+                    loadingText.replace(pos, token.size(), match.name);
+                m_steamGridDbPicker->setMessage(loadingText, true);
+            }
             focusManager().setFocus(m_steamGridDbPicker.get());
             ++m_steamGridDbBrowseGeneration;
             m_steamGridDbBrowseFutureGeneration = m_steamGridDbBrowseGeneration;
@@ -13746,13 +13767,13 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
                     const unsigned mod = static_cast<unsigned>(notif.payload & 0x1FFu);
                     const unsigned desc = static_cast<unsigned>((notif.payload >> 9) & 0x1FFFu);
                     char code[48]{};
-                    std::snprintf(code, sizeof(code), "Error %04u-%04u", 2000u + mod, desc);
+                    std::snprintf(code, sizeof(code), "%04u-%04u", 2000u + mod, desc);
                     auto& i18n = nxui::I18n::instance();
                     const std::string message =
                         i18n.tr("gamecard.read_failed",
                                 "The game card could not be read. Make sure it is fully "
                                 "seated, then remove and reinsert it.") +
-                        "\n" + code;
+                        "\n" + i18n.tr("gamecard.error_code", "Error") + " " + code;
                     m_dialogReturnFocus = focusManager().current();
                     m_dialog->show(i18n.tr("gamecard.read_failed_title", "Game card"),
                                    message,

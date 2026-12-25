@@ -21,15 +21,16 @@ constexpr float kThumbSize = 64.f;
 void applyChips(Item& row, bool canEdit, bool canClear, bool showEditClear = true) {
     // Keep non-empty labels so focus/hit helpers treat chips as present; ActionRow
     // hides the text whenever an icon codepoint is set.
+    auto& i18n = nxui::I18n::instance();
     row.primaryIconCp = kIconImage;
-    row.buttonLabel = "Select";
+    row.buttonLabel = i18n.tr("button.select", "Select");
     if (showEditClear) {
         // Always reserve Edit + Clear for a steady rhythm; dim when invalid.
         row.tertiaryIconCp = kIconEdit;
-        row.tertiaryButtonLabel = "Edit";
+        row.tertiaryButtonLabel = i18n.tr("button.edit", "Edit");
         row.tertiaryEnabled = canEdit;
         row.secondaryIconCp = kIconDelete;
-        row.secondaryButtonLabel = "Clear";
+        row.secondaryButtonLabel = i18n.tr("button.clear", "Clear");
         row.secondaryEnabled = canClear;
     }
 }
@@ -120,9 +121,11 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
         {
             std::string t = i18n.tr("game.artwork.custom_size", "Custom {size}");
             const auto pos = t.find("{size}");
-            row.label = (pos != std::string::npos)
-                ? t.replace(pos, 6, sizeLabel)
-                : ("Custom " + sizeLabel);
+            if (pos != std::string::npos)
+                row.label = t.replace(pos, 6, sizeLabel);
+            else
+                row.label = i18n.tr("game.artwork.custom_size_prefix", "Custom ")
+                    + sizeLabel;
         }
         ArtTarget target = currentFaceTarget(state.currentSizeIndex);
         bool hasArt = false;

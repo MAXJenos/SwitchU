@@ -85,9 +85,11 @@ void AutoThemeScreen::buildTabs() {
     {
         SettingItem it;
         it.label = i18n.tr("autotheme.mode", "Switching");
-        it.description = i18n.tr("autotheme.mode_desc",
-                                 "Off keeps your chosen theme. Manual uses fixed hours. "
-                                 "Geolocation uses your approximate location (needs internet).");
+        it.description =
+            i18n.tr("autotheme.mode_desc",
+                    "Off keeps your chosen theme. Manual uses fixed hours. ")
+            + i18n.tr("autotheme.mode_desc_geo",
+                      "Geolocation uses your approximate location (needs internet).");
         it.type = ItemType::Selector;
         it.options = {
             i18n.tr("autotheme.mode_off", "Off"),

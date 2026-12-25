@@ -27,6 +27,14 @@ const char* shortMonth(unsigned month) {
     const unsigned idx = std::clamp(month, 1u, 12u) - 1u;
     return kNames[idx];
 }
+
+std::string replaceToken(std::string text, const std::string& token,
+                         const std::string& value) {
+    const std::size_t pos = text.find(token);
+    if (pos != std::string::npos)
+        text.replace(pos, token.size(), value);
+    return text;
+}
 } // namespace
 
 DateTimeWidget::DateTimeWidget() {
@@ -64,13 +72,16 @@ void DateTimeWidget::onContentUpdate(float dt) {
     const auto& calendar = snapshot.calendar;
 
     char buf[64];
+    auto& i18n = nxui::I18n::instance();
     if (m_use12HourClock) {
         int hour = calendar.hour % 12;
         if (hour == 0)
             hour = 12;
         std::snprintf(buf, sizeof(buf), "%d:%02d", hour, calendar.minute);
         m_timeStr = buf;
-        m_ampmStr = calendar.hour >= 12 ? "PM" : "AM";
+        m_ampmStr = calendar.hour >= 12
+            ? i18n.tr("clock.pm", "PM")
+            : i18n.tr("clock.am", "AM");
     } else {
         std::snprintf(buf, sizeof(buf), "%02u:%02u",
                       static_cast<unsigned>(calendar.hour),
@@ -78,11 +89,18 @@ void DateTimeWidget::onContentUpdate(float dt) {
         m_timeStr = buf;
         m_ampmStr.clear();
     }
-    std::snprintf(buf, sizeof(buf), "%s, %s %u",
-                  shortWeekday(snapshot.additional.wday),
-                  shortMonth(calendar.month),
-                  static_cast<unsigned>(calendar.day));
-    m_dateStr = buf;
+    const unsigned wday = std::min(static_cast<unsigned>(snapshot.additional.wday), 6u);
+    const unsigned month = std::clamp(static_cast<unsigned>(calendar.month), 1u, 12u);
+    const std::string weekday = i18n.tr(
+        "clock.weekday_short." + std::to_string(wday), shortWeekday(wday));
+    const std::string monthName = i18n.tr(
+        "clock.month_short." + std::to_string(month), shortMonth(month));
+    std::string date = i18n.tr("clock.date_format", "{weekday}, {month} {day}");
+    date = replaceToken(date, "{weekday}", weekday);
+    date = replaceToken(date, "{month}", monthName);
+    date = replaceToken(date, "{day}",
+                        std::to_string(static_cast<unsigned>(calendar.day)));
+    m_dateStr = date;
 }
 
 void DateTimeWidget::onContentRender(nxui::Renderer& ren) {

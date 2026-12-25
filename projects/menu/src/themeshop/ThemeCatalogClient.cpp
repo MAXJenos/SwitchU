@@ -6,6 +6,7 @@
 
 #include <fstream>
 #include <filesystem>
+#include <nxui/core/I18n.hpp>
 #include <nxui/core/ThreadPool.hpp>
 
 #include <curlpp/Easy.hpp>
@@ -415,7 +416,8 @@ void ThemeCatalogClient::refresh(nxui::ThreadPool& pool) {
     {
         std::lock_guard<std::mutex> lk(m_mutex);
         url = m_catalogUrl;
-        m_loading.begin("Loading theme catalog...");
+        m_loading.begin(nxui::I18n::instance().tr(
+            "themeshop.community.loading", "Loading theme catalog..."));
         ++m_revision;
     }
 
@@ -430,7 +432,8 @@ void ThemeCatalogClient::refresh(nxui::ThreadPool& pool) {
             loaded.loading.fail(ex.what());
             DebugLog::log("[themeshop] catalog refresh failed: %s", ex.what());
         } catch (...) {
-            loaded.loading.fail("Unknown network error");
+            loaded.loading.fail(nxui::I18n::instance().tr(
+                "themeshop.catalog.unknown_error", "Unknown network error"));
             DebugLog::log("[themeshop] catalog refresh failed: unknown error");
         }
 
@@ -638,10 +641,20 @@ ThemeCatalogClient::Snapshot ThemeCatalogClient::loadCatalog(const std::string& 
         return lhs.id < rhs.id;
     });
 
-    if (snapshot.entries.empty())
-        snapshot.loading.succeed("Catalog is empty.");
-    else
-        snapshot.loading.succeed(std::to_string(snapshot.entries.size()) + " themes available.");
+    if (snapshot.entries.empty()) {
+        snapshot.loading.succeed(nxui::I18n::instance().tr(
+            "themeshop.catalog.empty", "Catalog is empty."));
+    } else {
+        std::string summary = nxui::I18n::instance().tr(
+            "themeshop.catalog.count", "{n} themes available.");
+        const std::string token = "{n}";
+        const std::string count = std::to_string(snapshot.entries.size());
+        if (const std::size_t pos = summary.find(token); pos != std::string::npos)
+            summary.replace(pos, token.size(), count);
+        else
+            summary = count + " " + summary;
+        snapshot.loading.succeed(std::move(summary));
+    }
 
     return snapshot;
 }

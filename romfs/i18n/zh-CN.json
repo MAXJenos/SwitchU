@@ -1,9 +1,14 @@
 {
   "common": {
     "auto": "自动",
-    "na": "N/A",
+    "na": "不适用",
     "active": "已启用",
-    "disabled": "已停用"
+    "disabled": "已停用",
+    "selected": "已选中",
+    "not_selected": "未选中",
+    "loading": "正在加载",
+    "none": "无",
+    "open": "打开"
   },
   "accessibility": {
     "speech": {
@@ -22,13 +27,15 @@
       "of": "共",
       "left_sidebar": "左侧边栏",
       "right_sidebar": "右侧边栏",
-      "user_profiles": "用户列表"
+      "user_profiles": "用户列表",
+      "menu_fallback": "菜单"
     },
     "layout": {
       "grid": "网格模式",
       "dynamic_line": "动态单行模式",
       "flip_to_line": "切换到单行视图。",
-      "flip_to_grid": "切换到网格视图。"
+      "flip_to_grid": "切换到网格视图。",
+      "cycle_orientation": "切换 HOME 屏幕方向。"
     },
     "roles": {
       "button": "按钮",
@@ -42,7 +49,11 @@
       "progress": "进度",
       "info": "信息",
       "section": "分区",
-      "widget": "小组件"
+      "widget": "小组件",
+      "gift": "礼物",
+      "choice": "选项",
+      "folder": "文件夹",
+      "menu": "菜单"
     },
     "hints": {
       "open": "按 A 打开。",
@@ -51,7 +62,11 @@
       "game_launchable": "按 A 启动。按 Plus 打开选项。按 Y 移动。按 ZL 或 ZR 切换页面。",
       "game_blocked": "按 A 查看此项目被阻止的原因。按 Plus 打开选项。",
       "widget": "按 Plus 打开小组件选项。按 Y 移动。按 Minus 切换视图。",
-      "recently_played_widget": "按 A 启动最近玩过的游戏。按 Plus 打开小组件选项。按 Y 移动。"
+      "recently_played_widget": "按 A 启动最近玩过的游戏。按 Plus 打开小组件选项。按 Y 移动。",
+      "game_launchable_rewrap": "按 A 启动。按 Plus 打开选项。按住 Plus 重新包装为礼物。按 Y 移动。按 ZL 或 ZR 切换页面。按住 ZL 或 ZR 跳到首页或末页。",
+      "game_launchable_edge": "按 A 启动。按 Plus 打开选项。按 Y 移动。按 ZL 或 ZR 切换页面。按住 ZL 或 ZR 跳到首页或末页。",
+      "game_launchable_rewrap_edge": "按 A 启动。按 Plus 打开选项。按住 Plus 重新包装为礼物。按 Y 移动。按 ZL 或 ZR 切换页面。按住 ZL 或 ZR 跳到首页或末页。",
+      "gift": "按 A 拆开。按 Plus 打开礼物选项。"
     },
     "actions": {
       "edit_mode": "用方向键选择新位置。按 A 放置或进入文件夹。按 B 取消。",
@@ -62,7 +77,8 @@
       "settings": "按上下选择分类。按 A 或右进入。按 B 关闭。",
       "themes": "按上下导航。按 A 选择。按 B 关闭。",
       "dialog": "按左右切换选项。按 A 确认。按 B 取消。",
-      "context_menu": "按上下选择。按 A 确认。按 B 关闭。"
+      "context_menu": "按上下选择。按 A 确认。按 B 关闭。",
+      "game_launchable_rewrap": "按 A 启动。按 Plus 打开选项。按住 Plus 重新包装为礼物。按 Y 移动。按 ZL 或 ZR 切换页面。按住 ZL 或 ZR 跳到首页或末页。"
     },
     "settings": {
       "tab_prefix": "标签页",
@@ -74,7 +90,9 @@
       "selector_actions": "按 A 或右打开列表。按 B 返回标签页。",
       "action_actions": "按 A 执行操作。按 B 返回标签页。",
       "action_secondary_actions": "按左右选择“选择”或“清除”。按 A 执行。按 B 返回标签页。",
-      "companion_actions": "按 A 执行。按右进入列表。按 B 关闭。"
+      "companion_actions": "按 A 执行。按右进入列表。按 B 关闭。",
+      "choice_actions": "按 A 选择。按左返回标签页。",
+      "selector_cycle_actions": "按左或右更改。按 A 打开列表。按 B 返回标签页。"
     },
     "value": {
       "label": "数值",
@@ -93,7 +111,20 @@
     "grid": {
       "empty_slot": "空位"
     },
-    "user_profile": "用户"
+    "user_profile": "用户",
+    "themeshop": {
+      "shop_branch": "按 A 或右进入。按上下切换标签页。按 B 关闭。"
+    },
+    "layout_menu": {
+      "fallback": "布局",
+      "hint": "以网格方式移动。按 A 更改。按 B 关闭。"
+    },
+    "dialog": {
+      "profile_position": "用户 {n}",
+      "position_of": "第 {n} 个，共 {total} 个",
+      "profile_summary": "按左右切换用户。按 A 确认。按 B 取消。",
+      "hints": "按左右切换。按 A 确认。按 B 取消。"
+    }
   },
   "tutorial": {
     "header": "SwitchU 教程",
@@ -158,7 +189,8 @@
     "controllers": "手柄",
     "theme_shop": "主题商店",
     "sleep": "休眠",
-    "music": "音乐"
+    "music": "音乐",
+    "power": "电源"
   },
   "hint": {
     "repeat": "重复",
@@ -175,7 +207,45 @@
     "artwork": "图片",
     "place": "放置",
     "modes": "模式",
-    "skip": "跳过"
+    "skip": "跳过",
+    "source": "来源",
+    "switch_orientation": "切换方向",
+    "clear": "清除",
+    "style": "样式",
+    "size": "大小",
+    "fit_fill": "适应/填充",
+    "crop": "裁剪",
+    "pan": "平移",
+    "zoom": "缩放",
+    "reset": "重置",
+    "done": "完成",
+    "type": "输入",
+    "erase": "删除",
+    "shift": "Shift",
+    "symbols": "符号",
+    "ok": "确定",
+    "keys": "按键",
+    "caret": "光标",
+    "select_all": "全选",
+    "show_hide": "显示/隐藏",
+    "close": "关闭",
+    "hold_close": "按住关闭",
+    "adjust": "调整",
+    "apply": "应用",
+    "back": "返回",
+    "choose_game": "选择游戏",
+    "columns_rows": "列/行",
+    "confirm": "确认",
+    "games": "游戏",
+    "info": "信息",
+    "launch": "启动",
+    "move": "移动",
+    "open": "打开",
+    "page": "页面",
+    "resize": "调整大小",
+    "resume": "继续",
+    "save": "保存",
+    "select": "选择"
   },
   "settings": {
     "tabs": {
@@ -255,7 +325,15 @@
       "region_taiwan": "中国台湾",
       "region_south_korea": "韩国",
       "auto_update": "自动更新",
-      "error_reporting": "错误报告"
+      "error_reporting": "错误报告",
+      "fast_close": "快速关闭软件",
+      "fast_close_desc": "不离开 HOME 直接关闭挂起的游戏。速度更快，但在某些设备上可能卡死。为安全起见请保持关闭。",
+      "status_deck": "主机",
+      "web_time_waiting": "正在等待时间服务空闲，随后应用。",
+      "web_time_no_network": "没有网络连接。",
+      "web_time_no_connection": "无法连接到服务器。",
+      "web_time_bad_response": "服务器返回了无效的响应。",
+      "web_time_unknown_error": "未知的时钟同步错误。"
     },
     "accessibility": {
       "voice": "语音引导",
@@ -289,7 +367,8 @@
       "hdmi_rgb_range": "HDMI RGB 范围",
       "hdmi_rgb_range_desc": "PC 显示器选“完整”，大多数电视选“有限”。",
       "full": "完整",
-      "limited": "有限"
+      "limited": "有限",
+      "headphone_warning_desc": "耳机音量过高时发出警告。确认后将其关闭；重新打开可再次显示警告。"
     },
     "display": {
       "brightness": "亮度",
@@ -312,7 +391,32 @@
       "page_translate": "滑动",
       "page_teleport": "瞬移",
       "ui_wireframe": "界面线框",
-      "ui_wireframe_desc": "显示所有 Box 组件的轮廓，用于调试布局。"
+      "ui_wireframe_desc": "显示所有 Box 组件的轮廓，用于调试布局。",
+      "orientation_button": "HOME 方向按钮",
+      "orientation_button_desc": "在 HOME 的“切换视图”旁显示方向切换按钮。",
+      "page_arrows": "页面箭头",
+      "page_arrows_desc": "在 HOME 页面旁显示箭头。ZL/ZR 仍可翻页。",
+      "page_edge_jump": "按住 ZL/ZR 跳到首/末页",
+      "page_edge_jump_desc": "按住 ZL 或 ZR 跳到 HOME 的第一页或最后一页。轻按仍只翻一页。",
+      "infinite_scroll_grid": "无限滚动 - 网格视图",
+      "infinite_scroll_grid_desc": "从第一页循环到最后一页，从最后一页循环到第一页。",
+      "infinite_scroll_line": "无限滚动 - 单行视图",
+      "infinite_scroll_line_desc": "从第一个游戏循环到最后一个，从最后一个循环到第一个。",
+      "cycle_landscape": "横屏",
+      "cycle_rot90": "竖屏（90°）",
+      "cycle_rot180": "横屏翻转（180°）",
+      "cycle_rot270": "竖屏翻转（270°）",
+      "adjust_screen_size": "调整画面大小",
+      "adjust_screen_size_desc": "当前大小：",
+      "adjust_screen_size_hint": "上下调整大小，A 保存，B 取消。",
+      "screen_size_saved": "画面大小已保存。",
+      "connect_to_tv": "连接到电视",
+      "grid_columns": "HOME 网格列数",
+      "grid_rows": "HOME 网格行数",
+      "orientation": "HOME 方向",
+      "orientation_desc": "旋转 HOME 菜单。适用于竖屏或翻转握把等设置。",
+      "separate_portrait_layout": "独立的竖屏布局",
+      "separate_portrait_layout_desc": "在竖屏模式下单独排列 HOME 图块。"
     },
     "internet": {
       "wifi_ssid": "WiFi 网络",
@@ -324,7 +428,8 @@
       "auto_app_download_desc": "这是主机原有设置。游戏更新通过任天堂网络下载，SwitchU 不会下载游戏。",
       "mac_address": "MAC 地址",
       "dns": "DNS",
-      "dns_auto": "自动 (DHCP)"
+      "dns_auto": "自动 (DHCP)",
+      "status_deck": "网络"
     },
     "steamgriddb": {
       "section": "游戏图片",
@@ -370,7 +475,71 @@
       "scan_cancelled": "图片扫描已取消。",
       "https_clock_hint": "HTTPS 失败。若主机时钟不正确，请在“设置 > 系统”中修正，可尝试“通过公共服务器同步时钟”。",
       "search_failed": "搜索失败。若 HTTPS 持续失败，请检查“设置 > 系统”中的主机时钟。",
-      "https_clock_title": "无法连接 SteamGridDB"
+      "https_clock_title": "无法连接 SteamGridDB",
+      "hero_quality_high_warn": "高画质使用全分辨率头图，可能影响 HOME 性能 / 造成卡顿。",
+      "hero_blur_preview": "预览头图背景模糊",
+      "hero_blur_preview_desc": "拖动模糊滑块时在设置界面后方预览 HOME。",
+      "scan_section": "缺失图片扫描",
+      "scan_heroes": "头图",
+      "scan_heroes_desc": "全屏背景（头图画质为关闭时跳过）。",
+      "scan_logos": "标志",
+      "scan_logos_desc": "用于单行视图的透明标志。",
+      "scan_posters": "海报图",
+      "scan_posters_desc": "用于图块的竖版封面。",
+      "scan_gridwide": "宽海报图",
+      "scan_gridwide_desc": "用于宽图块的横版网格图。",
+      "scan_none": "请至少启用一种图片类型。",
+      "storage_section": "图片存储",
+      "clear_decode_caches": "重建图片缓存",
+      "clear_decode_caches_desc": "刷新缓存的预览图；已下载的图片会保留。",
+      "clear_decode_caches_confirm": "要重建 SteamGridDB 图片缓存吗？已下载的图片会保留。",
+      "clear_decode_caches_done": "已重建 %d 个缓存图片文件。",
+      "clear_unused": "移除未使用的图片",
+      "clear_unused_desc": "删除不在游戏库中的游戏的 SteamGridDB 文件夹。",
+      "clear_unused_confirm": "要移除已不再安装的游戏的图片吗？",
+      "clear_unused_done": "已移除 %d 个未使用的图片文件夹。",
+      "clear_all": "清除所有图片",
+      "clear_all_desc": "删除所有已下载的 SteamGridDB 游戏文件夹。",
+      "clear_all_confirm": "要删除此主机上所有 SteamGridDB 图片吗？",
+      "clear_all_done": "已移除 %d 个图片文件夹。",
+      "api_key_guide": "输入您的 API 密钥",
+      "cancelled": "图片下载已取消。",
+      "need_query": "请先输入搜索名称。",
+      "search_failed_short": "SteamGridDB 搜索失败。",
+      "error_empty_response": "SteamGridDB 返回了空响应。请检查网络连接以及设置中的 API 密钥。",
+      "error_invalid_json": "SteamGridDB 响应不是有效的 JSON（{detail}）",
+      "error_parse_detail": "解析错误",
+      "error_request_failed": "SteamGridDB 请求失败",
+      "error_invalid_search": "无效的 SteamGridDB 搜索",
+      "error_invalid_game": "无效的 SteamGridDB 游戏",
+      "error_no_games": "SteamGridDB 中没有“{query}”的游戏",
+      "error_no_match": "未找到与“{query}”足够接近的游戏匹配",
+      "error_no_match_short": "未找到足够接近的游戏匹配",
+      "error_no_kind_art": "未找到带有{kind}图片的“{query}”游戏",
+      "error_no_artwork": "没有可用的图片",
+      "error_download_failed": "图片下载失败",
+      "error_decode_failed": "图片解码失败",
+      "error_save_failed": "无法保存图片",
+      "error_no_destination": "没有可用的图片目标位置",
+      "error_image_unreadable": "无法读取图片",
+      "progress_downloading": "正在下载图片...",
+      "progress_preparing_cache": "正在准备图片缓存...",
+      "progress_saving": "正在保存图片...",
+      "progress_checking": "正在检查图片...",
+      "applied": "{kind}已应用",
+      "applied_progress": "{kind} {index}/{count} 已应用",
+      "scan_starting": "正在启动 SteamGridDB 扫描...",
+      "loading_choices": "正在加载 SteamGridDB 选项...",
+      "searching_title": "正在搜索 {title}",
+      "downloading_for": "正在下载 {title} 的图片",
+      "preparing_for": "正在准备 {title} 的图片",
+      "error_key_rejected": "SteamGridDB API 密钥被拒绝",
+      "error_rate_limit": "已达到 SteamGridDB 速率限制，请稍后再试",
+      "scan_cancelled_status": "SteamGridDB 扫描已取消",
+      "scan_complete": "SteamGridDB 扫描完成",
+      "scan_summary": "找到 {matched} 组图片，缺少 {failed} 组。",
+      "search_name": "搜索名称",
+      "downloading_wallpaper": "正在下载壁纸..."
     },
     "controllers": {
       "test": "测试输入设备",
@@ -427,7 +596,11 @@
       "media_sleep": "播放媒体时休眠",
       "media_sleep_desc": "即使在播放媒体时也允许主机自动休眠。",
       "wake_power": "电源状态变化时唤醒",
-      "wake_power_desc": "连接或断开 AC 时唤醒主机。"
+      "wake_power_desc": "连接或断开 AC 时唤醒主机。",
+      "auto_sleep": "自动休眠",
+      "reboot_confirm": "重启主机？",
+      "shutdown_confirm": "关闭主机电源？",
+      "sleep_confirm": "让主机进入休眠模式？"
     },
     "theme": {
       "preset": "预设",
@@ -484,7 +657,11 @@
       "used": "已用",
       "summary": "概览",
       "details": "详情",
-      "delete": "删除"
+      "delete": "删除",
+      "homebrew_library_unavailable": "在自制软件模式下无法管理已安装的软件。",
+      "loading": "正在扫描已安装的软件...",
+      "manage_title": "管理软件",
+      "title_id": "标题 ID"
     },
     "about": {
       "version": "版本",
@@ -494,8 +671,25 @@
       "acknowledgements": "致谢",
       "acknowledgements_desc": "感谢 xortroll 在 uLaunch 项目上提供的帮助，以及在开发期间给予的支持与建议。",
       "source_code": "源代码",
-      "source_code_value": "github.com/PoloNX/SwitchU"
-    }
+      "source_code_value": "github.com/PoloNX/SwitchU",
+      "check_updates": "自动检查更新",
+      "check_updates_desc": "开机联网时在 GitHub 上检查新的 SwitchU 版本。",
+      "check_now": "检查更新",
+      "check_now_desc": "立即在 GitHub 上查找最新的 SwitchU 版本。",
+      "check_now_button": "立即检查",
+      "update_checking": "正在检查 SwitchU 更新...",
+      "update_busy": "更新检查已在运行。",
+      "update_failed": "无法检查更新。",
+      "update_failed_offline": "无法检查更新。无网络连接。",
+      "update_up_to_date": "SwitchU 已是最新版本。",
+      "update_available_title": "有可用的 SwitchU 更新",
+      "update_available_body": "版本 {version} 已发布。\n\n打开 SwitchU Manager 以下载并安装更新。",
+      "update_later": "稍后",
+      "update_dismiss": "不再提醒此版本",
+      "update_open_manager": "打开 Manager",
+      "update_dismissed_toast": "有可用更新（已关闭提醒）。"
+    },
+    "loading_tab": "正在加载此部分..."
   },
   "userselect": {
     "add_user": "添加用户",
@@ -517,7 +711,14 @@
     "set_default": "设为默认"
   },
   "game": {
-    "tile_size": "图块大小",
+    "tile_size": {
+      "preview": "预览",
+      "preview_desc": "浏览大小时查看 HOME。",
+      "standard": "标准",
+      "nonstandard": "非标准",
+      "nonstandard_note": "图片会被裁剪以适应这些尺寸。可在“图片”标签页使用“编辑”重新定位。",
+      "columns_hint": "左侧横屏 · 右侧竖屏"
+    },
     "tile_size_desc": "更改此游戏在网格中的大小。",
     "options": "软件选项",
     "data_management": "数据管理",
@@ -529,7 +730,7 @@
     "version": "版本",
     "version_unknown": "未知",
     "publisher_unknown": "未知发行商",
-    "title_id": "Title ID",
+    "title_id": "标题 ID",
     "delete_software": "删除软件",
     "delete_software_desc": "从主机删除软件。",
     "delete_gamecard_unavailable": "无法从主机中删除游戏卡带软件。",
@@ -557,8 +758,97 @@
       "icon_desc": "选择图标。",
       "clear_desc": "移除 SteamGridDB 覆盖并恢复默认。",
       "cleared": "图片已清除。",
-      "nothing_to_clear": "没有可清除的图片。"
-    }
+      "nothing_to_clear": "没有可清除的图片。",
+      "customize_hero": "自定义头图",
+      "customize_hero_desc": "裁剪并平移此游戏的头图。",
+      "customize_hero_select_hint": "按 A 调整图片",
+      "customize_hero_adjust_hints": "拖动/摇杆 平移  ·  双指/右摇杆 缩放  ·  X 裁剪  ·  Y 重置  ·  A/B 完成",
+      "hero_slot_landscape": "横屏",
+      "hero_slot_portrait": "竖屏",
+      "hero_fit_fill": "填充",
+      "hero_fit_fit": "适应",
+      "hero_missing": "没有头图",
+      "hero_saved": "头图裁剪已保存。",
+      "hero_presentation_cleared": "头图裁剪已重置为默认。",
+      "square_cover": "方形封面",
+      "square_cover_desc": "适用于 1x1 和 2x2。"
+    },
+    "artwork_tab": "图片",
+    "artwork": {
+      "icon": "图标",
+      "tile_art": "图块图片",
+      "custom_size": "自定义 {size}",
+      "standard_section": "始终显示",
+      "hero_desc": "此游戏在 HOME 上的背景头图。",
+      "logo_desc": "叠加在头图上的标志。",
+      "icon_desc": "1x1 图块与锁屏。",
+      "poster_row_desc": "单行视图及竖图图块的默认图片。",
+      "wide_poster_row_desc": "宽图图块的默认图片。",
+      "current_wide_desc": "在自定义前继承宽海报图。",
+      "current_wide_custom_desc": "覆盖此宽图尺寸的图片。",
+      "current_tall_desc": "在自定义前继承海报图。",
+      "current_tall_custom_desc": "覆盖此竖图尺寸的图片。",
+      "current_2x2_desc": "在自定义前继承图标。",
+      "current_2x2_custom_desc": "覆盖 2x2 图块的图片（锁屏仍使用 1x1）。",
+      "adjust_title": "调整图片",
+      "no_source": "没有可调整的图片。",
+      "crop_saved": "裁剪已保存。",
+      "local_title": "正在应用图片",
+      "local_applying": "正在应用本地文件...",
+      "custom_size_prefix": "自定义 "
+    },
+    "rewrap_gift": "重新包装礼物",
+    "rewrap_gift_desc": "在 HOME 上包装。按住 Plus 重新包装。",
+    "rewrap_gift_shortcut": "快捷方式：按住 Plus 重新包装。",
+    "closing": "正在关闭…",
+    "closing_software": "正在关闭软件…",
+    "gift_wrap_image": "礼物包装图片",
+    "gift_wrap_image_desc": "显示在已包装软件上的图片。",
+    "gift_wrap_image_custom_desc": "自定义包装。",
+    "gift_wrap_image_applied": "礼物包装图片已更新。",
+    "gift_wrap_image_cleared": "礼物包装图片已清除。",
+    "gift_wrap_image_bad": "无法使用该图片。",
+    "software": "此软件",
+    "software_name": "软件",
+    "switch_title": "关闭正在运行的软件？",
+    "switch_to_mid": " 以打开 ",
+    "tile_size_1x1_desc": "方形 · 图标或封面",
+    "tile_size_2x1_desc": "宽 · 宽海报图",
+    "tile_size_4x2_desc": "大宽 · 宽海报图",
+    "tile_size_2x2_desc": "大方 · 图标或封面",
+    "tile_size_2x3_desc": "竖长 · 海报图",
+    "tile_size_4x1_desc": "宽条 · 宽海报图，可能需要裁剪",
+    "tile_size_1x2_desc": "窄竖 · 海报图，可能需要裁剪",
+    "tile_size_1x3_desc": "超竖 · 海报图，可能需要裁剪",
+    "tile_size_3x2_desc": "宽块 · 宽海报图，可能需要裁剪",
+    "folders": {
+      "title": "文件夹",
+      "home": "HOME",
+      "home_desc": "在 HOME 上显示此软件。",
+      "landscape_home": "横屏 HOME",
+      "portrait_home": "竖屏 HOME",
+      "list_section": "文件夹",
+      "min_one_desc": "必需：软件必须至少保留在一个位置。",
+      "sort": "排序文件夹",
+      "sort_desc": "下方列表的顺序。",
+      "sort_az": "A - Z",
+      "sort_za": "Z - A",
+      "sort_selected": "已选中优先",
+      "sort_most": "游戏最多",
+      "sort_fewest": "游戏最少",
+      "sort_created": "创建时间",
+      "none": "还没有文件夹",
+      "none_desc": "在 HOME 上创建文件夹即可将此软件加入收藏。",
+      "full_desc": "文件夹已满。",
+      "empty_desc": "空文件夹",
+      "title_count_one": "%zu 个游戏",
+      "title_count_other": "%zu 个游戏"
+    },
+    "tile_size_standard": "标准",
+    "tile_size_nonstandard": "非标准",
+    "tile_size_nonstandard_note": "图片会被裁剪以适应这些尺寸。可在“图片”标签页使用“编辑”重新定位。",
+    "tile_size_columns_hint": "左侧横屏 · 右侧竖屏",
+    "tile_size_title": "图块大小"
   },
   "folder": {
     "create": "创建文件夹",
@@ -626,7 +916,31 @@
     "custom_icon_clear_desc": "移除自定义 SteamGridDB 封面并重新使用第一个游戏。",
     "items": "项",
     "custom_poster": "自定义竖版图",
-    "custom_poster_desc": "在 SteamGridDB 搜索竖版图。"
+    "custom_poster_desc": "在 SteamGridDB 搜索竖版图。",
+    "danger_zone": "移除",
+    "default_view": "默认文件夹视图",
+    "default_view_desc": "打开任意文件夹时使用的布局。",
+    "default_view_auto": "自动",
+    "default_view_grid": "网格",
+    "default_view_line": "单行",
+    "move": "移动",
+    "page_added": "页面已添加",
+    "style_none": "无",
+    "custom_poster_set_desc": "单行视图中此文件夹已启用 SteamGridDB 海报图。",
+    "custom_hero": "自定义头图",
+    "custom_hero_desc": "在 SteamGridDB 中搜索头图背景。",
+    "custom_hero_set_desc": "在 HOME 及文件夹内，此文件夹已启用 SteamGridDB 头图。",
+    "customize_hero_desc": "裁剪并平移此文件夹的头图。",
+    "override_title_heroes": "覆盖游戏头图",
+    "override_title_heroes_desc": "文件夹内所有项目都使用文件夹头图。",
+    "tile_size": "图块大小",
+    "tile_size_desc": "更改文件夹在 HOME 上的图块大小。",
+    "tile_size_1x1_desc": "方形 · 图标或封面",
+    "tile_size_2x1_desc": "宽 · 宽海报图",
+    "tile_size_4x2_desc": "大宽 · 宽海报图",
+    "tile_size_2x2_desc": "大方 · 图标或封面",
+    "tile_size_2x3_desc": "竖长 · 海报图",
+    "steamgriddb": "SteamGridDB"
   },
   "add": {
     "title": "添加"
@@ -653,7 +967,9 @@
     "error_title": "小组件错误",
     "save_error": "无法保存小组件的更改。",
     "no_assets_title": "没有小组件图片",
-    "no_assets_desc": "请将 PNG、JPG、WebP 或 GIF 文件添加到 sdmc:/config/SwitchU/widgets/assets/ 或当前主题的 widgets 文件夹。"
+    "no_assets_desc": "请将 PNG、JPG、WebP 或 GIF 文件添加到 sdmc:/config/SwitchU/widgets/assets/ 或当前主题的 widgets 文件夹。",
+    "duration_hm": "{h} 小时 {m} 分钟",
+    "duration_m": "{m} 分钟"
   },
   "controller_test": {
     "title": "手柄测试",
@@ -702,7 +1018,8 @@
     "en-GB": "英式英语",
     "fr-CA": "法语（加拿大）",
     "es-419": "西班牙语（拉丁美洲）",
-    "pt-BR": "葡萄牙语（巴西）"
+    "pt-BR": "葡萄牙语（巴西）",
+    "hu-HU": "匈牙利语"
   },
   "error": {
     "title": "无法启动",
@@ -710,7 +1027,8 @@
     "needs_verify": "游戏数据需要验证。",
     "needs_update": "有必需的更新可用。",
     "no_contents": "游戏数据缺失。",
-    "cannot_launch": "无法启动此游戏。"
+    "cannot_launch": "无法启动此游戏。",
+    "operation_failed": "操作失败"
   },
   "button": {
     "ok": "OK",
@@ -731,7 +1049,12 @@
     "search": "搜索",
     "manage": "管理",
     "stop": "停止",
-    "pair": "配对"
+    "pair": "配对",
+    "edit": "编辑",
+    "save": "保存",
+    "rewrap": "重新包装",
+    "clear": "清除",
+    "remove": "移除"
   },
   "themeshop": {
     "source": {
@@ -739,7 +1062,8 @@
       "custom": "自定义",
       "community": "社区",
       "options": "选项",
-      "unknown": "未知"
+      "unknown": "未知",
+      "shop": "商店"
     },
     "tabs": {
       "installed": "已安装",
@@ -747,7 +1071,10 @@
       "options": "选项",
       "sounds": "声音",
       "interface": "界面",
-      "lock_screen": "锁屏"
+      "lock_screen": "锁屏",
+      "customize": "自定义",
+      "icons": "图标",
+      "themes": "主题"
     },
     "options": {
       "action_hints": "操作提示",
@@ -793,7 +1120,26 @@
       "frame_tap_engaged": "Frame Tap 已启用",
       "frame_tap_engaged_desc": "Frame Tap 串流期间保持不变。断开连接后可更改。",
       "icon_contrast": "自适应图标对比度",
-      "icon_contrast_desc": "单行带头图时，HOME 图标匹配界面。"
+      "icon_contrast_desc": "单行带头图时，HOME 图标匹配界面。",
+      "gift_wrap": "新安装的软件包装为礼物",
+      "gift_wrap_desc": "新软件会显示为礼物。",
+      "remember_menu_position": "记住菜单中的位置",
+      "remember_menu_position_desc": "重新打开设置、主题商店、游戏或文件夹选项时停留在上次的标签页。",
+      "background_shapes": "动态背景形状",
+      "background_shapes_desc": "显示或隐藏背景图上的动态形状。",
+      "lock_sign_in": "登录保护",
+      "lock_sign_in_desc": "离开锁定界面需要输入 PIN、密码、图案或按键组合。",
+      "lock_sign_in_change": "更改登录方式",
+      "lock_sign_in_change_desc": "为当前方式重新输入新的密钥。",
+      "lock_sign_in_guard": "更改设置需要登录",
+      "lock_sign_in_guard_desc": "更改或关闭登录保护前需要输入密钥。",
+      "lock_sign_in_failsafe": "忘记登录信息？",
+      "lock_sign_in_failsafe_desc": "删除 SD 卡上的 sdmc:/config/SwitchU/lock_auth.bin，然后重新打开 HOME。",
+      "lock_sign_in_failsafe_info": "lock_auth.bin",
+      "auto_theme": "自动主题",
+      "auto_theme_desc": "在白天主题和夜晚主题之间自动切换。",
+      "hide_siderails": "隐藏侧边栏",
+      "hide_siderails_desc": "隐藏两侧的侧边栏。各个系统按钮的隐藏设置会保留。"
     },
     "badge": {
       "icons": "图标",
@@ -841,7 +1187,9 @@
       "apply": "应用主题",
       "remove": "移除主题",
       "remove_confirm": "要从主机中移除此主题吗？",
-      "remove_confirm_yes": "移除"
+      "remove_confirm_yes": "移除",
+      "cover_single": "按 A 全屏打开此截图。",
+      "sound_bundled": "内置"
     },
     "community": {
       "title": "浏览主题",
@@ -888,7 +1236,21 @@
       "installed_applying": "主题已安装。正在应用...",
       "installed": "主题已安装。",
       "installed_applied": "主题已安装并应用。",
-      "installed_apply_failed": "主题已安装，但无法自动应用。"
+      "installed_apply_failed": "主题已安装，但无法自动应用。",
+      "cancelled": "已取消",
+      "network_not_ready": "网络连接尚未就绪。请检查网络连接后重试。",
+      "network_check_failed": "无法检查网络连接状态，请重试。",
+      "http_error": "HTTP 错误 {code}",
+      "http_failed": "HTTPS 请求失败。请检查网络连接后重试。",
+      "dns_failed": "无法解析服务器地址。请检查网络连接。",
+      "timeout": "连接超时，请重试。",
+      "connect_failed": "无法连接到服务器，请重试。",
+      "network_unreachable": "网络不可达。请检查网络连接。",
+      "ssl_failed": "安全连接失败。请检查主机时钟后重试。",
+      "open_write_failed": "无法打开文件进行写入：",
+      "write_failed": "无法写入文件：",
+      "create_dir_failed": "无法创建目录：",
+      "prepare_destination_failed": "无法准备安装目标位置："
     },
     "preview": {
       "loading": "正在加载截图...",
@@ -920,15 +1282,139 @@
       "prepare_download": "正在准备下载图标包...",
       "finalize_download": "正在完成图标包安装...",
       "fallback": "缺失的图标将回退为默认图标。",
-      "apply_hint": "应用后立即切换侧边栏图标。"
+      "apply_hint": "应用后立即切换侧边栏图标。",
+      "applied": "图标包已应用。",
+      "builtin_hint": "内置图标包：按“应用”即可使用。内置图标包无法移除。",
+      "cover_single": "按 A 查看大图，然后按“应用”切换图标。",
+      "custom_tint": "自定义色调",
+      "flatten": "纯色",
+      "grayscale": "灰度",
+      "match_theme": "跟随主题",
+      "preview_loading": "正在加载预览...",
+      "preview_missing": "无预览",
+      "preview_unavailable": "预览不可用",
+      "shop_item": "图标商店",
+      "subtitle_installed": "此主机上的图标包。",
+      "subtitle_shop": "从目录下载图标包。",
+      "tint_hue": "色相",
+      "tint_saturation": "饱和度",
+      "tint_lightness": "亮度",
+      "title_installed": "已安装的图标",
+      "title_shop": "图标商店",
+      "invalid_id": "无效的图标包 ID：",
+      "no_files": "图标包中没有可下载的文件",
+      "no_files_produced": "图标包下载未生成任何文件",
+      "default_name": "默认",
+      "author_pack": "图标包"
+    },
+    "sort": {
+      "newest": "最新",
+      "alpha": "A-Z"
+    },
+    "count": {
+      "theme_one": "1 个主题",
+      "themes": "个主题",
+      "icon_pack_one": "1 个图标包",
+      "icon_packs": "个图标包"
+    },
+    "customize": {
+      "page": "页面",
+      "page_desc": "背景壁纸或配色。",
+      "page_background": "背景",
+      "page_palette": "配色",
+      "page_wallpaper_font": "壁纸与字体",
+      "override_background": "覆盖当前主题",
+      "override_background_desc": "在当前主题之上使用您的壁纸。应用主题时会关闭此项。",
+      "override_palette": "覆盖当前主题",
+      "override_palette_desc": "在当前主题之上使用您的颜色和亮/暗模式。应用主题时会关闭此项。",
+      "theme_mode": "主题模式",
+      "theme_mode_desc": "自定义配色的亮色或暗色界面外观。",
+      "mode_dark": "暗色",
+      "mode_light": "亮色",
+      "wallpaper": "壁纸",
+      "home_landscape": "主屏幕（横屏）",
+      "home_landscape_desc": "主壁纸。在自定义前其他槽位会继承它。",
+      "home_portrait": "主屏幕（竖屏）",
+      "home_portrait_desc": "为空时继承主屏幕横屏壁纸。",
+      "lock_landscape": "锁屏（横屏）",
+      "lock_landscape_desc": "为空时继承主屏幕横屏壁纸。",
+      "lock_portrait": "锁屏（竖屏）",
+      "lock_portrait_desc": "继承锁屏横屏壁纸，其次主屏幕壁纸。",
+      "ui_font": "界面字体",
+      "ui_font_desc": "HOME 菜单和标签使用的字体。留空则跟随当前主题。",
+      "font_theme": "主题默认",
+      "palette": "颜色",
+      "palette_color": "颜色",
+      "palette_color_desc": "要编辑的主题颜色。",
+      "palette_adjust_title": "自定义配色",
+      "wallpaper_adjust_title": "自定义壁纸",
+      "wallpaper_missing": "还没有壁纸",
+      "color_cursor": "光标",
+      "color_cursor_desc": "焦点环和选择框。",
+      "color_accent": "强调色",
+      "color_accent_desc": "高亮和强调元素。",
+      "color_background": "背景",
+      "color_background_desc": "主面板背景。",
+      "color_bg_accent": "背景强调色",
+      "color_bg_accent_desc": "次级背景色调。",
+      "color_shapes": "形状",
+      "color_shapes_desc": "动态背景形状。",
+      "hue": "色相",
+      "sat": "饱和度",
+      "light": "亮度",
+      "reset_palette": "重置配色",
+      "reset_palette_desc": "清除已保存的颜色并使用当前主题。",
+      "tab_home_land": "主屏（横）",
+      "tab_home_port": "主屏（竖）",
+      "tab_lock_land": "锁屏（横）",
+      "tab_lock_port": "锁屏（竖）",
+      "wallpaper_import_failed": "无法导入壁纸",
+      "wallpaper_applied": "壁纸已应用",
+      "wallpaper_save_failed": "无法保存壁纸",
+      "wallpaper_apply_failed": "无法应用壁纸",
+      "preview": "预览"
+    },
+    "themes": {
+      "empty_installed_hint": "切换到“商店”浏览并下载主题。",
+      "shop_item": "主题商店",
+      "subtitle_installed": "此主机上的主题。",
+      "subtitle_shop": "从目录下载主题。",
+      "title_installed": "已安装的主题",
+      "title_shop": "主题商店",
+      "invalid_tree_json": "无效的 GitHub 树 JSON：",
+      "tree_missing_entries": "GitHub 树响应缺少条目",
+      "invalid_contents_json": "无效的 GitHub 内容 JSON：",
+      "contents_not_dir": "GitHub 内容响应不是目录列表",
+      "missing_manifest": "目录条目缺少清单路径",
+      "no_files": "主题包中没有可下载的文件"
+    },
+    "catalog": {
+      "unknown_error": "未知网络错误",
+      "empty": "目录为空。",
+      "count": "{n} 个主题可用。"
+    },
+    "clock": {
+      "no_date_header": "未收到 Date 响应头：{url}",
+      "bad_date_header": "无法解析 Date 响应头：{value}",
+      "date_out_of_range": "Date 响应头超出范围：{value}",
+      "request_failed": "时钟同步请求失败",
+      "unknown_error": "未知的时钟同步错误"
     }
   },
   "page": {
-    "minus_hint": "视图 · 按住删除"
+    "minus_hint": "视图 · 按住删除",
+    "add": "添加页面",
+    "delete": "删除页面",
+    "delete_title": "删除页面",
+    "delete_message": "此页面为空。您想移除什么？",
+    "delete_this": "删除此页面",
+    "delete_unused": "删除所有未使用的页面",
+    "deleted": "页面已删除",
+    "unused_deleted": "未使用的页面已删除"
   },
   "text_entry": {
     "backspace": "←",
-    "caps": "CAPS",
+    "caps": "大写",
     "erase": "删除",
     "field_focus": "文本框。按左右移动光标。按 L 和 R 选择。按 Y 全选。按 A 返回按键区。",
     "full": "已达到最大长度",
@@ -946,7 +1432,14 @@
     "space": "空格",
     "style_flat": "扁平键盘",
     "style_glass": "玻璃键盘",
-    "symbols": "?12#"
+    "symbols": "?12#",
+    "return": "返回",
+    "chip_compact": "紧凑",
+    "chip_flat": "扁平",
+    "chip_full": "完整",
+    "chip_glass": "玻璃",
+    "hide": "隐藏",
+    "show": "显示"
   },
   "quicksettings": {
     "title": "快捷设置",
@@ -962,7 +1455,7 @@
     "sfx_volume": "♪ 音效",
     "airplane_mode": "✈ 飞行模式",
     "wifi": "Wi-Fi",
-    "on": "ON",
+    "on": "开启",
     "off": "关闭",
     "power_options": "电源选项",
     "sleep": "休眠",
@@ -979,7 +1472,10 @@
     "repeat": "循环",
     "shuffle": "随机",
     "playlist": "播放列表",
-    "battery_saver": "省电模式"
+    "battery_saver": "省电模式",
+    "airplane_mode_short": "飞行模式",
+    "frame_tap_engaged": "Frame Tap 已启用",
+    "playlist_empty": "没有曲目"
   },
   "lock": {
     "enter": "按 A 进入",
@@ -1009,5 +1505,273 @@
       "11": "11月",
       "12": "12月"
     }
+  },
+  "album": {
+    "conflict": {
+      "title": "自制软件正在运行",
+      "desc": "当前处于挂起状态。在其他自制软件运行时以 Applet 模式打开 hbmenu 可能导致黑屏。",
+      "open_anyway": "仍然打开"
+    },
+    "fullram": {
+      "close_title": "启动自制软件（完整内存）",
+      "close_open": "关闭并打开",
+      "close_suffix": " 以使用完整内存启动自制软件吗？\n未保存的进度将会丢失。",
+      "no_donor_title": "没有已安装的游戏",
+      "no_donor_desc": "请至少安装一个游戏以使用完整内存启动自制软件。"
+    },
+    "menu": {
+      "applet": "以 Applet 模式启动",
+      "fullram": "以完整内存启动",
+      "native": "打开任天堂相册",
+      "settings": "设置"
+    },
+    "settings": {
+      "applet": "以 Applet 模式启动 hbmenu",
+      "fullram": "以完整内存启动 hbmenu",
+      "menu": "显示带有选项的菜单",
+      "tab": "相册设置",
+      "title": "相册键选项",
+      "choose": "选择相册键的默认操作。",
+      "notes": "按住 R + 相册键可从任意默认设置打开任天堂相册。\n随时按住触摸相册键可打开快捷菜单。",
+      "native": "打开任天堂相册"
+    }
+  },
+  "autotheme": {
+    "title": "自动主题",
+    "header": "自动主题",
+    "header_mode": "模式：",
+    "mode": "切换",
+    "mode_desc": "关闭则保留您选择的主题。手动使用固定时间。",
+    "mode_off": "关闭",
+    "mode_manual": "手动时间",
+    "mode_geo": "地理位置（IP）",
+    "section": {
+      "mode": "模式",
+      "schedule": "时间表",
+      "themes": "主题",
+      "geo": "地理位置"
+    },
+    "day_starts": "白天开始于",
+    "night_starts": "夜晚开始于",
+    "day_theme": "白天主题",
+    "day_theme_desc": "在白天应用。",
+    "night_theme": "夜晚主题",
+    "night_theme_desc": "在夜晚应用。",
+    "geo_location": "位置",
+    "geo_locating": "正在通过互联网定位...",
+    "geo_sunrise": "日出",
+    "geo_sunset": "日落",
+    "geo_midnight_sun": "极昼",
+    "geo_polar_night": "极夜",
+    "summary": {
+      "off": "关闭",
+      "manual": "手动时间",
+      "geo": "地理位置（IP）"
+    },
+    "mode_desc_geo": "地理位置使用您的大致位置（需要联网）。"
+  },
+  "battery": {
+    "label": "电池",
+    "hint": "按 A 打开快捷设置。"
+  },
+  "clock": {
+    "label": "时钟",
+    "hint": "按 A 打开布局设置。",
+    "menu_grid": "网格视图",
+    "menu_line": "单行视图",
+    "infinite_scroll": "无限滚动",
+    "page_arrows": "页面箭头",
+    "page_edge_jump": "按住 ZL/ZR 跳到首/末页",
+    "columns": "列数",
+    "rows": "行数",
+    "posters": "海报图",
+    "logos": "标志",
+    "hour12": "12 小时制",
+    "background_shapes": "背景形状",
+    "hide_siderails": "隐藏侧边栏",
+    "icon_contrast": "图标自适应对比度",
+    "rail_pack_tint": "侧边栏图标包色调",
+    "weekday_short": {
+      "0": "周日",
+      "1": "周一",
+      "2": "周二",
+      "3": "周三",
+      "4": "周四",
+      "5": "周五",
+      "6": "周六"
+    },
+    "month_short": {
+      "1": "1月",
+      "2": "2月",
+      "3": "3月",
+      "4": "4月",
+      "5": "5月",
+      "6": "6月",
+      "7": "7月",
+      "8": "8月",
+      "9": "9月",
+      "10": "10月",
+      "11": "11月",
+      "12": "12月"
+    },
+    "date_format": "{month}{day}日 {weekday}",
+    "am": "上午",
+    "pm": "下午"
+  },
+  "gift": {
+    "title": "礼物",
+    "unwrap": "拆开",
+    "open": "打开礼物",
+    "open_all": "打开所有礼物",
+    "options_title": "礼物",
+    "options_message": "此软件仍处于包装状态。",
+    "rewrap_done": "已重新包装为礼物"
+  },
+  "gamecard": {
+    "read_failed": "无法读取游戏卡带。请确保其完全插入，然后取出并重新插入。",
+    "read_failed_title": "游戏卡带",
+    "error_code": "错误"
+  },
+  "layout": {
+    "cycle_orientation": "切换 HOME 屏幕方向。",
+    "flip_to_grid": "切换到网格视图。",
+    "flip_to_line": "切换到封面视图。",
+    "orientation_landscape": "横屏",
+    "orientation_rot90": "竖屏 90 度",
+    "orientation_rot180": "横屏翻转 180 度",
+    "orientation_rot270": "竖屏翻转 270 度"
+  },
+  "parental": {
+    "play_time_up": "游玩时间已到",
+    "enter_pin_to_play": "请输入家长控制 PIN 码以继续游玩。",
+    "enter_pin": "输入 PIN"
+  },
+  "picker": {
+    "title": {
+      "artwork": "图片"
+    },
+    "source": {
+      "sgdb": "SteamGridDB",
+      "icon": "SteamGridDB · 图标",
+      "square": "SteamGridDB · 1×1",
+      "files": "文件"
+    },
+    "tab": {
+      "icon": "图标",
+      "square": "1×1"
+    },
+    "search": {
+      "placeholder": "搜索 SteamGridDB…",
+      "change": "X  重命名"
+    },
+    "meta": {
+      "page": "页 ",
+      "results": " 个结果"
+    },
+    "files": {
+      "count": "个文件",
+      "folders": "个文件夹",
+      "folder": "文件夹",
+      "empty": "在 sdmc:/switch/SwitchU/artwork 中未找到图片",
+      "empty_prefix": "未找到图片：",
+      "formats": "请将 JPG、PNG、WebP 或 ICO 文件复制到此处（最大 12 MiB，3840x2160）。也支持子文件夹。"
+    },
+    "loading_artwork_for": "正在加载 {name} 的图片...",
+    "choices_for": "{name}：{count} 个选项",
+    "no_games_found": "未找到游戏",
+    "games_pick_one": "找到 {count} 个游戏 — 请选择一个",
+    "search_failed_title": "搜索失败",
+    "applying_selection": "正在应用所选内容..."
+  },
+  "quick_settings": {
+    "title": "快捷设置"
+  },
+  "siderail": {
+    "tab": "侧边栏",
+    "artwork": "侧边栏",
+    "artwork_custom_desc": "显示在侧边栏上的图标。",
+    "artwork_inherit_desc": "在设置侧边栏图标前使用 1x1 图片。",
+    "empty_slot": "空侧边栏槽位",
+    "follow_pack_tint": "跟随侧边栏图标包色调",
+    "follow_pack_tint_desc": "当时钟菜单中的“侧边栏图标包色调”开启时，为此游戏着色。",
+    "hidden": "隐藏的系统按钮",
+    "hidden_desc": "已隐藏 — 打开以恢复到空闲的侧边栏槽位。",
+    "left_pin": "左侧栏",
+    "right_pin": "右侧栏",
+    "move_desc": "在侧边栏上重新排列此按钮。",
+    "options_body": "侧边栏选项",
+    "pack_tint_desc": "将当前图标包色调应用到侧边栏图标。",
+    "pack_tint_off": "图标包色调：开",
+    "pack_tint_on": "图标包色调：关",
+    "shown_desc": "显示在侧边栏上。",
+    "system_button": "系统按钮",
+    "system_buttons": "系统按钮",
+    "system_icon_desc": "显示在侧边栏上的图标。",
+    "to_grid": "移到 HOME 网格",
+    "unpin": "从侧边栏移除",
+    "adjust_pack_tint": "调整图标包色调",
+    "adjust_pack_tint_desc": "在已应用的图标包上打开主题商店。"
+  },
+  "lockauth": {
+    "mode_off": "关闭",
+    "mode_pin": "PIN",
+    "mode_password": "密码",
+    "mode_pattern": "图案",
+    "mode_combo": "组合键",
+    "change": "更改",
+    "unlock": "登录",
+    "verify": "确认登录",
+    "confirm_again": "请再次输入",
+    "enroll_pin": "选择 PIN",
+    "enroll_password": "选择密码（至少 4 个字符）",
+    "enroll_password_guide": "至少使用 4 个字符，然后按 OK。",
+    "enroll_pattern": "绘制图案",
+    "enroll_combo": "输入按键组合",
+    "hint_pin": "输入您的 PIN",
+    "hint_password": "密码 · 至少 4 个字符 · 按 OK 确认",
+    "hint_pattern": "至少连接 4 个点",
+    "hint_combo": "按下按键，然后按 + 提交",
+    "try_again_in": "请在 %.0f 秒后重试",
+    "rate_limited": "请稍候片刻，然后重试。",
+    "too_short": "太短了",
+    "password_too_short": "至少需要 4 个字符",
+    "mismatch": "不一致 — 请重试",
+    "wrong": "不正确",
+    "pattern_short": "请连接更多点",
+    "combo_short": "需要按更多次",
+    "password_controls": "A 输入 · Y 删除 · + / X 确定 · B 取消",
+    "pattern_controls": "触摸绘制 · A 添加（最后一个点解锁）· Y 清除 · B 取消",
+    "pattern_controls_enroll": "触摸绘制 · A 添加 · + / Start 确认 · Y 清除 · B 取消",
+    "combo_controls": "A/B/X · L/R/ZL/ZR · 方向键 · + 提交 · Y 清除 · − 取消"
+  },
+  "artwork": {
+    "kind": {
+      "hero": "头图",
+      "logo": "标志",
+      "poster": "海报图",
+      "wide_poster": "宽海报图",
+      "square_cover": "方形封面",
+      "side_rail": "侧边栏",
+      "icon": "图标"
+    },
+    "local": {
+      "error_format": "请使用 JPG、PNG、WebP 或 ICO 文件。",
+      "error_not_found": "找不到文件。",
+      "error_empty": "文件为空或无法读取。",
+      "error_too_large": "文件大于 12 MiB。",
+      "error_invalid_image": "不是有效的 JPG、PNG、WebP 或 ICO 图片。",
+      "error_extension_mismatch": "文件扩展名与内容不匹配。",
+      "error_read_failed": "无法读取文件。",
+      "error_header_damaged": "图片文件头已损坏。",
+      "error_too_big_dimensions": "图片尺寸大于 3840x2160。",
+      "error_webp_decode": "无法解码 WebP。",
+      "error_ico_decode": "无法解码 ICO。",
+      "error_ico_convert": "无法转换 ICO。",
+      "error_webp_convert": "无法转换 WebP。"
+    }
+  },
+  "lock_clock": {
+    "default_font_name": "字体",
+    "theme_suffix": " 主题"
   }
 }

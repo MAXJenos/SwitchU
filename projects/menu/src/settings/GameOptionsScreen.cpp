@@ -276,12 +276,12 @@ void GameOptionsScreen::buildTabs() {
         gift.previewThumbSize = 52.f;
         gift.extraHeight = 6.f;
         gift.primaryIconCp = 0xE3F4;
-        gift.buttonLabel = "Select";
+        gift.buttonLabel = i18n.tr("button.select", "Select");
         gift.tertiaryIconCp = 0xE3C9;
-        gift.tertiaryButtonLabel = "Edit";
+        gift.tertiaryButtonLabel = i18n.tr("button.edit", "Edit");
         gift.tertiaryEnabled = m_game.giftThumb && m_game.giftThumb->valid();
         gift.secondaryIconCp = 0xE872;
-        gift.secondaryButtonLabel = "Clear";
+        gift.secondaryButtonLabel = i18n.tr("button.clear", "Clear");
         gift.secondaryEnabled = m_game.hasCustomGiftImage;
         gift.onChange = [this](SettingItem&) {
             if (m_selectGiftWrapCb) m_selectGiftWrapCb();
@@ -337,7 +337,7 @@ void GameOptionsScreen::buildTabs() {
 
     if (m_game.canResize) {
         Tab tile;
-        tile.name = i18n.tr("game.tile_size", "Tile Size");
+        tile.name = i18n.tr("game.tile_size_title", "Tile Size");
         tile.glyph = TabGlyph::TileSize;
         settings::artwork::appendTileSizeItems(
             tile.items, m_game.sizeIndex,
@@ -609,8 +609,13 @@ void GameOptionsScreen::buildTabs() {
                     item.description = i18n.tr("game.folders.empty_desc", "Empty folder");
                 } else {
                     char buf[64]{};
+                    const char* countKey = entry.titleCount == 1
+                        ? "game.folders.title_count_one"
+                        : "game.folders.title_count_other";
+                    const char* countFallback = entry.titleCount == 1
+                        ? "%zu title" : "%zu titles";
                     std::snprintf(buf, sizeof(buf),
-                                  entry.titleCount == 1 ? "%zu title" : "%zu titles",
+                                  i18n.tr(countKey, countFallback).c_str(),
                                   entry.titleCount);
                     item.description = buf;
                 }

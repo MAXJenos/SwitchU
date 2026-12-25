@@ -60,16 +60,19 @@ bool ensureDirectoryRecursive(const std::string& path) {
 }
 
 void writeFileBinary(const std::string& path, const std::string& data) {
+    auto& i18n = nxui::I18n::instance();
     const std::size_t slash = path.find_last_of('/');
     if (slash != std::string::npos)
         ensureDirectoryRecursive(path.substr(0, slash));
 
     std::ofstream output(path, std::ios::binary | std::ios::trunc);
     if (!output)
-        throw std::runtime_error("Failed to open file for writing: " + path);
+        throw std::runtime_error(i18n.tr("themeshop.transfer.open_write_failed",
+                                         "Failed to open file for writing: ") + path);
     output.write(data.data(), static_cast<std::streamsize>(data.size()));
     if (!output)
-        throw std::runtime_error("Failed to write file: " + path);
+        throw std::runtime_error(i18n.tr("themeshop.transfer.write_failed",
+                                         "Failed to write file: ") + path);
 }
 
 // Fallback when the GitHub tree API is unavailable: trust pack.json "glyphs".
@@ -122,7 +125,8 @@ IconPackInstaller::Result IconPackInstaller::install(
     auto& i18n = nxui::I18n::instance();
 
     if (!isSafePackId(entry.id))
-        throw std::runtime_error("Invalid icon pack id: " + entry.id);
+        throw std::runtime_error(i18n.tr("themeshop.icons.invalid_id",
+                                         "Invalid icon pack id: ") + entry.id);
 
     result.destinationPath = destinationRootFor(entry.id);
 
@@ -135,7 +139,8 @@ IconPackInstaller::Result IconPackInstaller::install(
     if (files.empty())
         files = filesFromManifest(catalogUrl, entry);
     if (files.empty())
-        throw std::runtime_error("Icon pack contains no downloadable files");
+        throw std::runtime_error(i18n.tr("themeshop.icons.no_files",
+                                         "Icon pack contains no downloadable files"));
 
     DebugLog::log("[icon-install] pack=%s files=%zu root=%s",
                   entry.id.c_str(), files.size(), entry.path.c_str());
@@ -143,7 +148,8 @@ IconPackInstaller::Result IconPackInstaller::install(
     std::error_code ec;
     fs::remove_all(result.destinationPath, ec);
     if (!ensureDirectoryRecursive(result.destinationPath))
-        throw std::runtime_error("Failed to prepare destination: " + result.destinationPath);
+        throw std::runtime_error(i18n.tr("themeshop.transfer.prepare_destination_failed",
+                                         "Failed to prepare destination: ") + result.destinationPath);
 
     int downloaded = 0;
     for (std::size_t i = 0; i < files.size(); ++i) {
@@ -163,7 +169,8 @@ IconPackInstaller::Result IconPackInstaller::install(
 
     if (downloaded == 0) {
         fs::remove_all(result.destinationPath, ec);
-        throw std::runtime_error("Icon pack download produced no files");
+        throw std::runtime_error(i18n.tr("themeshop.icons.no_files_produced",
+                                         "Icon pack download produced no files"));
     }
 
     if (onProgress)

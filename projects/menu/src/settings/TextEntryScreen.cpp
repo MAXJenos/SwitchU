@@ -1432,7 +1432,9 @@ void TextEntryScreen::onContentRender(nxui::Renderer& ren) {
     const nxui::Rect reveal = revealButtonRect();
     if (reveal.width > 0.f) {
         ren.drawRoundedRect(reveal, m_theme->panelHighlight.withAlpha(0.28f * alpha), 10.f);
-        const std::string eye = m_passwordRevealed ? "Hide" : "Show";
+        const std::string eye = m_passwordRevealed
+            ? nxui::I18n::instance().tr("text_entry.hide", "Hide")
+            : nxui::I18n::instance().tr("text_entry.show", "Show");
         const float eyeScale = 0.52f;
         const nxui::Vec2 eyeSize = m_smallFont->measure(eye);
         ren.drawText(eye,

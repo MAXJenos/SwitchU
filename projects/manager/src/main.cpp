@@ -19,9 +19,12 @@ extern "C" void userAppInit(void) {
     romfsInit();
     timeInitialize();
     setInitialize();
+    // pl:u — Nintendo shared fonts so CJK (zh-CN/zh-TW/ja/ko) UI text renders.
+    plInitialize(PlServiceType_User);
 }
 
 extern "C" void userAppExit(void) {
+    plExit();
     setExit();
     timeExit();
     romfsExit();

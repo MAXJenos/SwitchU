@@ -19,13 +19,14 @@ ThemeShopScreen::Tab CustomizeTab::build(ThemeShopScreen& screen) {
     constexpr float kThumbSize = 64.f;
 
     auto applyWallpaperChips = [](ThemeShopScreen::SettingItem& row, bool canEdit, bool canClear) {
+        auto& i18n = nxui::I18n::instance();
         row.primaryIconCp = kIconImage;
-        row.buttonLabel = "Select";
+        row.buttonLabel = i18n.tr("button.select", "Select");
         row.tertiaryIconCp = kIconEdit;
-        row.tertiaryButtonLabel = "Edit";
+        row.tertiaryButtonLabel = i18n.tr("button.edit", "Edit");
         row.tertiaryEnabled = canEdit;
         row.secondaryIconCp = kIconDelete;
-        row.secondaryButtonLabel = "Clear";
+        row.secondaryButtonLabel = i18n.tr("button.clear", "Clear");
         row.secondaryEnabled = canClear;
     };
 
@@ -267,7 +268,7 @@ ThemeShopScreen::Tab CustomizeTab::build(ThemeShopScreen& screen) {
             row.extraHeight = 4.f;
             row.compactRow = true;
             row.primaryIconCp = kIconEdit;
-            row.buttonLabel = "Edit";
+            row.buttonLabel = i18n.tr("button.edit", "Edit");
             row.onChange = [&screen, i](SettingItem&) {
                 if (screen.m_customizePaletteAdjustCb)
                     screen.m_customizePaletteAdjustCb(i);

@@ -18,12 +18,14 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <initializer_list>
 #include <list>
 #include <nlohmann/json.hpp>
 #include <set>
 #include <system_error>
 #include <thread>
 #include <unordered_set>
+#include <utility>
 
 namespace {
 
@@ -93,6 +95,33 @@ ArtworkKindInfo kindInfo(SteamGridDbManager::ArtworkKind kind) {
     }
 }
 
+// Localized display name for an artwork kind (never used for file / JSON keys).
+std::string kindLabel(SteamGridDbManager::ArtworkKind kind) {
+    using Kind = SteamGridDbManager::ArtworkKind;
+    auto& i18n = nxui::I18n::instance();
+    switch (kind) {
+    case Kind::Hero:       return i18n.tr("artwork.kind.hero", "Hero");
+    case Kind::Logo:       return i18n.tr("artwork.kind.logo", "Logo");
+    case Kind::Poster:     return i18n.tr("artwork.kind.poster", "Poster");
+    case Kind::GridWide:   return i18n.tr("artwork.kind.wide_poster", "Wide Poster");
+    case Kind::GridSquare: return i18n.tr("artwork.kind.square_cover", "Square cover");
+    case Kind::Rail:       return i18n.tr("artwork.kind.side_rail", "Side rail");
+    case Kind::Icon:
+    default:               return i18n.tr("artwork.kind.icon", "Icon");
+    }
+}
+
+std::string trFormat(const char* key, const char* fallback,
+                     std::initializer_list<std::pair<std::string, std::string>> args) {
+    std::string text = nxui::I18n::instance().tr(key, fallback);
+    for (const auto& [token, value] : args) {
+        const auto pos = text.find(token);
+        if (pos != std::string::npos)
+            text.replace(pos, token.size(), value);
+    }
+    return text;
+}
+
 std::string pathForKind(SteamGridDbManager::ArtworkKind kind, std::uint64_t titleId) {
     using Kind = SteamGridDbManager::ArtworkKind;
     switch (kind) {
@@ -124,7 +153,10 @@ bool looksLikeHttpsClockFailure(const std::string& error) {
 // picker error (empty curl what()). Point people at System clock sync.
 std::string friendlySteamGridDbTransportError(const std::string& error) {
     if (!looksLikeHttpsClockFailure(error))
-        return error.empty() ? "SteamGridDB search failed." : error;
+        return error.empty()
+            ? nxui::I18n::instance().tr("settings.steamgriddb.search_failed_short",
+                                        "SteamGridDB search failed.")
+            : error;
     return nxui::I18n::instance().tr(
         "settings.steamgriddb.https_clock_hint",
         "HTTPS failed. If the console clock is wrong, fix it in Settings > System - "
@@ -232,20 +264,26 @@ nlohmann::json apiData(const std::string& url, const std::list<std::string>& hea
         body.erase(0, 3);
     }
     if (body.empty()) {
-        throw std::runtime_error(
+        throw std::runtime_error(nxui::I18n::instance().tr(
+            "settings.steamgriddb.error_empty_response",
             "SteamGridDB returned an empty response. Check internet connection "
-            "and your API key in Settings.");
+            "and your API key in Settings."));
     }
     nlohmann::json json;
     try {
         json = nlohmann::json::parse(body);
     } catch (const nlohmann::json::parse_error& ex) {
-        throw std::runtime_error(
-            std::string("SteamGridDB response was not valid JSON (")
-            + (ex.what() ? ex.what() : "parse error") + ")");
+        const std::string detail = ex.what()
+            ? ex.what()
+            : nxui::I18n::instance().tr("settings.steamgriddb.error_parse_detail", "parse error");
+        throw std::runtime_error(trFormat(
+            "settings.steamgriddb.error_invalid_json",
+            "SteamGridDB response was not valid JSON ({detail})",
+            {{"{detail}", detail}}));
     }
     if (!json.value("success", false)) {
-        std::string error = "SteamGridDB request failed";
+        std::string error = nxui::I18n::instance().tr(
+            "settings.steamgriddb.error_request_failed", "SteamGridDB request failed");
         if (json.contains("errors") && json["errors"].is_array() && !json["errors"].empty())
             error = json["errors"].front().get<std::string>();
         throw std::runtime_error(error);
@@ -670,7 +708,8 @@ SteamGridDbManager::BrowseResult SteamGridDbManager::browse(
     result.query = query.empty() ? title : query;
     result.kind = kind;
     if (apiKey.empty() || titleId == 0 || result.query.empty() || kind == ArtworkKind::None) {
-        result.error = "Invalid SteamGridDB search";
+        result.error = nxui::I18n::instance().tr(
+            "settings.steamgriddb.error_invalid_search", "Invalid SteamGridDB search");
         return result;
     }
 
@@ -682,7 +721,10 @@ SteamGridDbManager::BrowseResult SteamGridDbManager::browse(
         const auto games = apiData(std::string(kApiBase) + "/search/autocomplete/"
                                    + percentEncode(result.query), headers);
         if (!games.is_array() || games.empty())
-            throw std::runtime_error("No SteamGridDB games for '" + result.query + "'");
+            throw std::runtime_error(trFormat(
+                "settings.steamgriddb.error_no_games",
+                "No SteamGridDB games for '{query}'",
+                {{"{query}", result.query}}));
 
         std::vector<GameMatch> ranked;
         ranked.reserve(games.size());
@@ -707,7 +749,10 @@ SteamGridDbManager::BrowseResult SteamGridDbManager::browse(
         while (ranked.size() > 1 && ranked.back().score < 0.40f)
             ranked.pop_back();
         if (ranked.empty())
-            throw std::runtime_error("No sufficiently close game match for '" + result.query + "'");
+            throw std::runtime_error(trFormat(
+                "settings.steamgriddb.error_no_match",
+                "No sufficiently close game match for '{query}'",
+                {{"{query}", result.query}}));
 
         // Probe ranked games for the requested artwork kind so empty SteamGridDB
         // entries never reach the picker. Sequential — Theme HTTP is mutexed and
@@ -728,9 +773,10 @@ SteamGridDbManager::BrowseResult SteamGridDbManager::browse(
             ranked = std::move(withArt);
         }
         if (ranked.empty())
-            throw std::runtime_error(
-                "No games with " + std::string(kindInfo(kind).label) +
-                " artwork for '" + result.query + "'");
+            throw std::runtime_error(trFormat(
+                "settings.steamgriddb.error_no_kind_art",
+                "No games with {kind} artwork for '{query}'",
+                {{"{kind}", kindLabel(kind)}, {"{query}", result.query}}));
 
         result.gameMatches = ranked;
         result.matchScore = ranked.front().score;
@@ -773,7 +819,8 @@ SteamGridDbManager::BrowseResult SteamGridDbManager::browseGame(
     result.gameId = gameId;
     result.gameName = gameName.empty() ? result.query : gameName;
     if (apiKey.empty() || titleId == 0 || gameId <= 0 || kind == ArtworkKind::None) {
-        result.error = "Invalid SteamGridDB game";
+        result.error = nxui::I18n::instance().tr(
+            "settings.steamgriddb.error_invalid_game", "Invalid SteamGridDB game");
         return result;
     }
 
@@ -800,7 +847,9 @@ SteamGridDbManager::BrowseResult SteamGridDbManager::browseGame(
             candidate.height = ranked[i]->value("height", 0);
             if (!candidate.url.empty()) result.candidates.push_back(std::move(candidate));
         }
-        if (result.candidates.empty()) throw std::runtime_error("No artwork available");
+        if (result.candidates.empty())
+            throw std::runtime_error(nxui::I18n::instance().tr(
+                "settings.steamgriddb.error_no_artwork", "No artwork available"));
         result.success = true;
     } catch (const std::exception& ex) {
         result.error = friendlySteamGridDbTransportError(ex.what() ? ex.what() : "");
@@ -840,7 +889,8 @@ SteamGridDbManager::ApplyResult SteamGridDbManager::applyCandidate(
                                   std::filesystem::path(destination).filename().string());
         if (prepareParent)
             removePreparedArtwork(result.kind, destination);
-        if (onProgress) onProgress("Downloading artwork...", 0.02f);
+        if (onProgress) onProgress(nxui::I18n::instance().tr(
+            "settings.steamgriddb.progress_downloading", "Downloading artwork..."), 0.02f);
         DebugLog::log("[steamgriddb] apply start title=%016llX kind=%d url=%s %dx%d",
                       static_cast<unsigned long long>(result.titleId),
                       static_cast<int>(result.kind),
@@ -852,10 +902,13 @@ SteamGridDbManager::ApplyResult SteamGridDbManager::applyCandidate(
             const float networkProgress = total > 0
                 ? std::clamp(static_cast<float>(downloaded) / static_cast<float>(total), 0.f, 1.f)
                 : 0.f;
-            onProgress("Downloading artwork...", 0.02f + networkProgress * 0.68f);
+            onProgress(nxui::I18n::instance().tr(
+                "settings.steamgriddb.progress_downloading", "Downloading artwork..."),
+                0.02f + networkProgress * 0.68f);
         };
         if (candidate.url.empty())
-            throw std::runtime_error("Artwork download failed");
+            throw std::runtime_error(nxui::I18n::instance().tr(
+                "settings.steamgriddb.error_download_failed", "Artwork download failed"));
         auto bytes = themeshop::http::getBytes(candidate.url, {}, downloadProgress, shouldAbort);
         if (aborted()) {
             result.cancelled = true;
@@ -865,7 +918,8 @@ SteamGridDbManager::ApplyResult SteamGridDbManager::applyCandidate(
             return result;
         }
         if (bytes.empty() || !saveBytes(destination, bytes))
-            throw std::runtime_error("Artwork download failed");
+            throw std::runtime_error(nxui::I18n::instance().tr(
+                "settings.steamgriddb.error_download_failed", "Artwork download failed"));
         DebugLog::log("[steamgriddb] apply downloaded title=%016llX bytes=%zu",
                       static_cast<unsigned long long>(result.titleId),
                       bytes.size());
@@ -876,16 +930,19 @@ SteamGridDbManager::ApplyResult SteamGridDbManager::applyCandidate(
                 result.message = "Cancelled";
                 return result;
             }
-            if (onProgress) onProgress("Preparing artwork cache...", 0.74f);
+            if (onProgress) onProgress(nxui::I18n::instance().tr(
+                "settings.steamgriddb.progress_preparing_cache", "Preparing artwork cache..."), 0.74f);
             if (!prepareArtwork(result.kind, destination))
-                throw std::runtime_error("Artwork decode failed");
+                throw std::runtime_error(nxui::I18n::instance().tr(
+                    "settings.steamgriddb.error_decode_failed", "Artwork decode failed"));
         }
         if (aborted()) {
             result.cancelled = true;
             result.message = "Cancelled";
             return result;
         }
-        if (onProgress) onProgress("Saving artwork...", 0.96f);
+        if (onProgress) onProgress(nxui::I18n::instance().tr(
+            "settings.steamgriddb.progress_saving", "Saving artwork..."), 0.96f);
 
         nlohmann::json metadata = readMetadata(result.titleId);
         metadata["titleId"] = result.titleId;
@@ -923,7 +980,8 @@ SteamGridDbManager::ApplyResult SteamGridDbManager::applyCandidate(
         if (!slot && result.kind == ArtworkKind::Icon && hasGridSquare(result.titleId))
             clearArtwork(result.titleId, ArtworkKind::GridSquare);
         result.success = true;
-        result.message = std::string(info.label) + " applied";
+        result.message = trFormat("settings.steamgriddb.applied", "{kind} applied",
+                                  {{"{kind}", kindLabel(result.kind)}});
         if (onProgress) onProgress(result.message, 1.f);
         DebugLog::log("[steamgriddb] apply done title=%016llX kind=%d",
                       static_cast<unsigned long long>(result.titleId),
@@ -954,7 +1012,8 @@ void SteamGridDbManager::cancelAndWait() {
 void SteamGridDbManager::requestCancel() {
     m_cancelRequested.store(true);
     updateStatus([](Status& status) {
-        status.message = "Cancelling...";
+        status.message = nxui::I18n::instance().tr(
+            "settings.steamgriddb.cancelling", "Cancelling...");
         ++status.revision;
     });
 }
@@ -1424,14 +1483,19 @@ SteamGridDbManager::ApplyResult SteamGridDbManager::applyLocalFile(
     };
     try {
         if (titleId == 0 || destKind == ArtworkKind::None)
-            throw std::runtime_error("No artwork destination");
+            throw std::runtime_error(nxui::I18n::instance().tr(
+                "settings.steamgriddb.error_no_destination", "No artwork destination"));
         const bool slot = cols > 0 && rows > 0;
         if (aborted()) return cancel();
-        if (onProgress) onProgress("Checking image...", 0.05f);
+        if (onProgress) onProgress(nxui::I18n::instance().tr(
+            "settings.steamgriddb.progress_checking", "Checking image..."), 0.05f);
         std::vector<std::uint8_t> bytes;
         std::string error;
         if (!steamgriddb::local::readLocalArtworkForStorage(localPath, bytes, error))
-            throw std::runtime_error(error.empty() ? "Image could not be read" : error);
+            throw std::runtime_error(error.empty()
+                ? nxui::I18n::instance().tr(
+                      "settings.steamgriddb.error_image_unreadable", "Image could not be read")
+                : error);
         if (aborted()) return cancel();
 
         const auto info = kindInfo(destKind);
@@ -1444,19 +1508,24 @@ SteamGridDbManager::ApplyResult SteamGridDbManager::applyLocalFile(
         removeDecodeCachesForFile(titleId, fileName);
         if (!slot && info.prepareCache)
             removePreparedArtwork(destKind, destination);
-        if (onProgress) onProgress("Saving artwork...", 0.4f);
+        if (onProgress) onProgress(nxui::I18n::instance().tr(
+            "settings.steamgriddb.progress_saving", "Saving artwork..."), 0.4f);
         if (!saveBytes(destination, bytes))
-            throw std::runtime_error("Artwork could not be saved");
+            throw std::runtime_error(nxui::I18n::instance().tr(
+                "settings.steamgriddb.error_save_failed", "Artwork could not be saved"));
         if (!slot && info.prepareCache) {
             if (aborted()) return cancel();
-            if (onProgress) onProgress("Preparing artwork cache...", 0.74f);
+            if (onProgress) onProgress(nxui::I18n::instance().tr(
+                "settings.steamgriddb.progress_preparing_cache", "Preparing artwork cache..."), 0.74f);
             if (!prepareArtwork(destKind, destination)) {
                 std::filesystem::remove(destination, ec);
                 invalidatePosterPresence();
-                throw std::runtime_error("Artwork decode failed");
+                throw std::runtime_error(nxui::I18n::instance().tr(
+                    "settings.steamgriddb.error_decode_failed", "Artwork decode failed"));
             }
         }
-        if (onProgress) onProgress("Saving artwork...", 0.96f);
+        if (onProgress) onProgress(nxui::I18n::instance().tr(
+            "settings.steamgriddb.progress_saving", "Saving artwork..."), 0.96f);
 
         nlohmann::json metadata = readMetadata(titleId);
         metadata["titleId"] = titleId;
@@ -1488,7 +1557,8 @@ SteamGridDbManager::ApplyResult SteamGridDbManager::applyLocalFile(
         if (!slot && destKind == ArtworkKind::Icon && hasGridSquare(titleId))
             clearArtwork(titleId, ArtworkKind::GridSquare);
         result.success = true;
-        result.message = std::string(info.label) + " applied";
+        result.message = trFormat("settings.steamgriddb.applied", "{kind} applied",
+                                  {{"{kind}", kindLabel(destKind)}});
         if (onProgress) onProgress(result.message, 1.f);
     } catch (const std::exception& ex) {
         result.message = ex.what();
@@ -1773,7 +1843,8 @@ bool SteamGridDbManager::start(const std::string& apiKey,
         m_status = {};
         m_status.running = true;
         m_status.total = static_cast<int>(apps.size());
-        m_status.message = "Starting SteamGridDB scan...";
+        m_status.message = nxui::I18n::instance().tr(
+            "settings.steamgriddb.scan_starting", "Starting SteamGridDB scan...");
         m_status.progress01 = 0.f;
         m_status.revision = nextRevision;
     }
@@ -1800,7 +1871,8 @@ bool SteamGridDbManager::startSelectNext(const std::string& apiKey,
         m_status.running = true;
         m_status.total = 1;
         m_status.currentTitle = title;
-        m_status.message = "Loading SteamGridDB choices...";
+        m_status.message = nxui::I18n::instance().tr(
+            "settings.steamgriddb.loading_choices", "Loading SteamGridDB choices...");
         m_status.progress01 = 0.f;
         m_status.selectedKind = kind;
         m_status.revision = nextRevision;
@@ -1834,7 +1906,8 @@ void SteamGridDbManager::selectNext(std::string apiKey, std::uint64_t titleId,
             std::string closest;
             bool ambiguous = false;
             const auto* game = chooseGame(games, title, matchScore, closest, ambiguous);
-            if (!game) throw std::runtime_error("No sufficiently close game match");
+            if (!game) throw std::runtime_error(nxui::I18n::instance().tr(
+                "settings.steamgriddb.error_no_match_short", "No sufficiently close game match"));
             gameId = game->at("id").get<long long>();
             matchedName = game->value("name", title);
         }
@@ -1850,7 +1923,9 @@ void SteamGridDbManager::selectNext(std::string apiKey, std::uint64_t titleId,
         const auto ranked = rankedImages(images, info.requireLandscape,
                                          info.requirePortrait);
         selectionCount = static_cast<int>(ranked.size());
-        if (ranked.empty()) throw std::runtime_error("No artwork available");
+        if (ranked.empty())
+            throw std::runtime_error(nxui::I18n::instance().tr(
+                "settings.steamgriddb.error_no_artwork", "No artwork available"));
         std::error_code existingEc;
         const bool hasCurrent = metadata.value(info.flag, false)
             && std::filesystem::exists(destination, existingEc);
@@ -1863,9 +1938,12 @@ void SteamGridDbManager::selectNext(std::string apiKey, std::uint64_t titleId,
         if (info.prepareCache)
             removePreparedArtwork(kind, destination);
         saved = !imageUrl.empty() && saveBytes(destination, themeshop::http::getBytes(imageUrl));
-        if (!saved) throw std::runtime_error("Artwork download failed");
+        if (!saved)
+            throw std::runtime_error(nxui::I18n::instance().tr(
+                "settings.steamgriddb.error_download_failed", "Artwork download failed"));
         if (!prepareArtwork(kind, destination))
-            throw std::runtime_error("Artwork decode failed");
+            throw std::runtime_error(nxui::I18n::instance().tr(
+                "settings.steamgriddb.error_decode_failed", "Artwork decode failed"));
 
         metadata["titleId"] = titleId;
         metadata["title"] = title;
@@ -1877,8 +1955,11 @@ void SteamGridDbManager::selectNext(std::string apiKey, std::uint64_t titleId,
         metadata[info.flag] = true;
         std::ofstream output(titleDirectory(titleId) + "/metadata.json", std::ios::trunc);
         if (output.is_open()) output << metadata.dump(2);
-        message = std::string(info.label) + " " + std::to_string(selectedIndex + 1) + "/"
-                + std::to_string(selectionCount) + " applied";
+        message = trFormat("settings.steamgriddb.applied_progress",
+                           "{kind} {index}/{count} applied",
+                           {{"{kind}", kindLabel(kind)},
+                            {"{index}", std::to_string(selectedIndex + 1)},
+                            {"{count}", std::to_string(selectionCount)}});
     } catch (const std::exception& ex) {
         message = ex.what();
         DebugLog::log("[steamgriddb] manual selection '%s' failed: %s",
@@ -1940,7 +2021,8 @@ void SteamGridDbManager::scrape(std::string apiKey, std::vector<AppEntry> apps,
 
         updateStatus([&](Status& s) {
             s.currentTitle = app.title;
-            s.message = "Searching " + app.title;
+            s.message = trFormat("settings.steamgriddb.searching_title", "Searching {title}",
+                                 {{"{title}", app.title}});
             s.progress01 = s.total > 0
                 ? static_cast<float>(s.completed) / static_cast<float>(s.total) : 0.f;
         });
@@ -2037,7 +2119,8 @@ void SteamGridDbManager::scrape(std::string apiKey, std::vector<AppEntry> apps,
                               games.is_array() ? static_cast<int>(games.size()) : 0,
                               closest.empty() ? "none" : closest.c_str(), matchScore,
                               ambiguous ? 1 : 0);
-                throw std::runtime_error("No sufficiently close game match");
+                throw std::runtime_error(nxui::I18n::instance().tr(
+                    "settings.steamgriddb.error_no_match_short", "No sufficiently close game match"));
             }
             DebugLog::log("[steamgriddb] display='%s' search='%s' matched '%s' score=%.2f id=%lld",
                           app.title.c_str(), searchTitle.c_str(),
@@ -2069,7 +2152,9 @@ void SteamGridDbManager::scrape(std::string apiKey, std::vector<AppEntry> apps,
                                          / static_cast<float>(total), 0.f, 1.f)
                             : 0.f;
                         updateStatus([&](Status& s) {
-                            s.message = "Downloading artwork for " + app.title;
+                            s.message = trFormat("settings.steamgriddb.downloading_for",
+                                                 "Downloading artwork for {title}",
+                                                 {{"{title}", app.title}});
                             s.progress01 = s.total > 0
                                 ? (static_cast<float>(s.completed)
                                    + phaseStart + phaseSpan * fraction)
@@ -2083,14 +2168,17 @@ void SteamGridDbManager::scrape(std::string apiKey, std::vector<AppEntry> apps,
                         throw std::runtime_error("Cancelled");
                     if (saved && info.prepareCache) {
                         updateStatus([&](Status& s) {
-                            s.message = "Preparing artwork for " + app.title;
+                            s.message = trFormat("settings.steamgriddb.preparing_for",
+                                                 "Preparing artwork for {title}",
+                                                 {{"{title}", app.title}});
                             s.progress01 = s.total > 0
                                 ? (static_cast<float>(s.completed) + phaseStart + phaseSpan)
                                     / static_cast<float>(s.total)
                                 : 0.f;
                         });
                         if (!prepareArtwork(kind, destination))
-                            throw std::runtime_error("Artwork decode failed");
+                            throw std::runtime_error(nxui::I18n::instance().tr(
+                                "settings.steamgriddb.error_decode_failed", "Artwork decode failed"));
                     }
                     DebugLog::log("[steamgriddb] '%s' %s candidates=%d saved=%d",
                                   app.title.c_str(), info.endpoint,
@@ -2148,9 +2236,13 @@ void SteamGridDbManager::scrape(std::string apiKey, std::vector<AppEntry> apps,
             const std::string error = ex.what();
             if (error.find("HTTP error 401") != std::string::npos
                 || error.find("HTTP error 403") != std::string::npos) {
-                fatalError = "The SteamGridDB API key was rejected";
+                fatalError = nxui::I18n::instance().tr(
+                    "settings.steamgriddb.error_key_rejected",
+                    "The SteamGridDB API key was rejected");
             } else if (error.find("HTTP error 429") != std::string::npos) {
-                fatalError = "SteamGridDB rate limit reached; try again later";
+                fatalError = nxui::I18n::instance().tr(
+                    "settings.steamgriddb.error_rate_limit",
+                    "SteamGridDB rate limit reached; try again later");
             }
         }
 
@@ -2178,13 +2270,17 @@ void SteamGridDbManager::scrape(std::string apiKey, std::vector<AppEntry> apps,
     updateStatus([&](Status& s) {
         s.running = false;
         s.finished = true;
+        const bool cancelled = m_cancelRequested.load();
+        s.cancelled = cancelled;
         s.currentTitle.clear();
-        if (m_cancelRequested.load())
-            s.message = "SteamGridDB scan cancelled";
+        if (cancelled)
+            s.message = nxui::I18n::instance().tr(
+                "settings.steamgriddb.scan_cancelled_status", "SteamGridDB scan cancelled");
         else if (!fatalError.empty())
             s.message = fatalError;
         else
-            s.message = "SteamGridDB scan complete";
+            s.message = nxui::I18n::instance().tr(
+                "settings.steamgriddb.scan_complete", "SteamGridDB scan complete");
         s.progress01 = 1.f;
     });
     m_running.store(false);

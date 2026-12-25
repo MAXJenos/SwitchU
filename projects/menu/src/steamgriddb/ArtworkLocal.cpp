@@ -2,6 +2,7 @@
 
 #include "core/ChunkedIo.hpp"
 
+#include <nxui/core/I18n.hpp>
 #include <nxui/core/ImageDecode.hpp>
 #include <nxui/third_party/stb/stb_image.h>
 #include <nxui/third_party/stb/stb_image_write.h>
@@ -350,27 +351,30 @@ LocalImageFormat sniffLocalImageFormat(const std::string& path) {
 LocalValidation validateLocalArtworkFile(const std::string& path) {
     LocalValidation result;
     const std::string ext = lowerExtension(path);
+    auto& i18n = nxui::I18n::instance();
     if (!allowedExtension(ext)) {
-        result.error = "Use a JPG, PNG, WebP or ICO file.";
+        result.error = i18n.tr("artwork.local.error_format",
+                               "Use a JPG, PNG, WebP or ICO file.");
         return result;
     }
     std::error_code ec;
     if (!std::filesystem::is_regular_file(path, ec)) {
-        result.error = "File not found.";
+        result.error = i18n.tr("artwork.local.error_not_found", "File not found.");
         return result;
     }
     result.bytes = std::filesystem::file_size(path, ec);
     if (ec || result.bytes == 0) {
-        result.error = "File is empty or unreadable.";
+        result.error = i18n.tr("artwork.local.error_empty", "File is empty or unreadable.");
         return result;
     }
     if (result.bytes > kLocalArtworkMaxBytes) {
-        result.error = "File is larger than 12 MiB.";
+        result.error = i18n.tr("artwork.local.error_too_large", "File is larger than 12 MiB.");
         return result;
     }
     result.format = sniffLocalImageFormat(path);
     if (result.format == LocalImageFormat::Unknown) {
-        result.error = "Not a valid JPG, PNG, WebP or ICO image.";
+        result.error = i18n.tr("artwork.local.error_invalid_image",
+                               "Not a valid JPG, PNG, WebP or ICO image.");
         return result;
     }
     const bool extJpeg = ext == ".jpg" || ext == ".jpeg";
@@ -378,20 +382,22 @@ LocalValidation validateLocalArtworkFile(const std::string& path) {
         || (ext == ".png" && result.format != LocalImageFormat::Png)
         || (ext == ".webp" && result.format != LocalImageFormat::Webp)
         || (ext == ".ico" && result.format != LocalImageFormat::Ico)) {
-        result.error = "File extension does not match its contents.";
+        result.error = i18n.tr("artwork.local.error_extension_mismatch",
+                               "File extension does not match its contents.");
         return result;
     }
     std::vector<std::uint8_t> bytes;
     if (!readAll(path, bytes)) {
-        result.error = "File could not be read.";
+        result.error = i18n.tr("artwork.local.error_read_failed", "File could not be read.");
         return result;
     }
     if (!probeDimensions(bytes, result.format, result.width, result.height)) {
-        result.error = "Image header is damaged.";
+        result.error = i18n.tr("artwork.local.error_header_damaged", "Image header is damaged.");
         return result;
     }
     if (!dimensionsAllowed(result.width, result.height)) {
-        result.error = "Image is larger than 3840x2160.";
+        result.error = i18n.tr("artwork.local.error_too_big_dimensions",
+                               "Image is larger than 3840x2160.");
         return result;
     }
     result.ok = true;
@@ -465,8 +471,9 @@ bool readLocalArtworkForStorage(const std::string& path, std::vector<std::uint8_
         return false;
     }
     std::vector<std::uint8_t> bytes;
+    auto& i18n = nxui::I18n::instance();
     if (!readAll(path, bytes)) {
-        error = "File could not be read.";
+        error = i18n.tr("artwork.local.error_read_failed", "File could not be read.");
         return false;
     }
     if (check.format != LocalImageFormat::Webp
@@ -480,19 +487,19 @@ bool readLocalArtworkForStorage(const std::string& path, std::vector<std::uint8_
     if (check.format == LocalImageFormat::Webp) {
         std::uint8_t* decoded = WebPDecodeRGBA(bytes.data(), bytes.size(), &width, &height);
         if (!decoded) {
-            error = "WebP could not be decoded.";
+            error = i18n.tr("artwork.local.error_webp_decode", "WebP could not be decoded.");
             return false;
         }
         rgba.assign(decoded, decoded + static_cast<std::size_t>(width) * height * 4u);
         WebPFree(decoded);
     } else if (!decodeIcoRgba(bytes, rgba, width, height)) {
-        error = "ICO could not be decoded.";
+        error = i18n.tr("artwork.local.error_ico_decode", "ICO could not be decoded.");
         return false;
     }
     if (!dimensionsAllowed(width, height) || rgba.empty()) {
         error = check.format == LocalImageFormat::Ico
-            ? "ICO could not be decoded."
-            : "WebP could not be decoded.";
+            ? i18n.tr("artwork.local.error_ico_decode", "ICO could not be decoded.")
+            : i18n.tr("artwork.local.error_webp_decode", "WebP could not be decoded.");
         return false;
     }
     out.clear();
@@ -500,8 +507,8 @@ bool readLocalArtworkForStorage(const std::string& path, std::vector<std::uint8_
                                           rgba.data(), width * 4);
     if (!ok || out.empty()) {
         error = check.format == LocalImageFormat::Ico
-            ? "ICO could not be converted."
-            : "WebP could not be converted.";
+            ? i18n.tr("artwork.local.error_ico_convert", "ICO could not be converted.")
+            : i18n.tr("artwork.local.error_webp_convert", "WebP could not be converted.");
         return false;
     }
     return true;

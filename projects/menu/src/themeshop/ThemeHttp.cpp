@@ -2,6 +2,8 @@
 
 #include "core/DebugLog.hpp"
 
+#include <nxui/core/I18n.hpp>
+
 #include <curl/curl.h>
 #include <curlpp/Easy.hpp>
 #include <curlpp/Exception.hpp>
@@ -36,6 +38,21 @@ std::string resultToString(Result rc) {
     char buf[32];
     std::snprintf(buf, sizeof(buf), "0x%08X", (unsigned int)rc);
     return buf;
+}
+
+// Localized message with a single {token} placeholder. The English fallback
+// keeps the token so a missing translation still renders the original text.
+std::string trFormat(const char* key,
+                     const char* fallback,
+                     const std::string& token,
+                     const std::string& value) {
+    std::string text = nxui::I18n::instance().tr(key, fallback);
+    const std::size_t pos = text.find(token);
+    if (pos != std::string::npos)
+        text.replace(pos, token.size(), value);
+    else
+        text += value;
+    return text;
 }
 
 bool runtimeInitializedLocked() {
@@ -326,17 +343,23 @@ std::uint64_t performUtcUnixTimeRequest(const std::string& url,
 
     const std::string dateValue = extractHttpDateHeader(headerAccum);
     if (dateValue.empty())
-        throw std::runtime_error("No Date header from " + url);
+        throw std::runtime_error(trFormat("themeshop.clock.no_date_header",
+                                          "No Date header from {url}",
+                                          "{url}", url));
 
     const time_t parsed = curl_getdate(dateValue.c_str(), nullptr);
     if (parsed < 0)
-        throw std::runtime_error("Could not parse Date header: " + dateValue);
+        throw std::runtime_error(trFormat("themeshop.clock.bad_date_header",
+                                          "Could not parse Date header: {value}",
+                                          "{value}", dateValue));
 
     // Sanity: reject absurd results (before 2020 / after ~2100).
     constexpr time_t kMin = 1577836800;  // 2020-01-01 UTC
     constexpr time_t kMax = 4102444800;  // 2100-01-01 UTC
     if (parsed < kMin || parsed > kMax)
-        throw std::runtime_error("Date header out of range: " + dateValue);
+        throw std::runtime_error(trFormat("themeshop.clock.date_out_of_range",
+                                          "Date header out of range: {value}",
+                                          "{value}", dateValue));
 
     DebugLog::log("[themeshop] clock sync Date '%s' -> %lld from %s",
                   dateValue.c_str(),
@@ -353,7 +376,10 @@ std::uint64_t performUtcUnixTime(const themeshop::http::AbortCheck& shouldAbort)
     };
 
     std::lock_guard<std::mutex> lk(g_themeHttpMutex);
-    std::string lastError = "Clock sync request failed";
+    // Clock-sync errors are only shown to the user in a Settings toast; they are
+    // never matched by offline/retry detection, so they can be localized here.
+    std::string lastError = nxui::I18n::instance().tr(
+        "themeshop.clock.request_failed", "Clock sync request failed");
 
     for (const char* url : kUrls) {
         for (int attempt = 1; attempt <= kRequestAttemptCount; ++attempt) {
@@ -373,7 +399,8 @@ std::uint64_t performUtcUnixTime(const themeshop::http::AbortCheck& shouldAbort)
             } catch (...) {
                 if (isAbortRequested(shouldAbort))
                     throw std::runtime_error("Cancelled");
-                lastError = "Unknown clock sync error";
+                lastError = nxui::I18n::instance().tr(
+                    "themeshop.clock.unknown_error", "Unknown clock sync error");
                 DebugLog::log("[themeshop] clock sync failed (%d/%d): %s -> unknown error",
                               attempt, kRequestAttemptCount, url);
             }

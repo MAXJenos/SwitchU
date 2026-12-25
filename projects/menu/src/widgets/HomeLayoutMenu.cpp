@@ -1,5 +1,6 @@
 #include "HomeLayoutMenu.hpp"
 
+#include <nxui/core/I18n.hpp>
 #include <nxui/core/Renderer.hpp>
 
 #include <algorithm>
@@ -329,9 +330,14 @@ void HomeLayoutMenu::show(const nxui::Rect& anchor, std::string title,
         setBorderColor(m_theme->panelBorder.withAlpha(0.70f));
         setHighlightColor(m_theme->panelHighlight.withAlpha(0.24f));
     }
-    setAccessibilityLabel(m_title.empty() ? "Layout" : m_title);
-    setAccessibilityRole("menu");
-    setAccessibilityHint("Move like a grid. A to change. B to close.");
+    auto& i18n = nxui::I18n::instance();
+    setAccessibilityLabel(m_title.empty()
+        ? i18n.tr("accessibility.layout_menu.fallback", "Layout")
+        : m_title);
+    setAccessibilityRole(i18n.tr("accessibility.roles.menu", "menu"));
+    setAccessibilityHint(i18n.tr(
+        "accessibility.layout_menu.hint",
+        "Move like a grid. A to change. B to close."));
     m_reveal.setImmediate(0.86f);
     m_reveal.set(1.f, 0.16f, nxui::Easing::outBack);
     m_active = true;

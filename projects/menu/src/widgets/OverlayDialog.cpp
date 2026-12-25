@@ -35,6 +35,16 @@ static int dateTimeDaysInMonth(int year, int month) {
     return days[month - 1] + ((month == 2 && dateTimeLeapYear(year)) ? 1 : 0);
 }
 
+static std::string replaceI18nToken(std::string text, const std::string& token,
+                                    const std::string& value) {
+    std::size_t pos = 0;
+    while ((pos = text.find(token, pos)) != std::string::npos) {
+        text.replace(pos, token.size(), value);
+        pos += value.size();
+    }
+    return text;
+}
+
 } // namespace
 
 
@@ -370,22 +380,32 @@ void OverlayDialog::currentAccessibilityParts(std::string& context,
     if (!m_message.empty())
         context += (context.empty() ? "" : ". ") + m_message;
 
+    auto& i18n = nxui::I18n::instance();
+
     if (m_mode == DialogMode::UserSelect) {
         std::string name;
         if (m_selected >= 0 && m_selected < (int)m_users.size())
             name = m_users[(size_t)m_selected].nickname;
         if (name.empty())
-            name = "Profil " + std::to_string(m_selected + 1);
+            name = replaceI18nToken(
+                i18n.tr("accessibility.dialog.profile_position", "Profile {n}"),
+                "{n}", std::to_string(m_selected + 1));
         summary = name;
-        if (m_accessibilitySpeakPosition && !m_users.empty())
-            position = std::to_string(m_selected + 1) + " sur " + std::to_string((int)m_users.size());
+        if (m_accessibilitySpeakPosition && !m_users.empty()) {
+            position = replaceI18nToken(
+                i18n.tr("accessibility.dialog.position_of", "{n} of {total}"),
+                "{total}", std::to_string((int)m_users.size()));
+            position = replaceI18nToken(
+                position, "{n}", std::to_string(m_selected + 1));
+        }
         if (m_accessibilitySpeakHints)
-            summary += ". Gauche et droite pour changer de profil. A pour valider. B pour annuler.";
+            summary += ". " + i18n.tr(
+                "accessibility.dialog.profile_summary",
+                "Left and right to change profile. A to confirm. B to cancel.");
         return;
     }
 
     if (m_mode == DialogMode::DateTime) {
-        auto& i18n = nxui::I18n::instance();
         const std::string labels[5] = {
             i18n.tr("settings.system.year", "Year"),
             i18n.tr("settings.system.month", "Month"),
@@ -397,8 +417,13 @@ void OverlayDialog::currentAccessibilityParts(std::string& context,
                                m_dateTime.hour, m_dateTime.minute};
         summary = labels[m_dateTimeField] + " " +
                   std::to_string(values[m_dateTimeField]);
-        if (m_accessibilitySpeakPosition)
-            position = std::to_string(m_dateTimeField + 1) + " sur 5";
+        if (m_accessibilitySpeakPosition) {
+            position = replaceI18nToken(
+                i18n.tr("accessibility.dialog.position_of", "{n} of {total}"),
+                "{total}", "5");
+            position = replaceI18nToken(
+                position, "{n}", std::to_string(m_dateTimeField + 1));
+        }
         if (m_accessibilitySpeakHints)
             summary += ". " + i18n.tr(
                 "settings.system.manual_time_popup_hint",
@@ -408,7 +433,6 @@ void OverlayDialog::currentAccessibilityParts(std::string& context,
     }
 
     if (m_mode == DialogMode::Timezone) {
-        auto& i18n = nxui::I18n::instance();
         if (m_timezoneSearchFocused) {
             summary = i18n.tr("settings.system.timezone_filter_option", "Search");
             if (m_accessibilitySpeakHints)
@@ -437,11 +461,18 @@ void OverlayDialog::currentAccessibilityParts(std::string& context,
 
     if (!choice.empty())
         summary = choice;
-    if (m_accessibilitySpeakPosition && !m_buttons.empty())
-        position = std::to_string(m_selected + 1) + " sur " + std::to_string((int)m_buttons.size());
+    if (m_accessibilitySpeakPosition && !m_buttons.empty()) {
+        position = replaceI18nToken(
+            i18n.tr("accessibility.dialog.position_of", "{n} of {total}"),
+            "{total}", std::to_string((int)m_buttons.size()));
+        position = replaceI18nToken(
+            position, "{n}", std::to_string(m_selected + 1));
+    }
     if (m_accessibilitySpeakHints) {
         if (!summary.empty()) summary += ". ";
-        summary += "Gauche et droite pour changer. A pour valider. B pour annuler.";
+        summary += i18n.tr(
+            "accessibility.dialog.hints",
+            "Left and right to change. A to confirm. B to cancel.");
     }
 }
 
@@ -485,7 +516,7 @@ void OverlayDialog::show(const std::string& title,
     m_message = message;
     m_buttons = std::move(buttons);
     if (m_buttons.empty())
-        m_buttons.push_back({"OK", {}, true});
+        m_buttons.push_back({nxui::I18n::instance().tr("button.ok", "OK"), {}, true});
 
     m_selected = std::clamp(initialSelected, 0, (int)m_buttons.size() - 1);
     m_onCancel = std::move(onCancel);

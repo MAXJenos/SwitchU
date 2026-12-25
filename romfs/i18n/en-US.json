@@ -5,7 +5,10 @@
     "active": "Active",
     "disabled": "Disabled",
     "selected": "Selected",
-    "not_selected": "Not selected"
+    "not_selected": "Not selected",
+    "loading": "Loading",
+    "none": "None",
+    "open": "Open"
   },
   "accessibility": {
     "speech": {
@@ -24,7 +27,8 @@
       "of": "of",
       "left_sidebar": "Left sidebar",
       "right_sidebar": "Right sidebar",
-      "user_profiles": "User profiles"
+      "user_profiles": "User profiles",
+      "menu_fallback": "Menu"
     },
     "layout": {
       "grid": "Grid mode",
@@ -47,7 +51,9 @@
       "progress": "progress",
       "info": "information",
       "section": "section",
-      "widget": "widget"
+      "widget": "widget",
+      "folder": "folder",
+      "menu": "menu"
     },
     "hints": {
       "open": "A to open.",
@@ -58,7 +64,9 @@
       "game_blocked": "A to show why this item is blocked. Plus for options.",
       "gift": "A to unwrap. Plus for gift options.",
       "widget": "Plus for widget options. Y to move. Minus to change view.",
-      "recently_played_widget": "A to launch the recently played game. Plus for widget options. Y to move."
+      "recently_played_widget": "A to launch the recently played game. Plus for widget options. Y to move.",
+      "game_launchable_edge": "A to launch. Plus for options. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page.",
+      "game_launchable_rewrap_edge": "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page."
     },
     "actions": {
       "edit_mode": "Directional pad to choose the new position. A to place or enter a folder. B to cancel.",
@@ -103,7 +111,20 @@
     "grid": {
       "empty_slot": "Empty slot"
     },
-    "user_profile": "User profile"
+    "user_profile": "User profile",
+    "themeshop": {
+      "shop_branch": "A or right to enter. Up and down to change tab. B to close."
+    },
+    "layout_menu": {
+      "fallback": "Layout",
+      "hint": "Move like a grid. A to change. B to close."
+    },
+    "dialog": {
+      "profile_position": "Profile {n}",
+      "position_of": "{n} of {total}",
+      "profile_summary": "Left and right to change profile. A to confirm. B to cancel.",
+      "hints": "Left and right to change. A to confirm. B to cancel."
+    }
   },
   "tutorial": {
     "header": "SwitchU tutorial",
@@ -208,7 +229,23 @@
     "select_all": "Select all",
     "show_hide": "Show/Hide",
     "close": "Close",
-    "hold_close": "Hold close"
+    "hold_close": "Hold close",
+    "adjust": "Adjust",
+    "apply": "Apply",
+    "back": "Back",
+    "choose_game": "Choose game",
+    "columns_rows": "Columns/Rows",
+    "confirm": "Confirm",
+    "games": "Games",
+    "info": "Info",
+    "launch": "Launch",
+    "move": "Move",
+    "open": "Open",
+    "page": "Page",
+    "resize": "Resize",
+    "resume": "Resume",
+    "save": "Save",
+    "select": "Select"
   },
   "settings": {
     "tabs": {
@@ -290,7 +327,13 @@
       "region_taiwan": "Taiwan",
       "region_south_korea": "South Korea",
       "auto_update": "Auto Update",
-      "error_reporting": "Error Reporting"
+      "error_reporting": "Error Reporting",
+      "status_deck": "Console",
+      "web_time_waiting": "Waiting for time services to free, then applying.",
+      "web_time_no_network": "No internet connection.",
+      "web_time_no_connection": "Could not connect to the server.",
+      "web_time_bad_response": "The server returned an invalid response.",
+      "web_time_unknown_error": "Unknown clock sync error."
     },
     "accessibility": {
       "voice": "Voice Guidance",
@@ -324,7 +367,8 @@
       "hdmi_rgb_range": "HDMI RGB Range",
       "hdmi_rgb_range_desc": "Full for PC monitors, Limited for most TVs.",
       "full": "Full",
-      "limited": "Limited"
+      "limited": "Limited",
+      "headphone_warning_desc": "Warn when headphone volume is high. Turn off after you acknowledge it, or turn on to show the warning again."
     },
     "display": {
       "brightness": "Brightness",
@@ -359,7 +403,20 @@
       "cycle_landscape": "Landscape",
       "cycle_rot90": "Portrait (90°)",
       "cycle_rot180": "Landscape Flipped (180°)",
-      "cycle_rot270": "Portrait Flipped (270°)"
+      "cycle_rot270": "Portrait Flipped (270°)",
+      "adjust_screen_size": "Adjust Screen Size",
+      "adjust_screen_size_desc": "Current size: ",
+      "adjust_screen_size_hint": "Up/Down to resize, A to save, B to cancel.",
+      "connect_to_tv": "Connect to a TV",
+      "grid_columns": "Home Grid Columns",
+      "grid_rows": "Home Grid Rows",
+      "orientation": "HOME Orientation",
+      "orientation_desc": "Rotate the HOME menu. Useful for TATE or Flip-Grip setups.",
+      "page_edge_jump": "Hold ZL/ZR for first/last page",
+      "page_edge_jump_desc": "Hold ZL or ZR to jump to the first or last HOME page. Tap still turns one page.",
+      "screen_size_saved": "Screen size saved.",
+      "separate_portrait_layout": "Separate Portrait Layout",
+      "separate_portrait_layout_desc": "Organize HOME tiles independently in portrait."
     },
     "internet": {
       "wifi_ssid": "WiFi Network",
@@ -371,7 +428,8 @@
       "auto_app_download_desc": "Stock Nintendo setting. Game updates download over Nintendo Network, not SwitchU.",
       "mac_address": "MAC Address",
       "dns": "DNS",
-      "dns_auto": "Auto (DHCP)"
+      "dns_auto": "Auto (DHCP)",
+      "status_deck": "Network"
     },
     "steamgriddb": {
       "section": "Game artwork",
@@ -443,7 +501,45 @@
       "clear_all_done": "Removed %d artwork folders.",
       "https_clock_hint": "HTTPS failed. If the console clock is wrong, fix it in Settings > System - try Synchronize Clock via Public Servers.",
       "search_failed": "Search failed. If HTTPS keeps failing, check the console clock in Settings > System.",
-      "https_clock_title": "Couldn't reach SteamGridDB"
+      "https_clock_title": "Couldn't reach SteamGridDB",
+      "api_key_guide": "Enter your API key",
+      "cancelled": "Artwork download cancelled.",
+      "need_query": "Enter a search name first.",
+      "search_failed_short": "SteamGridDB search failed.",
+      "error_empty_response": "SteamGridDB returned an empty response. Check internet connection and your API key in Settings.",
+      "error_invalid_json": "SteamGridDB response was not valid JSON ({detail})",
+      "error_parse_detail": "parse error",
+      "error_request_failed": "SteamGridDB request failed",
+      "error_invalid_search": "Invalid SteamGridDB search",
+      "error_invalid_game": "Invalid SteamGridDB game",
+      "error_no_games": "No SteamGridDB games for '{query}'",
+      "error_no_match": "No sufficiently close game match for '{query}'",
+      "error_no_match_short": "No sufficiently close game match",
+      "error_no_kind_art": "No games with {kind} artwork for '{query}'",
+      "error_no_artwork": "No artwork available",
+      "error_download_failed": "Artwork download failed",
+      "error_decode_failed": "Artwork decode failed",
+      "error_save_failed": "Artwork could not be saved",
+      "error_no_destination": "No artwork destination",
+      "error_image_unreadable": "Image could not be read",
+      "progress_downloading": "Downloading artwork...",
+      "progress_preparing_cache": "Preparing artwork cache...",
+      "progress_saving": "Saving artwork...",
+      "progress_checking": "Checking image...",
+      "applied": "{kind} applied",
+      "applied_progress": "{kind} {index}/{count} applied",
+      "scan_starting": "Starting SteamGridDB scan...",
+      "loading_choices": "Loading SteamGridDB choices...",
+      "searching_title": "Searching {title}",
+      "downloading_for": "Downloading artwork for {title}",
+      "preparing_for": "Preparing artwork for {title}",
+      "error_key_rejected": "The SteamGridDB API key was rejected",
+      "error_rate_limit": "SteamGridDB rate limit reached; try again later",
+      "scan_cancelled_status": "SteamGridDB scan cancelled",
+      "scan_complete": "SteamGridDB scan complete",
+      "scan_summary": "{matched} artwork sets found, {failed} missing.",
+      "search_name": "Search name",
+      "downloading_wallpaper": "Downloading wallpaper..."
     },
     "controllers": {
       "test": "Test Input Devices",
@@ -500,7 +596,11 @@
       "media_sleep": "Sleep While Playing Media",
       "media_sleep_desc": "Allow the console to auto-sleep even during media playback.",
       "wake_power": "Wake at Power State Change",
-      "wake_power_desc": "Wake the console on AC connect or disconnect."
+      "wake_power_desc": "Wake the console on AC connect or disconnect.",
+      "auto_sleep": "Auto-Sleep",
+      "reboot_confirm": "Restart the console?",
+      "shutdown_confirm": "Power off the console?",
+      "sleep_confirm": "Put the console into sleep mode?"
     },
     "theme": {
       "preset": "Preset",
@@ -557,7 +657,11 @@
       "used": "Used",
       "summary": "Summary",
       "details": "Details",
-      "delete": "Delete"
+      "delete": "Delete",
+      "homebrew_library_unavailable": "Installed software management is unavailable in homebrew mode.",
+      "loading": "Scanning installed software...",
+      "manage_title": "Manage Software",
+      "title_id": "Title ID"
     },
     "about": {
       "version": "Version",
@@ -584,7 +688,8 @@
       "acknowledgements_desc": "Thanks to xortroll for your help with your project uLaunch and for your support and advice during development.",
       "source_code": "Source Code",
       "source_code_value": "github.com/PoloNX/SwitchU"
-    }
+    },
+    "loading_tab": "Loading this section..."
   },
   "userselect": {
     "add_user": "Add user",
@@ -606,7 +711,12 @@
     "set_default": "Set as default"
   },
   "game": {
-    "tile_size": "Tile Size",
+    "tile_size": {
+      "columns_hint": "Landscape left · Portrait right",
+      "standard": "Standard",
+      "nonstandard": "Non-standard",
+      "nonstandard_note": "Art is cropped to fit these sizes. Use Edit in the Artwork tab to reposition it."
+    },
     "tile_size_desc": "Changes the size of this game on the grid.",
     "tile_size_1x1_desc": "Square · icon or cover",
     "tile_size_2x1_desc": "Wide · Poster wide",
@@ -643,7 +753,9 @@
       "no_source": "No artwork to adjust.",
       "crop_saved": "Crop saved.",
       "local_title": "Applying artwork",
-      "local_applying": "Applying local file..."
+      "local_applying": "Applying local file...",
+      "tile_art": "Tile art",
+      "custom_size_prefix": "Custom "
     },
     "options": "Software Options",
     "data_management": "Data Management",
@@ -694,7 +806,9 @@
       "none": "No folders yet",
       "none_desc": "Create a folder from HOME to add this software to collections.",
       "full_desc": "Folder is full.",
-      "empty_desc": "Empty folder"
+      "empty_desc": "Empty folder",
+      "title_count_one": "%zu title",
+      "title_count_other": "%zu titles"
     },
     "steamgriddb": {
       "hero": "Hero",
@@ -723,7 +837,18 @@
       "clear_desc": "Remove the SteamGridDB override and restore the default.",
       "cleared": "Artwork cleared.",
       "nothing_to_clear": "No artwork to clear."
-    }
+    },
+    "gift_wrap_image": "Gift wrap image",
+    "gift_wrap_image_applied": "Gift wrap image updated.",
+    "gift_wrap_image_bad": "That image could not be used.",
+    "gift_wrap_image_cleared": "Gift wrap image cleared.",
+    "gift_wrap_image_custom_desc": "Custom wrapping.",
+    "gift_wrap_image_desc": "Image shown on wrapped titles.",
+    "software": "this software",
+    "switch_title": "Close running software?",
+    "switch_to_mid": " to open ",
+    "software_name": "Software",
+    "tile_size_title": "Tile Size"
   },
   "folder": {
     "create": "Create folder",
@@ -806,7 +931,16 @@
     "tile_size_4x2_desc": "Large wide · Poster wide",
     "tile_size_2x2_desc": "Large square · icon or cover",
     "tile_size_2x3_desc": "Tall · Poster",
-    "steamgriddb": "SteamGridDB"
+    "steamgriddb": "SteamGridDB",
+    "danger_zone": "Remove",
+    "default_view": "Default folder view",
+    "default_view_auto": "Auto",
+    "default_view_desc": "Layout used when any folder is opened.",
+    "default_view_grid": "Grid",
+    "default_view_line": "Single-row",
+    "move": "Move",
+    "page_added": "Page added",
+    "style_none": "None"
   },
   "add": {
     "title": "Add"
@@ -833,7 +967,9 @@
     "error_title": "Widget error",
     "save_error": "The widget change could not be saved.",
     "no_assets_title": "No widget images",
-    "no_assets_desc": "Add PNG, JPG, WebP or GIF files to sdmc:/config/SwitchU/widgets/assets/ or to the active theme's widgets folder."
+    "no_assets_desc": "Add PNG, JPG, WebP or GIF files to sdmc:/config/SwitchU/widgets/assets/ or to the active theme's widgets folder.",
+    "duration_hm": "{h} h {m} min",
+    "duration_m": "{m} min"
   },
   "controller_test": {
     "title": "Controller Test",
@@ -891,7 +1027,8 @@
     "needs_verify": "Game data needs verification.",
     "needs_update": "A required update is available.",
     "no_contents": "Game data is missing.",
-    "cannot_launch": "This game cannot be launched."
+    "cannot_launch": "This game cannot be launched.",
+    "operation_failed": "Operation failed"
   },
   "button": {
     "edit": "Edit",
@@ -925,7 +1062,8 @@
       "custom": "Custom",
       "community": "Community",
       "options": "Options",
-      "unknown": "Unknown"
+      "unknown": "Unknown",
+      "shop": "Shop"
     },
     "tabs": {
       "customize": "Customize",
@@ -934,7 +1072,9 @@
       "options": "Options",
       "sounds": "Sounds",
       "interface": "Interface",
-      "lock_screen": "Lock Screen"
+      "lock_screen": "Lock Screen",
+      "icons": "Icons",
+      "themes": "Themes"
     },
     "customize": {
       "page": "Page",
@@ -972,7 +1112,26 @@
       "sat": "Saturation",
       "light": "Lightness",
       "reset_palette": "Reset palette",
-      "reset_palette_desc": "Clear saved colors and use the active theme."
+      "reset_palette_desc": "Clear saved colors and use the active theme.",
+      "page_wallpaper_font": "Wallpaper & Font",
+      "palette": "Colors",
+      "palette_adjust_title": "Customize Palette",
+      "wallpaper_adjust_title": "Customize Wallpaper",
+      "wallpaper_missing": "No wallpaper yet",
+      "color_accent_desc": "Highlights and accents.",
+      "color_background_desc": "Main panel background.",
+      "color_bg_accent_desc": "Secondary background tint.",
+      "color_cursor_desc": "Focus ring and selection.",
+      "color_shapes_desc": "Animated background shapes.",
+      "tab_home_land": "Home (Landscape)",
+      "tab_home_port": "Home (Portrait)",
+      "tab_lock_land": "Lock (Landscape)",
+      "tab_lock_port": "Lock (Portrait)",
+      "wallpaper_import_failed": "Couldn't import wallpaper",
+      "wallpaper_applied": "Wallpaper applied",
+      "wallpaper_save_failed": "Couldn't save wallpaper",
+      "wallpaper_apply_failed": "Couldn't apply wallpaper",
+      "preview": "Preview"
     },
     "options": {
       "action_hints": "Action Hints",
@@ -1033,7 +1192,11 @@
       "frame_tap_engaged": "Frame Tap Engaged",
       "frame_tap_engaged_desc": "Held while Frame Tap streams. Disconnect to change.",
       "icon_contrast": "Adaptive icon contrast",
-      "icon_contrast_desc": "In single-row with a hero, HOME icons match the interface."
+      "icon_contrast_desc": "In single-row with a hero, HOME icons match the interface.",
+      "auto_theme": "Automatic Theme",
+      "auto_theme_desc": "Switch between a day theme and a night theme automatically.",
+      "hide_siderails": "Hide Siderails",
+      "hide_siderails_desc": "Hide both side rails. Individual system button hide settings are kept."
     },
     "badge": {
       "icons": "Icons",
@@ -1085,7 +1248,9 @@
       "apply": "Apply Theme",
       "remove": "Remove Theme",
       "remove_confirm": "Remove this theme from the console?",
-      "remove_confirm_yes": "Remove"
+      "remove_confirm_yes": "Remove",
+      "cover_single": "Press A to open this screenshot in fullscreen.",
+      "sound_bundled": "Bundled"
     },
     "community": {
       "title": "Browse Themes",
@@ -1132,7 +1297,21 @@
       "installed_applying": "Theme installed. Applying it now...",
       "installed": "Theme installed.",
       "installed_applied": "Theme installed and applied.",
-      "installed_apply_failed": "Theme installed, but it could not be applied automatically."
+      "installed_apply_failed": "Theme installed, but it could not be applied automatically.",
+      "cancelled": "Cancelled",
+      "network_not_ready": "Internet connection is not ready. Check your connection and try again.",
+      "network_check_failed": "Could not check the internet connection. Please try again.",
+      "http_error": "HTTP error {code}",
+      "http_failed": "HTTPS request failed. Check your internet connection and try again.",
+      "dns_failed": "Could not resolve the server address. Check your internet connection.",
+      "timeout": "The connection timed out. Please try again.",
+      "connect_failed": "Could not connect to the server. Please try again.",
+      "network_unreachable": "The network is unreachable. Check your internet connection.",
+      "ssl_failed": "Secure connection failed. Check the console clock and try again.",
+      "open_write_failed": "Failed to open file for writing: ",
+      "write_failed": "Failed to write file: ",
+      "create_dir_failed": "Failed to create directory: ",
+      "prepare_destination_failed": "Failed to prepare destination: "
     },
     "preview": {
       "loading": "Loading screenshot...",
@@ -1164,11 +1343,74 @@
       "prepare_download": "Preparing icon pack download...",
       "finalize_download": "Finishing icon pack install...",
       "fallback": "Missing icons fall back to Default.",
-      "apply_hint": "Apply to switch sidebar icons immediately."
+      "apply_hint": "Apply to switch sidebar icons immediately.",
+      "applied": "Icon pack applied.",
+      "builtin_hint": "Built-in pack: Apply to use it. Built-ins cannot be removed.",
+      "cover_single": "Press A for a closer look, then Apply to switch icons.",
+      "custom_tint": "Custom tint",
+      "flatten": "Solid",
+      "grayscale": "Grayscale",
+      "match_theme": "Match theme",
+      "preview_loading": "Loading preview...",
+      "preview_missing": "No preview",
+      "preview_unavailable": "Preview unavailable",
+      "shop_item": "Icon Shop",
+      "subtitle_installed": "Icon packs on this console.",
+      "subtitle_shop": "Download icon packs from the catalog.",
+      "tint_hue": "Hue",
+      "tint_lightness": "Lightness",
+      "tint_saturation": "Saturation",
+      "title_installed": "Installed Icons",
+      "title_shop": "Icon Shop",
+      "invalid_id": "Invalid icon pack id: ",
+      "no_files": "Icon pack contains no downloadable files",
+      "no_files_produced": "Icon pack download produced no files",
+      "default_name": "Default",
+      "author_pack": "Icon pack"
+    },
+    "count": {
+      "icon_pack_one": "1 icon pack",
+      "icon_packs": "icon packs",
+      "theme_one": "1 theme",
+      "themes": "themes"
+    },
+    "themes": {
+      "empty_installed_hint": "Switch to Shop to browse and download themes.",
+      "shop_item": "Theme Shop",
+      "subtitle_installed": "Themes on this console.",
+      "subtitle_shop": "Download themes from the catalog.",
+      "title_installed": "Installed Themes",
+      "title_shop": "Theme Shop",
+      "invalid_tree_json": "Invalid GitHub tree JSON: ",
+      "tree_missing_entries": "GitHub tree response is missing entries",
+      "invalid_contents_json": "Invalid GitHub contents JSON: ",
+      "contents_not_dir": "GitHub contents response is not a directory listing",
+      "missing_manifest": "Catalog entry is missing a manifest path",
+      "no_files": "Theme package contains no downloadable files"
+    },
+    "catalog": {
+      "unknown_error": "Unknown network error",
+      "empty": "Catalog is empty.",
+      "count": "{n} themes available."
+    },
+    "clock": {
+      "no_date_header": "No Date header from {url}",
+      "bad_date_header": "Could not parse Date header: {value}",
+      "date_out_of_range": "Date header out of range: {value}",
+      "request_failed": "Clock sync request failed",
+      "unknown_error": "Unknown clock sync error"
     }
   },
   "page": {
-    "minus_hint": "View · hold delete"
+    "minus_hint": "View · hold delete",
+    "add": "Add page",
+    "delete": "Delete page",
+    "delete_message": "This page is empty. What would you like to remove?",
+    "delete_this": "Delete this page",
+    "delete_title": "Delete page",
+    "delete_unused": "Delete all unused pages",
+    "deleted": "Page deleted",
+    "unused_deleted": "Unused pages deleted"
   },
   "gift": {
     "title": "Gift",
@@ -1200,7 +1442,13 @@
     "space": "Space",
     "style_flat": "Flat keyboard",
     "style_glass": "Glass keyboard",
-    "symbols": "#+="
+    "symbols": "#+=",
+    "chip_compact": "Compact",
+    "chip_flat": "Flat",
+    "chip_full": "Full",
+    "chip_glass": "Glass",
+    "hide": "Hide",
+    "show": "Show"
   },
   "picker": {
     "source": {
@@ -1214,8 +1462,30 @@
       "folders": "folders",
       "folder": "Folder",
       "empty": "No images found in sdmc:/switch/SwitchU/artwork",
-      "formats": "Copy JPG, PNG, WebP or ICO files there (max 12 MiB, 3840x2160). Folders work too."
-    }
+      "formats": "Copy JPG, PNG, WebP or ICO files there (max 12 MiB, 3840x2160). Folders work too.",
+      "empty_prefix": "No images found in "
+    },
+    "meta": {
+      "page": "Page ",
+      "results": " results"
+    },
+    "search": {
+      "change": "X  Rename",
+      "placeholder": "Search SteamGridDB…"
+    },
+    "tab": {
+      "icon": "Icon",
+      "square": "1×1"
+    },
+    "title": {
+      "artwork": "Artwork"
+    },
+    "loading_artwork_for": "Loading artwork for {name}...",
+    "choices_for": "{count} choices for {name}",
+    "no_games_found": "No games found",
+    "games_pick_one": "{count} games — pick one",
+    "search_failed_title": "Search failed",
+    "applying_selection": "Applying selection..."
   },
   "clock": {
     "label": "Clock",
@@ -1229,7 +1499,37 @@
     "posters": "Posters",
     "logos": "Logos",
     "hour12": "12-hour clock",
-    "background_shapes": "Background shapes"
+    "background_shapes": "Background shapes",
+    "hide_siderails": "Hide Siderails",
+    "icon_contrast": "Adaptive icon contrast",
+    "page_edge_jump": "Hold ZL/ZR first/last",
+    "rail_pack_tint": "Side rail pack tint",
+    "weekday_short": {
+      "0": "Sun",
+      "1": "Mon",
+      "2": "Tue",
+      "3": "Wed",
+      "4": "Thu",
+      "5": "Fri",
+      "6": "Sat"
+    },
+    "month_short": {
+      "1": "Jan",
+      "2": "Feb",
+      "3": "Mar",
+      "4": "Apr",
+      "5": "May",
+      "6": "Jun",
+      "7": "Jul",
+      "8": "Aug",
+      "9": "Sep",
+      "10": "Oct",
+      "11": "Nov",
+      "12": "Dec"
+    },
+    "date_format": "{weekday}, {month} {day}",
+    "am": "AM",
+    "pm": "PM"
   },
   "quicksettings": {
     "title": "Quick Settings",
@@ -1262,7 +1562,10 @@
     "repeat": "Repeat",
     "shuffle": "Shuffle",
     "playlist": "Playlist",
-    "battery_saver": "Battery Saver"
+    "battery_saver": "Battery Saver",
+    "airplane_mode_short": "Airplane",
+    "frame_tap_engaged": "Frame Tap Engaged",
+    "playlist_empty": "No tracks"
   },
   "lockauth": {
     "mode_off": "Off",
@@ -1327,13 +1630,148 @@
   },
   "siderail": {
     "adjust_pack_tint": "Adjust icon pack tint",
-    "adjust_pack_tint_desc": "Opens Theme Shop on the applied icon pack."
+    "adjust_pack_tint_desc": "Opens Theme Shop on the applied icon pack.",
+    "artwork": "Side rail",
+    "artwork_custom_desc": "Face shown on the side rail.",
+    "artwork_inherit_desc": "Uses the 1x1 art until you set a rail face.",
+    "empty_slot": "Empty side rail slot",
+    "follow_pack_tint": "Follow Side rail pack tint",
+    "follow_pack_tint_desc": "Tint this title when Side rail pack tint is on in the clock menu.",
+    "hidden": "Hidden System Buttons",
+    "hidden_desc": "Hidden — turn on to restore to a free rail slot.",
+    "left_pin": "Left rail",
+    "move_desc": "Reorder this button on the side rails.",
+    "options_body": "Side rail options",
+    "pack_tint_desc": "Apply the active icon pack tint to side rail glyphs.",
+    "pack_tint_off": "Pack tint: On",
+    "pack_tint_on": "Pack tint: Off",
+    "right_pin": "Right rail",
+    "shown_desc": "Shown on the side rails.",
+    "system_button": "System button",
+    "system_buttons": "System Buttons",
+    "system_icon_desc": "Glyph shown on the side rail.",
+    "tab": "Siderail",
+    "to_grid": "Move to HOME grid",
+    "unpin": "Remove from rail"
   },
   "album": {
     "settings": {
       "choose": "Choose default Album action.",
       "notes": "Hold R + Album opens Nintendo Album from any default.\nHold touch on Album at any time for the quick menu.",
-      "native": "Open Nintendo Album"
+      "native": "Open Nintendo Album",
+      "applet": "Launch hbmenu in Applet Mode",
+      "fullram": "Launch hbmenu with Full RAM",
+      "menu": "Show menu with options",
+      "tab": "Album Settings",
+      "title": "Album Button Options"
+    },
+    "conflict": {
+      "desc": "is currently suspended. Opening hbmenu in Applet Mode while another homebrew app is open can cause a black screen.",
+      "open_anyway": "Open Anyway",
+      "title": "Homebrew already running"
+    },
+    "fullram": {
+      "close_open": "Close & Open",
+      "close_suffix": " to launch Homebrew with Full RAM?\nUnsaved progress will be lost.",
+      "close_title": "Launch Homebrew (Full RAM)",
+      "no_donor_desc": "Install at least one title to launch Homebrew with Full RAM.",
+      "no_donor_title": "No installed title"
+    },
+    "menu": {
+      "applet": "Launch in Applet Mode",
+      "fullram": "Launch with Full RAM",
+      "native": "Open Nintendo Album",
+      "settings": "Settings"
     }
+  },
+  "autotheme": {
+    "day_starts": "Day Starts At",
+    "day_theme": "Day Theme",
+    "day_theme_desc": "Applied during the day.",
+    "geo_locating": "Locating via internet...",
+    "geo_location": "Location",
+    "geo_midnight_sun": "Midnight sun",
+    "geo_polar_night": "Polar night",
+    "geo_sunrise": "Sunrise",
+    "geo_sunset": "Sunset",
+    "header": "Automatic Theme",
+    "header_mode": "Mode: ",
+    "mode": "Switching",
+    "mode_desc": "Off keeps your chosen theme. Manual uses fixed hours. ",
+    "mode_geo": "Geolocation (IP)",
+    "mode_manual": "Manual hours",
+    "mode_off": "Off",
+    "night_starts": "Night Starts At",
+    "night_theme": "Night Theme",
+    "night_theme_desc": "Applied during the night.",
+    "section": {
+      "geo": "Geolocation",
+      "mode": "Mode",
+      "schedule": "Schedule",
+      "themes": "Themes"
+    },
+    "summary": {
+      "geo": "Geolocation (IP)",
+      "manual": "Manual hours",
+      "off": "Off"
+    },
+    "title": "Auto Theme",
+    "mode_desc_geo": "Geolocation uses your approximate location (needs internet)."
+  },
+  "battery": {
+    "hint": "A to open Quick Settings.",
+    "label": "Battery"
+  },
+  "gamecard": {
+    "read_failed": "The game card could not be read. Make sure it is fully seated, then remove and reinsert it.",
+    "read_failed_title": "Game card",
+    "error_code": "Error"
+  },
+  "layout": {
+    "cycle_orientation": "Cycle HOME screen orientation.",
+    "flip_to_grid": "Switch to grid view.",
+    "flip_to_line": "Switch to cover view.",
+    "orientation_landscape": "Landscape",
+    "orientation_rot90": "Portrait 90 degrees",
+    "orientation_rot180": "Landscape 180 degrees",
+    "orientation_rot270": "Portrait 270 degrees"
+  },
+  "parental": {
+    "enter_pin": "Enter PIN",
+    "enter_pin_to_play": "Enter the Parental Controls PIN to keep playing.",
+    "play_time_up": "Play time is up"
+  },
+  "quick_settings": {
+    "title": "Quick Settings"
+  },
+  "artwork": {
+    "kind": {
+      "hero": "Hero",
+      "logo": "Logo",
+      "poster": "Poster",
+      "wide_poster": "Wide Poster",
+      "square_cover": "Square cover",
+      "side_rail": "Side rail",
+      "icon": "Icon"
+    },
+    "local": {
+      "error_format": "Use a JPG, PNG, WebP or ICO file.",
+      "error_not_found": "File not found.",
+      "error_empty": "File is empty or unreadable.",
+      "error_too_large": "File is larger than 12 MiB.",
+      "error_invalid_image": "Not a valid JPG, PNG, WebP or ICO image.",
+      "error_extension_mismatch": "File extension does not match its contents.",
+      "error_read_failed": "File could not be read.",
+      "error_header_damaged": "Image header is damaged.",
+      "error_too_big_dimensions": "Image is larger than 3840x2160.",
+      "error_webp_decode": "WebP could not be decoded.",
+      "error_ico_decode": "ICO could not be decoded.",
+      "error_ico_convert": "ICO could not be converted.",
+      "error_webp_convert": "WebP could not be converted."
+    }
+  },
+  "lock_clock": {
+    "default_font_name": "Font",
+    "theme_suffix": " theme"
   }
 }

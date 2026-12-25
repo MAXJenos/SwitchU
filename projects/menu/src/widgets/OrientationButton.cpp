@@ -94,15 +94,21 @@ void OrientationButton::refreshAccessibility() {
     auto& i18n = nxui::I18n::instance();
     setAccessibilityLabel(i18n.tr("hint.switch_orientation", "Switch orientation"));
     setAccessibilityRole(i18n.tr("accessibility.roles.button", "button"));
-    const char* detail = "Landscape";
+    std::string detail = i18n.tr("layout.orientation_landscape", "Landscape");
     switch (m_orientation) {
-        case HomeOrientation::Rot90:  detail = "Portrait 90 degrees"; break;
-        case HomeOrientation::Rot180: detail = "Landscape 180 degrees"; break;
-        case HomeOrientation::Rot270: detail = "Portrait 270 degrees"; break;
+        case HomeOrientation::Rot90:
+            detail = i18n.tr("layout.orientation_rot90", "Portrait 90 degrees");
+            break;
+        case HomeOrientation::Rot180:
+            detail = i18n.tr("layout.orientation_rot180", "Landscape 180 degrees");
+            break;
+        case HomeOrientation::Rot270:
+            detail = i18n.tr("layout.orientation_rot270", "Portrait 270 degrees");
+            break;
         case HomeOrientation::Landscape0:
         default: break;
     }
-    setAccessibilityHint(std::string(detail) + ". "
+    setAccessibilityHint(detail + ". "
         + i18n.tr("layout.cycle_orientation", "Cycle HOME screen orientation."));
 }
 

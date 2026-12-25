@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 #include <switch.h>
 #include <switchu/file_log.hpp>
+#include <nxui/core/I18n.hpp>
 
 #include <algorithm>
 #include <array>
@@ -23,6 +24,10 @@
 
 namespace switchu::manager {
 namespace {
+
+std::string tr(const char* key, const char* fallback) {
+    return nxui::I18n::instance().tr(key, fallback);
+}
 
 constexpr const char* kLatestReleaseUrl =
     "https://api.github.com/repos/PoloNX/SwitchU/releases/latest";
@@ -169,9 +174,9 @@ std::string getTextLocked(const std::string& url) {
     if (rc == CURLE_ABORTED_BY_CALLBACK || g_cancelRequested.load())
         throw std::runtime_error("Update check cancelled");
     if (rc != CURLE_OK)
-        throw std::runtime_error(std::string("GitHub request failed: ") + curl_easy_strerror(rc));
+        throw std::runtime_error(tr("manager.update_err_github_request", "GitHub request failed: ") + curl_easy_strerror(rc));
     if (status < 200 || status >= 300)
-        throw std::runtime_error("GitHub returned HTTP " + std::to_string(status));
+        throw std::runtime_error(tr("manager.update_err_github_http", "GitHub returned HTTP ") + std::to_string(status));
     return response;
 }
 
@@ -252,7 +257,7 @@ std::string downloadLocked(const ReleaseInfo& release,
     DownloadContext context;
     context.file = std::fopen(kArchivePartPath, "wb");
     if (!context.file)
-        throw std::runtime_error("Unable to create the update archive on the SD card");
+        throw std::runtime_error(tr("manager.update_err_create_archive", "Unable to create the update archive on the SD card"));
     sha256ContextCreate(&context.sha);
     CURL* curl = curl_easy_init();
     if (!curl) {
@@ -283,29 +288,29 @@ std::string downloadLocked(const ReleaseInfo& release,
     if (rc != CURLE_OK || status < 200 || status >= 300) {
         std::filesystem::remove(kArchivePartPath, ec);
         if (rc != CURLE_OK)
-            throw std::runtime_error(std::string("Update download failed: ")
+            throw std::runtime_error(tr("manager.update_err_download_failed", "Update download failed: ")
                                      + curl_easy_strerror(rc));
-        throw std::runtime_error("Update download returned HTTP " + std::to_string(status));
+        throw std::runtime_error(tr("manager.update_err_download_http", "Update download returned HTTP ") + std::to_string(status));
     }
     if (context.received == 0 || context.received > kMaxArchiveBytes) {
         std::filesystem::remove(kArchivePartPath, ec);
-        throw std::runtime_error("Downloaded archive size is invalid");
+        throw std::runtime_error(tr("manager.update_err_archive_size", "Downloaded archive size is invalid"));
     }
     if (release.downloadSize != 0 && context.received != release.downloadSize) {
         std::filesystem::remove(kArchivePartPath, ec);
-        throw std::runtime_error("Downloaded archive is incomplete");
+        throw std::runtime_error(tr("manager.update_err_archive_incomplete", "Downloaded archive is incomplete"));
     }
     std::array<std::uint8_t, SHA256_HASH_SIZE> digest{};
     sha256ContextGetHash(&context.sha, digest.data());
     const std::string actualDigest = hexDigest(digest);
     if (!release.sha256.empty() && lower(release.sha256) != actualDigest) {
         std::filesystem::remove(kArchivePartPath, ec);
-        throw std::runtime_error("Downloaded archive SHA-256 does not match GitHub");
+        throw std::runtime_error(tr("manager.update_err_archive_sha", "Downloaded archive SHA-256 does not match GitHub"));
     }
     std::filesystem::remove(kArchivePath, ec);
     std::filesystem::rename(kArchivePartPath, kArchivePath, ec);
     if (ec)
-        throw std::runtime_error("Unable to finalize the downloaded archive");
+        throw std::runtime_error(tr("manager.update_err_finalize_archive", "Unable to finalize the downloaded archive"));
     progress.store(1.f);
     return actualDigest;
 }
@@ -332,10 +337,10 @@ std::vector<std::string> extractArchive(std::atomic<float>& progress,
     std::error_code ec;
     std::filesystem::remove_all(kStagingRoot, ec);
     std::filesystem::create_directories(kStagingRoot, ec);
-    if (ec) throw std::runtime_error("Unable to create update staging directory");
+    if (ec) throw std::runtime_error(tr("manager.update_err_staging_dir", "Unable to create update staging directory"));
 
     unzFile archive = unzOpen64(kArchivePath);
-    if (!archive) throw std::runtime_error("Downloaded file is not a readable ZIP archive");
+    if (!archive) throw std::runtime_error(tr("manager.update_err_bad_zip", "Downloaded file is not a readable ZIP archive"));
     unz_global_info64 globalInfo{};
     const bool hasEntryCount = unzGetGlobalInfo64(archive, &globalInfo) == UNZ_OK
         && globalInfo.number_entry > 0;
@@ -352,7 +357,7 @@ std::vector<std::string> extractArchive(std::atomic<float>& progress,
         if (unzGetCurrentFileInfo64(archive, &info, name.data(), name.size(),
                                     nullptr, 0, nullptr, 0) != UNZ_OK) {
             unzClose(archive);
-            throw std::runtime_error("Unable to inspect ZIP entry");
+            throw std::runtime_error(tr("manager.update_err_zip_entry", "Unable to inspect ZIP entry"));
         }
         const std::string raw(name.data());
         const std::string relative = safeRelativePath(raw);
@@ -361,14 +366,14 @@ std::vector<std::string> extractArchive(std::atomic<float>& progress,
             extractedBytes += info.uncompressed_size;
             if (extractedBytes > kMaxExtractedBytes) {
                 unzClose(archive);
-                throw std::runtime_error("Update archive expands beyond the safety limit");
+                throw std::runtime_error(tr("manager.update_err_zip_limit", "Update archive expands beyond the safety limit"));
             }
             const std::filesystem::path destination =
                 std::filesystem::path(kStagingRoot) / relative;
             std::filesystem::create_directories(destination.parent_path(), ec);
             if (ec || unzOpenCurrentFile(archive) != UNZ_OK) {
                 unzClose(archive);
-                throw std::runtime_error("Unable to extract ZIP entry");
+                throw std::runtime_error(tr("manager.update_err_extract_entry", "Unable to extract ZIP entry"));
             }
             std::ofstream output(destination, std::ios::binary | std::ios::trunc);
             std::array<char, 64 * 1024> buffer{};
@@ -397,7 +402,7 @@ std::vector<std::string> extractArchive(std::atomic<float>& progress,
             const int closeRc = unzCloseCurrentFile(archive);
             if (!output || read < 0 || closeRc != UNZ_OK) {
                 unzClose(archive);
-                throw std::runtime_error("ZIP entry extraction failed");
+                throw std::runtime_error(tr("manager.update_err_extract_failed", "ZIP entry extraction failed"));
             }
             files.push_back(relative);
             hasDaemon |= relative == "atmosphere/contents/0100000000001000/exefs.nsp";
@@ -416,9 +421,9 @@ std::vector<std::string> extractArchive(std::atomic<float>& progress,
     }
     unzClose(archive);
     if (rc != UNZ_END_OF_LIST_OF_FILE)
-        throw std::runtime_error("ZIP directory is corrupted");
+        throw std::runtime_error(tr("manager.update_err_zip_corrupt", "ZIP directory is corrupted"));
     if (!hasDaemon || !hasMenuMain || !hasMenuNpdm)
-        throw std::runtime_error("Release archive does not contain a complete SwitchU installation");
+        throw std::runtime_error(tr("manager.update_err_incomplete_release", "Release archive does not contain a complete SwitchU installation"));
     progress.store(progressBase + progressSpan);
     return files;
 }
@@ -451,14 +456,14 @@ void copyFileContents(const std::filesystem::path& source,
                       const std::filesystem::path& destination) {
     std::FILE* input = std::fopen(source.string().c_str(), "rb");
     if (!input)
-        throw std::runtime_error("Unable to open staged update file: "
+        throw std::runtime_error(tr("manager.update_err_open_staged", "Unable to open staged update file: ")
                                  + std::string(std::strerror(errno)));
 
     std::FILE* output = std::fopen(destination.string().c_str(), "wb");
     if (!output) {
         const int savedErrno = errno;
         std::fclose(input);
-        throw std::runtime_error("Unable to create update destination: "
+        throw std::runtime_error(tr("manager.update_err_create_dest", "Unable to create update destination: ")
                                  + std::string(std::strerror(savedErrno)));
     }
 
@@ -482,7 +487,7 @@ void copyFileContents(const std::filesystem::path& source,
     if (failed) {
         std::error_code removeEc;
         std::filesystem::remove(destination, removeEc);
-        throw std::runtime_error("Unable to copy an update file to the SD card");
+        throw std::runtime_error(tr("manager.update_err_copy_file", "Unable to copy an update file to the SD card"));
     }
 }
 
@@ -545,7 +550,7 @@ void installFiles(const std::vector<std::string>& files,
                 } catch (const std::exception& ex) {
                     rollback(replacements);
                     throw std::runtime_error(
-                        "Unable to stage Manager update: " + std::string(ex.what()));
+                        tr("manager.update_err_stage_manager", "Unable to stage Manager update: ") + std::string(ex.what()));
                 }
             }
             item.hadOriginal = false;
@@ -561,7 +566,7 @@ void installFiles(const std::vector<std::string>& files,
                 if (ec) {
                     rollback(replacements);
                     throw std::runtime_error(
-                        "Unable to back up " + item.destination.string());
+                        tr("manager.update_err_backup", "Unable to back up ") + item.destination.string());
                 }
             }
             ec.clear();
@@ -573,7 +578,7 @@ void installFiles(const std::vector<std::string>& files,
                 }
                 rollback(replacements);
                 throw std::runtime_error(
-                    "Unable to install " + item.destination.string());
+                    tr("manager.update_err_install", "Unable to install ") + item.destination.string());
             }
             item.applied = true;
         }
@@ -586,7 +591,7 @@ void installFiles(const std::vector<std::string>& files,
     const Result commitRc = fsdevCommitDevice("sdmc");
     if (R_FAILED(commitRc)) {
         rollback(replacements);
-        throw std::runtime_error("SD commit failed after update: 0x" + std::to_string(commitRc));
+        throw std::runtime_error(tr("manager.update_err_sd_commit", "SD commit failed after update: 0x") + std::to_string(commitRc));
     }
     for (auto& item : replacements) {
         ec.clear();
@@ -620,7 +625,7 @@ ReleaseInfo ReleaseUpdater::checkLatest() {
     const std::string response = getTextLocked(kLatestReleaseUrl);
     const auto json = nlohmann::json::parse(response);
     if (!json.is_object() || json.value("draft", true) || json.value("prerelease", true))
-        throw std::runtime_error("GitHub did not return a stable release");
+        throw std::runtime_error(tr("manager.update_err_no_stable", "GitHub did not return a stable release"));
 
     ReleaseInfo release;
     release.version = json.value("tag_name", "");
@@ -645,9 +650,9 @@ ReleaseInfo ReleaseUpdater::checkLatest() {
         }
     }
     if (release.version.empty() || release.downloadUrl.empty())
-        throw std::runtime_error("Latest GitHub release has no SwitchU ZIP asset");
+        throw std::runtime_error(tr("manager.update_err_no_zip_asset", "Latest GitHub release has no SwitchU ZIP asset"));
     if (release.downloadSize > kMaxArchiveBytes)
-        throw std::runtime_error("GitHub release archive exceeds the safety limit");
+        throw std::runtime_error(tr("manager.update_err_release_limit", "GitHub release archive exceeds the safety limit"));
     release.updateAvailable = isNewerVersion(release.version, kCurrentVersion);
     switchu::FileLog::log("[updater] current=%s latest=%s available=%d size=%lu",
                           kCurrentVersion, release.version.c_str(),
@@ -714,7 +719,7 @@ UpdateInstallResult ReleaseUpdater::install(const ReleaseInfo& release,
             || (result.error.find("canceled") != std::string::npos);
         switchu::FileLog::log("[updater] install failed: %s", ex.what());
     } catch (...) {
-        result.error = "Unknown update error";
+        result.error = tr("manager.update_err_unknown", "Unknown update error");
         switchu::FileLog::log("[updater] install failed: unknown error");
     }
     stage.store(static_cast<int>(UpdateWorkerStage::Idle));

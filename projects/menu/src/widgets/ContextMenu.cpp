@@ -1,5 +1,6 @@
 #include "ContextMenu.hpp"
 
+#include <nxui/core/I18n.hpp>
 #include <nxui/core/Renderer.hpp>
 
 #include <algorithm>
@@ -106,9 +107,14 @@ void ContextMenu::show(const nxui::Rect& anchor, std::string title,
         setBorderColor(m_theme->panelBorder.withAlpha(0.70f));
         setHighlightColor(m_theme->panelHighlight.withAlpha(0.24f));
     }
-    setAccessibilityLabel(m_title.empty() ? "Menu" : m_title);
-    setAccessibilityRole("menu");
-    setAccessibilityHint("Up and down to choose. A to confirm. B to close.");
+    auto& i18n = nxui::I18n::instance();
+    setAccessibilityLabel(m_title.empty()
+        ? i18n.tr("accessibility.context.menu_fallback", "Menu")
+        : m_title);
+    setAccessibilityRole(i18n.tr("accessibility.roles.menu", "menu"));
+    setAccessibilityHint(i18n.tr(
+        "accessibility.actions.context_menu",
+        "Up and down to choose. A to confirm. B to close."));
     keepSelectedVisible();
     m_reveal.setImmediate(0.86f);
     m_reveal.set(1.f, 0.16f, nxui::Easing::outBack);

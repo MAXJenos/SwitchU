@@ -213,7 +213,7 @@ bool HeroCustomizeScreen::showForParent(std::uint64_t titleId, const std::string
         source = SteamGridDbManager::posterPath(titleId);
         cols = 2;
         rows = 3;
-        label = "Poster";
+        label = nxui::I18n::instance().tr("game.steamgriddb.poster", "Poster");
         savePoster = true;
         presentation = SteamGridDbManager::posterPresentation(titleId);
         // HOME letterboxes uncapped posters (decodeFit + contain). Open Adjust

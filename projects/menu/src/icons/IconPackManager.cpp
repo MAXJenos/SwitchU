@@ -1,6 +1,7 @@
 #include "IconPackManager.hpp"
 #include "widgets/AdaptiveIconLoad.hpp"
 
+#include <nxui/core/I18n.hpp>
 #include <nxui/third_party/stb/stb_image.h>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <nxui/third_party/stb/stb_image_write.h>
@@ -205,7 +206,7 @@ std::string resolveGlyphPath(const std::string& assetsBase,
 
 std::string displayNameForPack(const std::string& packId) {
     if (packId.empty() || packId == kDefaultPackId)
-        return "Default";
+        return nxui::I18n::instance().tr("themeshop.icons.default_name", "Default");
     if (packId == kAtmosPackId)
         return "Atmos";
     if (isThemePackId(packId)) {
@@ -234,11 +235,11 @@ std::vector<IconPackInfo> discoverPacks(const std::string& assetsBase) {
         info.id = id;
         info.name = resolvePackDisplayName(id, dir);
         if (id == kDefaultPackId)
-            info.author = "Built-in";
+            info.author = nxui::I18n::instance().tr("themeshop.source.builtin", "Built-in");
         else if (id == kAtmosPackId)
             info.author = "bshurikan";
         else
-            info.author = "Icon pack";
+            info.author = nxui::I18n::instance().tr("themeshop.icons.author_pack", "Icon pack");
         nlohmann::json themeManifest;
         const fs::path themeRoots[] = { fs::path(kInstalledThemesDir), fs::path(kManualThemesDir) };
         for (const auto& themeRoot : themeRoots) {
@@ -297,8 +298,8 @@ std::vector<IconPackInfo> discoverPacks(const std::string& assetsBase) {
     if (packs.empty() && pathExists(join(root.generic_string(), "album.png"))) {
         IconPackInfo info;
         info.id = kDefaultPackId;
-        info.name = "Default";
-        info.author = "Built-in";
+        info.name = nxui::I18n::instance().tr("themeshop.icons.default_name", "Default");
+        info.author = nxui::I18n::instance().tr("themeshop.source.builtin", "Built-in");
         info.directory = root.generic_string();
         info.isDefault = true;
         info.colourPack = probeIconLooksColour(join(root.generic_string(), "album.png"));
@@ -364,7 +365,7 @@ std::vector<IconPackInfo> discoverThemePacks() {
                 info.author = it->get<std::string>();
         }
         if (info.author.empty())
-            info.author = "Theme";
+            info.author = nxui::I18n::instance().tr("settings.tabs.theme", "Theme");
         info.directory = iconsDir;
         info.isDefault = false;
         info.fromTheme = true;

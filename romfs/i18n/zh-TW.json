@@ -1,9 +1,14 @@
 {
   "common": {
     "auto": "自動",
-    "na": "N/A",
+    "na": "不適用",
     "active": "使用中",
-    "disabled": "已停用"
+    "disabled": "已停用",
+    "selected": "已選中",
+    "not_selected": "未選中",
+    "loading": "正在載入",
+    "none": "無",
+    "open": "開啟"
   },
   "accessibility": {
     "speech": {
@@ -22,13 +27,15 @@
       "of": "／共",
       "left_sidebar": "左側邊欄",
       "right_sidebar": "右側邊欄",
-      "user_profiles": "使用者"
+      "user_profiles": "使用者",
+      "menu_fallback": "選單"
     },
     "layout": {
       "grid": "格狀模式",
       "dynamic_line": "動態單列模式",
       "flip_to_line": "切換為單列檢視。",
-      "flip_to_grid": "切換為格狀檢視。"
+      "flip_to_grid": "切換為格狀檢視。",
+      "cycle_orientation": "切換 HOME 螢幕方向。"
     },
     "roles": {
       "button": "按鈕",
@@ -42,7 +49,11 @@
       "progress": "進度",
       "info": "資訊",
       "section": "區段",
-      "widget": "小工具"
+      "widget": "小工具",
+      "gift": "禮物",
+      "choice": "選項",
+      "folder": "資料夾",
+      "menu": "選單"
     },
     "hints": {
       "open": "按 A 開啟。",
@@ -51,7 +62,11 @@
       "game_launchable": "按 A 啟動。按 Plus 開啟選項。按 Y 移動。按 ZL 或 ZR 切換頁面。",
       "game_blocked": "按 A 顯示此項目被封鎖的原因。按 Plus 開啟選項。",
       "widget": "按 Plus 開啟小工具選項。按 Y 移動。按 Minus 切換檢視。",
-      "recently_played_widget": "按 A 啟動最近玩過的遊戲。按 Plus 開啟小工具選項。按 Y 移動。"
+      "recently_played_widget": "按 A 啟動最近玩過的遊戲。按 Plus 開啟小工具選項。按 Y 移動。",
+      "game_launchable_rewrap": "按 A 啟動。按 Plus 開啟選項。按住 Plus 重新包裝為禮物。按 Y 移動。按 ZL 或 ZR 切換頁面。按住 ZL 或 ZR 跳到首頁或末頁。",
+      "gift": "按 A 拆開。按 Plus 開啟禮物選項。",
+      "game_launchable_edge": "按 A 啟動。按 Plus 開啟選項。按 Y 移動。按 ZL 或 ZR 切換頁面。按住 ZL 或 ZR 跳到首頁或末頁。",
+      "game_launchable_rewrap_edge": "按 A 啟動。按 Plus 開啟選項。按住 Plus 重新包裝為禮物。按 Y 移動。按 ZL 或 ZR 切換頁面。按住 ZL 或 ZR 跳到首頁或末頁。"
     },
     "actions": {
       "edit_mode": "用方向鍵選擇新位置。按 A 放置或進入資料夾。按 B 取消。",
@@ -62,7 +77,8 @@
       "settings": "上下選擇類別。按 A 或右進入。按 B 關閉。",
       "themes": "上下瀏覽。按 A 選擇。按 B 關閉。",
       "dialog": "左右切換選項。按 A 確認。按 B 取消。",
-      "context_menu": "上下選擇。按 A 確認。按 B 關閉。"
+      "context_menu": "上下選擇。按 A 確認。按 B 關閉。",
+      "game_launchable_rewrap": "按 A 啟動。按 Plus 開啟選項。按住 Plus 重新包裝為禮物。按 Y 移動。按 ZL 或 ZR 切換頁面。按住 ZL 或 ZR 跳到首頁或末頁。"
     },
     "settings": {
       "tab_prefix": "分頁",
@@ -74,7 +90,9 @@
       "selector_actions": "按 A 或右開啟清單。按 B 返回分頁。",
       "action_actions": "按 A 執行。按 B 返回分頁。",
       "action_secondary_actions": "左右選擇「選擇」或「清除」。按 A 執行。按 B 返回分頁。",
-      "companion_actions": "按 A 執行。按右開啟清單。按 B 關閉。"
+      "companion_actions": "按 A 執行。按右開啟清單。按 B 關閉。",
+      "choice_actions": "按 A 選擇。按左返回標籤頁。",
+      "selector_cycle_actions": "按左或右更改。按 A 開啟列表。按 B 返回標籤頁。"
     },
     "value": {
       "label": "數值",
@@ -93,7 +111,20 @@
     "grid": {
       "empty_slot": "空欄位"
     },
-    "user_profile": "使用者"
+    "user_profile": "使用者",
+    "themeshop": {
+      "shop_branch": "按 A 或右進入。按上下切換標籤頁。按 B 關閉。"
+    },
+    "layout_menu": {
+      "fallback": "佈局",
+      "hint": "以網格方式移動。按 A 更改。按 B 關閉。"
+    },
+    "dialog": {
+      "profile_position": "使用者 {n}",
+      "position_of": "第 {n} 個，共 {total} 個",
+      "profile_summary": "按左右切換使用者。按 A 確認。按 B 取消。",
+      "hints": "按左右切換。按 A 確認。按 B 取消。"
+    }
   },
   "tutorial": {
     "header": "SwitchU 教學",
@@ -158,7 +189,8 @@
     "controllers": "控制器",
     "theme_shop": "主題商店",
     "sleep": "睡眠",
-    "music": "音樂"
+    "music": "音樂",
+    "power": "電源"
   },
   "hint": {
     "repeat": "重複",
@@ -175,7 +207,45 @@
     "artwork": "圖片",
     "place": "放置",
     "modes": "模式",
-    "skip": "跳過"
+    "skip": "跳過",
+    "source": "來源",
+    "switch_orientation": "切換方向",
+    "clear": "清除",
+    "style": "樣式",
+    "size": "大小",
+    "fit_fill": "適應/填充",
+    "crop": "裁剪",
+    "pan": "平移",
+    "zoom": "縮放",
+    "reset": "重置",
+    "done": "完成",
+    "type": "輸入",
+    "erase": "刪除",
+    "shift": "Shift",
+    "symbols": "符號",
+    "ok": "確定",
+    "keys": "按鍵",
+    "caret": "游標",
+    "select_all": "全選",
+    "show_hide": "顯示/隱藏",
+    "close": "關閉",
+    "hold_close": "按住關閉",
+    "adjust": "調整",
+    "apply": "應用",
+    "back": "返回",
+    "choose_game": "選擇遊戲",
+    "columns_rows": "列/行",
+    "confirm": "確認",
+    "games": "遊戲",
+    "info": "資訊",
+    "launch": "啟動",
+    "move": "移動",
+    "open": "開啟",
+    "page": "頁面",
+    "resize": "調整大小",
+    "resume": "繼續",
+    "save": "儲存",
+    "select": "選擇"
   },
   "settings": {
     "tabs": {
@@ -255,7 +325,15 @@
       "region_taiwan": "台灣",
       "region_south_korea": "南韓",
       "auto_update": "自動更新",
-      "error_reporting": "錯誤回報"
+      "error_reporting": "錯誤回報",
+      "fast_close": "快速關閉軟體",
+      "fast_close_desc": "不離開 HOME 直接關閉掛起的遊戲。速度更快，但在某些裝置上可能卡死。為安全起見請保持關閉。",
+      "status_deck": "主機",
+      "web_time_waiting": "正在等待時間服務空閒，隨後應用。",
+      "web_time_no_network": "沒有網路連線。",
+      "web_time_no_connection": "無法連線到伺服器。",
+      "web_time_bad_response": "伺服器返回了無效的響應。",
+      "web_time_unknown_error": "未知的時鐘同步錯誤。"
     },
     "accessibility": {
       "voice": "語音導覽",
@@ -289,7 +367,8 @@
       "hdmi_rgb_range": "HDMI RGB 範圍",
       "hdmi_rgb_range_desc": "電腦螢幕請選「完整」，多數電視請選「有限」。",
       "full": "完整",
-      "limited": "有限"
+      "limited": "有限",
+      "headphone_warning_desc": "耳機音量過高時發出警告。確認後將其關閉；重新開啟可再次顯示警告。"
     },
     "display": {
       "brightness": "亮度",
@@ -312,7 +391,32 @@
       "page_translate": "滑動",
       "page_teleport": "瞬移",
       "ui_wireframe": "介面線框",
-      "ui_wireframe_desc": "顯示所有 Box 小工具的外框，供版面除錯使用。"
+      "ui_wireframe_desc": "顯示所有 Box 小工具的外框，供版面除錯使用。",
+      "orientation_button": "HOME 方向按鈕",
+      "orientation_button_desc": "在 HOME 的“切換檢視”旁顯示方向切換按鈕。",
+      "page_arrows": "頁面箭頭",
+      "page_arrows_desc": "在 HOME 頁面旁顯示箭頭。ZL/ZR 仍可翻頁。",
+      "infinite_scroll_grid": "無限滾動 - 網格檢視",
+      "infinite_scroll_grid_desc": "從第一頁迴圈到最後一頁，從最後一頁迴圈到第一頁。",
+      "infinite_scroll_line": "無限滾動 - 單行檢視",
+      "infinite_scroll_line_desc": "從第一個遊戲迴圈到最後一個，從最後一個迴圈到第一個。",
+      "cycle_landscape": "橫屏",
+      "cycle_rot90": "豎屏（90°）",
+      "cycle_rot180": "橫屏翻轉（180°）",
+      "cycle_rot270": "豎屏翻轉（270°）",
+      "adjust_screen_size": "調整畫面大小",
+      "adjust_screen_size_desc": "當前大小：",
+      "adjust_screen_size_hint": "上下調整大小，A 儲存，B 取消。",
+      "connect_to_tv": "連線到電視",
+      "grid_columns": "HOME 網格列數",
+      "grid_rows": "HOME 網格行數",
+      "orientation": "HOME 方向",
+      "orientation_desc": "旋轉 HOME 選單。適用於豎屏或翻轉握把等設定。",
+      "page_edge_jump": "按住 ZL/ZR 跳到首/末頁",
+      "page_edge_jump_desc": "按住 ZL 或 ZR 跳到 HOME 的第一頁或最後一頁。輕按仍只翻一頁。",
+      "screen_size_saved": "畫面大小已儲存。",
+      "separate_portrait_layout": "獨立的豎屏佈局",
+      "separate_portrait_layout_desc": "在豎屏模式下單獨排列 HOME 圖塊。"
     },
     "internet": {
       "wifi_ssid": "Wi-Fi 網路",
@@ -324,7 +428,8 @@
       "auto_app_download_desc": "這是主機原有設定。遊戲更新會透過任天堂網路下載，SwitchU 不會下載遊戲。",
       "mac_address": "MAC 位址",
       "dns": "DNS",
-      "dns_auto": "自動（DHCP）"
+      "dns_auto": "自動（DHCP）",
+      "status_deck": "網路"
     },
     "steamgriddb": {
       "section": "遊戲圖片",
@@ -370,7 +475,71 @@
       "scan_cancelled": "圖片掃描已取消。",
       "https_clock_hint": "HTTPS 失敗。若主機時鐘不正確，請在「設定」>「系統」中修正，並嘗試「透過公用伺服器同步時鐘」。",
       "search_failed": "搜尋失敗。若 HTTPS 持續失敗，請檢查「設定」>「系統」中的主機時鐘。",
-      "https_clock_title": "無法連線至 SteamGridDB"
+      "https_clock_title": "無法連線至 SteamGridDB",
+      "hero_quality_high_warn": "高畫質使用全解析度頭圖，可能影響 HOME 效能 / 造成卡頓。",
+      "hero_blur_preview": "預覽頭圖背景模糊",
+      "hero_blur_preview_desc": "拖動模糊滑塊時在設定介面後方預覽 HOME。",
+      "scan_section": "缺失圖片掃描",
+      "scan_heroes": "頭圖",
+      "scan_heroes_desc": "全屏背景（頭圖畫質為關閉時跳過）。",
+      "scan_logos": "標誌",
+      "scan_logos_desc": "用於單行檢視的透明標誌。",
+      "scan_posters": "海報圖",
+      "scan_posters_desc": "用於圖塊的豎版封面。",
+      "scan_gridwide": "寬海報圖",
+      "scan_gridwide_desc": "用於寬圖塊的橫版網格圖。",
+      "scan_none": "請至少啟用一種圖片型別。",
+      "storage_section": "圖片儲存",
+      "clear_decode_caches": "重建圖片快取",
+      "clear_decode_caches_desc": "重新整理快取的預覽圖；已下載的圖片會保留。",
+      "clear_decode_caches_confirm": "要重建 SteamGridDB 圖片快取嗎？已下載的圖片會保留。",
+      "clear_decode_caches_done": "已重建 %d 個快取圖片檔案。",
+      "clear_unused": "移除未使用的圖片",
+      "clear_unused_desc": "刪除不在遊戲庫中的遊戲的 SteamGridDB 資料夾。",
+      "clear_unused_confirm": "要移除已不再安裝的遊戲的圖片嗎？",
+      "clear_unused_done": "已移除 %d 個未使用的圖片資料夾。",
+      "clear_all": "清除所有圖片",
+      "clear_all_desc": "刪除所有已下載的 SteamGridDB 遊戲資料夾。",
+      "clear_all_confirm": "要刪除此主機上所有 SteamGridDB 圖片嗎？",
+      "clear_all_done": "已移除 %d 個圖片資料夾。",
+      "api_key_guide": "輸入您的 API 金鑰",
+      "cancelled": "圖片下載已取消。",
+      "need_query": "請先輸入搜尋名稱。",
+      "search_failed_short": "SteamGridDB 搜尋失敗。",
+      "error_empty_response": "SteamGridDB 返回了空響應。請檢查網路連線以及設定中的 API 金鑰。",
+      "error_invalid_json": "SteamGridDB 響應不是有效的 JSON（{detail}）",
+      "error_parse_detail": "解析錯誤",
+      "error_request_failed": "SteamGridDB 請求失敗",
+      "error_invalid_search": "無效的 SteamGridDB 搜尋",
+      "error_invalid_game": "無效的 SteamGridDB 遊戲",
+      "error_no_games": "SteamGridDB 中沒有“{query}”的遊戲",
+      "error_no_match": "未找到與“{query}”足夠接近的遊戲匹配",
+      "error_no_match_short": "未找到足夠接近的遊戲匹配",
+      "error_no_kind_art": "未找到帶有{kind}圖片的“{query}”遊戲",
+      "error_no_artwork": "沒有可用的圖片",
+      "error_download_failed": "圖片下載失敗",
+      "error_decode_failed": "圖片解碼失敗",
+      "error_save_failed": "無法儲存圖片",
+      "error_no_destination": "沒有可用的圖片目標位置",
+      "error_image_unreadable": "無法讀取圖片",
+      "progress_downloading": "正在下載圖片...",
+      "progress_preparing_cache": "正在準備圖片快取...",
+      "progress_saving": "正在儲存圖片...",
+      "progress_checking": "正在檢查圖片...",
+      "applied": "{kind}已應用",
+      "applied_progress": "{kind} {index}/{count} 已應用",
+      "scan_starting": "正在啟動 SteamGridDB 掃描...",
+      "loading_choices": "正在載入 SteamGridDB 選項...",
+      "searching_title": "正在搜尋 {title}",
+      "downloading_for": "正在下載 {title} 的圖片",
+      "preparing_for": "正在準備 {title} 的圖片",
+      "error_key_rejected": "SteamGridDB API 金鑰被拒絕",
+      "error_rate_limit": "已達到 SteamGridDB 速率限制，請稍後再試",
+      "scan_cancelled_status": "SteamGridDB 掃描已取消",
+      "scan_complete": "SteamGridDB 掃描完成",
+      "scan_summary": "找到 {matched} 組圖片，缺少 {failed} 組。",
+      "search_name": "搜尋名稱",
+      "downloading_wallpaper": "正在下載桌布..."
     },
     "controllers": {
       "test": "測試輸入裝置",
@@ -427,7 +596,11 @@
       "media_sleep": "播放媒體時睡眠",
       "media_sleep_desc": "即使正在播放媒體，也允許主機自動睡眠。",
       "wake_power": "電源狀態變更時喚醒",
-      "wake_power_desc": "連接或拔除 AC 時喚醒主機。"
+      "wake_power_desc": "連接或拔除 AC 時喚醒主機。",
+      "auto_sleep": "自動休眠",
+      "reboot_confirm": "重啟主機？",
+      "shutdown_confirm": "關閉主機電源？",
+      "sleep_confirm": "讓主機進入休眠模式？"
     },
     "theme": {
       "preset": "預設組合",
@@ -484,7 +657,11 @@
       "used": "已用",
       "summary": "摘要",
       "details": "詳細資訊",
-      "delete": "刪除"
+      "delete": "刪除",
+      "homebrew_library_unavailable": "在自制軟體模式下無法管理已安裝的軟體。",
+      "loading": "正在掃描已安裝的軟體...",
+      "manage_title": "管理軟體",
+      "title_id": "標題 ID"
     },
     "about": {
       "version": "版本",
@@ -494,8 +671,25 @@
       "acknowledgements": "致謝",
       "acknowledgements_desc": "感謝 xortroll 在 uLaunch 專案上的協助，以及在開發期間的支持與建議。",
       "source_code": "原始碼",
-      "source_code_value": "github.com/PoloNX/SwitchU"
-    }
+      "source_code_value": "github.com/PoloNX/SwitchU",
+      "check_updates": "自動檢查更新",
+      "check_updates_desc": "開機聯網時在 GitHub 上檢查新的 SwitchU 版本。",
+      "check_now": "檢查更新",
+      "check_now_desc": "立即在 GitHub 上查詢最新的 SwitchU 版本。",
+      "check_now_button": "立即檢查",
+      "update_checking": "正在檢查 SwitchU 更新...",
+      "update_busy": "更新檢查已在執行。",
+      "update_failed": "無法檢查更新。",
+      "update_failed_offline": "無法檢查更新。無網路連線。",
+      "update_up_to_date": "SwitchU 已是最新版本。",
+      "update_available_title": "有可用的 SwitchU 更新",
+      "update_available_body": "版本 {version} 已釋出。\n\n開啟 SwitchU Manager 以下載並安裝更新。",
+      "update_later": "稍後",
+      "update_dismiss": "不再提醒此版本",
+      "update_open_manager": "開啟 Manager",
+      "update_dismissed_toast": "有可用更新（已關閉提醒）。"
+    },
+    "loading_tab": "正在載入此部分..."
   },
   "userselect": {
     "add_user": "新增使用者",
@@ -517,7 +711,14 @@
     "set_default": "設為預設"
   },
   "game": {
-    "tile_size": "圖塊大小",
+    "tile_size": {
+      "columns_hint": "左側橫屏 · 右側豎屏",
+      "preview": "預覽",
+      "preview_desc": "瀏覽大小時檢視 HOME。",
+      "standard": "標準",
+      "nonstandard": "非標準",
+      "nonstandard_note": "圖片會被裁剪以適應這些尺寸。可在“圖片”標籤頁使用“編輯”重新定位。"
+    },
     "tile_size_desc": "變更此遊戲在格狀畫面上的大小。",
     "options": "軟體選項",
     "data_management": "資料管理",
@@ -529,7 +730,7 @@
     "version": "版本",
     "version_unknown": "未知",
     "publisher_unknown": "未知的發行商",
-    "title_id": "Title ID",
+    "title_id": "標題 ID",
     "delete_software": "刪除軟體",
     "delete_software_desc": "從主機刪除軟體。",
     "delete_gamecard_unavailable": "無法從主機刪除遊戲卡帶軟體。",
@@ -557,8 +758,97 @@
       "icon_desc": "選擇圖示。",
       "clear_desc": "移除 SteamGridDB 覆寫並還原為預設值。",
       "cleared": "圖片已清除。",
-      "nothing_to_clear": "沒有可清除的圖片。"
-    }
+      "nothing_to_clear": "沒有可清除的圖片。",
+      "customize_hero": "自定義頭圖",
+      "customize_hero_desc": "裁剪並平移此遊戲的頭圖。",
+      "customize_hero_select_hint": "按 A 調整圖片",
+      "customize_hero_adjust_hints": "拖動/搖桿 平移  ·  雙指/右搖桿 縮放  ·  X 裁剪  ·  Y 重置  ·  A/B 完成",
+      "hero_slot_landscape": "橫屏",
+      "hero_slot_portrait": "豎屏",
+      "hero_fit_fill": "填充",
+      "hero_fit_fit": "適應",
+      "hero_missing": "沒有頭圖",
+      "hero_saved": "頭圖裁剪已儲存。",
+      "hero_presentation_cleared": "頭圖裁剪已重置為預設。",
+      "square_cover": "方形封面",
+      "square_cover_desc": "適用於 1x1 和 2x2。"
+    },
+    "tile_size_1x1_desc": "方形 · 圖示或封面",
+    "tile_size_2x1_desc": "寬 · 寬海報圖",
+    "tile_size_4x2_desc": "大寬 · 寬海報圖",
+    "tile_size_2x2_desc": "大方 · 圖示或封面",
+    "tile_size_2x3_desc": "豎長 · 海報圖",
+    "tile_size_4x1_desc": "寬條 · 寬海報圖，可能需要裁剪",
+    "tile_size_1x2_desc": "窄豎 · 海報圖，可能需要裁剪",
+    "tile_size_1x3_desc": "超豎 · 海報圖，可能需要裁剪",
+    "tile_size_3x2_desc": "寬塊 · 寬海報圖，可能需要裁剪",
+    "tile_size_standard": "標準",
+    "tile_size_nonstandard": "非標準",
+    "tile_size_nonstandard_note": "圖片會被裁剪以適應這些尺寸。可在“圖片”標籤頁使用“編輯”重新定位。",
+    "tile_size_columns_hint": "左側橫屏 · 右側豎屏",
+    "artwork_tab": "圖片",
+    "artwork": {
+      "icon": "圖示",
+      "custom_size": "自定義 {size}",
+      "standard_section": "始終顯示",
+      "hero_desc": "此遊戲在 HOME 上的背景頭圖。",
+      "logo_desc": "疊加在頭圖上的標誌。",
+      "icon_desc": "1x1 圖塊與鎖屏。",
+      "poster_row_desc": "單行檢視及豎圖圖塊的預設圖片。",
+      "wide_poster_row_desc": "寬圖圖塊的預設圖片。",
+      "current_wide_desc": "在自定義前繼承寬海報圖。",
+      "current_wide_custom_desc": "覆蓋此寬圖尺寸的圖片。",
+      "current_tall_desc": "在自定義前繼承海報圖。",
+      "current_tall_custom_desc": "覆蓋此豎圖尺寸的圖片。",
+      "current_2x2_desc": "在自定義前繼承圖示。",
+      "current_2x2_custom_desc": "覆蓋 2x2 圖塊的圖片（鎖屏仍使用 1x1）。",
+      "adjust_title": "調整圖片",
+      "no_source": "沒有可調整的圖片。",
+      "crop_saved": "裁剪已儲存。",
+      "local_title": "正在應用圖片",
+      "local_applying": "正在應用本地檔案...",
+      "tile_art": "圖塊圖片",
+      "custom_size_prefix": "自定義 "
+    },
+    "rewrap_gift": "重新包裝禮物",
+    "rewrap_gift_desc": "在 HOME 上包裝。按住 Plus 重新包裝。",
+    "rewrap_gift_shortcut": "快捷方式：按住 Plus 重新包裝。",
+    "closing": "正在關閉…",
+    "closing_software": "正在關閉軟體…",
+    "folders": {
+      "title": "資料夾",
+      "home": "HOME",
+      "home_desc": "在 HOME 上顯示此軟體。",
+      "landscape_home": "橫屏 HOME",
+      "portrait_home": "豎屏 HOME",
+      "list_section": "資料夾",
+      "min_one_desc": "必需：軟體必須至少保留在一個位置。",
+      "sort": "排序資料夾",
+      "sort_desc": "下方列表的順序。",
+      "sort_az": "A - Z",
+      "sort_za": "Z - A",
+      "sort_selected": "已選中優先",
+      "sort_most": "遊戲最多",
+      "sort_fewest": "遊戲最少",
+      "sort_created": "建立時間",
+      "none": "還沒有資料夾",
+      "none_desc": "在 HOME 上建立資料夾即可將此軟體加入收藏。",
+      "full_desc": "資料夾已滿。",
+      "empty_desc": "空資料夾",
+      "title_count_one": "%zu 個遊戲",
+      "title_count_other": "%zu 個遊戲"
+    },
+    "gift_wrap_image": "禮物包裝圖片",
+    "gift_wrap_image_applied": "禮物包裝圖片已更新。",
+    "gift_wrap_image_bad": "無法使用該圖片。",
+    "gift_wrap_image_cleared": "禮物包裝圖片已清除。",
+    "gift_wrap_image_custom_desc": "自定義包裝。",
+    "gift_wrap_image_desc": "顯示在已包裝軟體上的圖片。",
+    "software": "此軟體",
+    "switch_title": "關閉正在執行的軟體？",
+    "switch_to_mid": " 以開啟 ",
+    "software_name": "軟體",
+    "tile_size_title": "圖塊大小"
   },
   "folder": {
     "create": "建立資料夾",
@@ -626,7 +916,31 @@
     "custom_icon_clear_desc": "移除自訂的 SteamGridDB 封面，改用第一個遊戲。",
     "items": "個項目",
     "custom_poster": "自訂直式圖",
-    "custom_poster_desc": "在 SteamGridDB 搜尋直式圖。"
+    "custom_poster_desc": "在 SteamGridDB 搜尋直式圖。",
+    "custom_poster_set_desc": "單行檢視中此資料夾已啟用 SteamGridDB 海報圖。",
+    "custom_hero": "自定義頭圖",
+    "custom_hero_desc": "在 SteamGridDB 中搜索頭圖背景。",
+    "custom_hero_set_desc": "在 HOME 及資料夾內，此資料夾已啟用 SteamGridDB 頭圖。",
+    "customize_hero_desc": "裁剪並平移此資料夾的頭圖。",
+    "override_title_heroes": "覆蓋遊戲頭圖",
+    "override_title_heroes_desc": "資料夾內所有專案都使用資料夾頭圖。",
+    "tile_size": "圖塊大小",
+    "tile_size_desc": "更改資料夾在 HOME 上的圖塊大小。",
+    "tile_size_1x1_desc": "方形 · 圖示或封面",
+    "tile_size_2x1_desc": "寬 · 寬海報圖",
+    "tile_size_4x2_desc": "大寬 · 寬海報圖",
+    "tile_size_2x2_desc": "大方 · 圖示或封面",
+    "tile_size_2x3_desc": "豎長 · 海報圖",
+    "steamgriddb": "SteamGridDB",
+    "danger_zone": "移除",
+    "default_view": "預設資料夾檢視",
+    "default_view_auto": "自動",
+    "default_view_desc": "開啟任意資料夾時使用的佈局。",
+    "default_view_grid": "網格",
+    "default_view_line": "單行",
+    "move": "移動",
+    "page_added": "頁面已新增",
+    "style_none": "無"
   },
   "add": {
     "title": "新增"
@@ -653,7 +967,9 @@
     "error_title": "小工具錯誤",
     "save_error": "無法儲存小工具的變更。",
     "no_assets_title": "沒有小工具圖片",
-    "no_assets_desc": "請將 PNG、JPG、WebP 或 GIF 檔案加入 sdmc:/config/SwitchU/widgets/assets/ 或目前主題的 widgets 資料夾。"
+    "no_assets_desc": "請將 PNG、JPG、WebP 或 GIF 檔案加入 sdmc:/config/SwitchU/widgets/assets/ 或目前主題的 widgets 資料夾。",
+    "duration_hm": "{h} 小時 {m} 分鐘",
+    "duration_m": "{m} 分鐘"
   },
   "controller_test": {
     "title": "控制器測試",
@@ -702,7 +1018,8 @@
     "en-GB": "英式英語",
     "fr-CA": "法文（加拿大）",
     "es-419": "西班牙文（拉丁美洲）",
-    "pt-BR": "葡萄牙文（巴西）"
+    "pt-BR": "葡萄牙文（巴西）",
+    "hu-HU": "匈牙利語"
   },
   "error": {
     "title": "無法啟動",
@@ -710,7 +1027,8 @@
     "needs_verify": "遊戲資料需要驗證。",
     "needs_update": "有必要的更新可用。",
     "no_contents": "遊戲資料遺失。",
-    "cannot_launch": "無法啟動此遊戲。"
+    "cannot_launch": "無法啟動此遊戲。",
+    "operation_failed": "操作失敗"
   },
   "button": {
     "ok": "OK",
@@ -731,7 +1049,12 @@
     "search": "搜尋",
     "manage": "管理",
     "stop": "停止",
-    "pair": "配對"
+    "pair": "配對",
+    "edit": "編輯",
+    "save": "儲存",
+    "rewrap": "重新包裝",
+    "clear": "清除",
+    "remove": "移除"
   },
   "themeshop": {
     "source": {
@@ -739,7 +1062,8 @@
       "custom": "自訂",
       "community": "社群",
       "options": "選項",
-      "unknown": "未知"
+      "unknown": "未知",
+      "shop": "商店"
     },
     "tabs": {
       "installed": "已安裝",
@@ -747,7 +1071,10 @@
       "options": "選項",
       "sounds": "音效",
       "interface": "介面",
-      "lock_screen": "鎖定畫面"
+      "lock_screen": "鎖定畫面",
+      "customize": "自定義",
+      "icons": "圖示",
+      "themes": "主題"
     },
     "options": {
       "action_hints": "操作提示",
@@ -793,7 +1120,26 @@
       "frame_tap_engaged": "Frame Tap 已啟用",
       "frame_tap_engaged_desc": "Frame Tap 串流期間保持不變。中斷連線後才能變更。",
       "icon_contrast": "自適應圖示對比",
-      "icon_contrast_desc": "單列有主視覺時，HOME 圖示配合介面。"
+      "icon_contrast_desc": "單列有主視覺時，HOME 圖示配合介面。",
+      "gift_wrap": "新安裝的軟體包裝為禮物",
+      "gift_wrap_desc": "新軟體會顯示為禮物。",
+      "remember_menu_position": "記住選單中的位置",
+      "remember_menu_position_desc": "重新開啟設定、主題商店、遊戲或資料夾選項時停留在上次的標籤頁。",
+      "background_shapes": "動態背景形狀",
+      "background_shapes_desc": "顯示或隱藏背景圖上的動態形狀。",
+      "lock_sign_in": "登入保護",
+      "lock_sign_in_desc": "離開鎖定介面需要輸入 PIN、密碼、圖案或按鍵組合。",
+      "lock_sign_in_change": "更改登入方式",
+      "lock_sign_in_change_desc": "為當前方式重新輸入新的金鑰。",
+      "lock_sign_in_guard": "更改設定需要登入",
+      "lock_sign_in_guard_desc": "更改或關閉登入保護前需要輸入金鑰。",
+      "lock_sign_in_failsafe": "忘記登入資訊？",
+      "lock_sign_in_failsafe_desc": "刪除 SD 卡上的 sdmc:/config/SwitchU/lock_auth.bin，然後重新開啟 HOME。",
+      "lock_sign_in_failsafe_info": "lock_auth.bin",
+      "auto_theme": "自動主題",
+      "auto_theme_desc": "在白天主題和夜晚主題之間自動切換。",
+      "hide_siderails": "隱藏側邊欄",
+      "hide_siderails_desc": "隱藏兩側的側邊欄。各個系統按鈕的隱藏設定會保留。"
     },
     "badge": {
       "icons": "圖示",
@@ -841,7 +1187,9 @@
       "apply": "套用主題",
       "remove": "移除主題",
       "remove_confirm": "要從主機移除此主題嗎？",
-      "remove_confirm_yes": "移除"
+      "remove_confirm_yes": "移除",
+      "cover_single": "按 A 全屏開啟此截圖。",
+      "sound_bundled": "內建"
     },
     "community": {
       "title": "瀏覽主題",
@@ -888,7 +1236,21 @@
       "installed_applying": "主題已安裝，正在套用...",
       "installed": "主題已安裝。",
       "installed_applied": "主題已安裝並套用。",
-      "installed_apply_failed": "主題已安裝，但無法自動套用。"
+      "installed_apply_failed": "主題已安裝，但無法自動套用。",
+      "cancelled": "已取消",
+      "network_not_ready": "網路連線尚未就緒。請檢查網路連線後重試。",
+      "network_check_failed": "無法檢查網路連線狀態，請重試。",
+      "http_error": "HTTP 錯誤 {code}",
+      "http_failed": "HTTPS 請求失敗。請檢查網路連線後重試。",
+      "dns_failed": "無法解析伺服器地址。請檢查網路連線。",
+      "timeout": "連線超時，請重試。",
+      "connect_failed": "無法連線到伺服器，請重試。",
+      "network_unreachable": "網路不可達。請檢查網路連線。",
+      "ssl_failed": "安全連線失敗。請檢查主機時鐘後重試。",
+      "open_write_failed": "無法開啟檔案進行寫入：",
+      "write_failed": "無法寫入檔案：",
+      "create_dir_failed": "無法建立目錄：",
+      "prepare_destination_failed": "無法準備安裝目標位置："
     },
     "preview": {
       "loading": "正在載入螢幕截圖...",
@@ -920,15 +1282,139 @@
       "prepare_download": "正在準備下載圖示包...",
       "finalize_download": "正在完成圖示包安裝...",
       "fallback": "缺少的圖示會改用預設圖示。",
-      "apply_hint": "套用後會立即切換側邊欄圖示。"
+      "apply_hint": "套用後會立即切換側邊欄圖示。",
+      "applied": "圖示包已應用。",
+      "builtin_hint": "內建圖示包：按“應用”即可使用。內建圖示包無法移除。",
+      "cover_single": "按 A 檢視大圖，然後按“應用”切換圖示。",
+      "custom_tint": "自定義色調",
+      "flatten": "純色",
+      "grayscale": "灰度",
+      "match_theme": "跟隨主題",
+      "preview_loading": "正在載入預覽...",
+      "preview_missing": "無預覽",
+      "preview_unavailable": "預覽不可用",
+      "shop_item": "圖示商店",
+      "subtitle_installed": "此主機上的圖示包。",
+      "subtitle_shop": "從目錄下載圖示包。",
+      "tint_hue": "色相",
+      "tint_lightness": "亮度",
+      "tint_saturation": "飽和度",
+      "title_installed": "已安裝的圖示",
+      "title_shop": "圖示商店",
+      "invalid_id": "無效的圖示包 ID：",
+      "no_files": "圖示包中沒有可下載的檔案",
+      "no_files_produced": "圖示包下載未生成任何檔案",
+      "default_name": "預設",
+      "author_pack": "圖示包"
+    },
+    "customize": {
+      "page": "頁面",
+      "page_desc": "背景桌布或配色。",
+      "page_background": "背景",
+      "page_palette": "配色",
+      "override_background": "覆蓋當前主題",
+      "override_background_desc": "在當前主題之上使用您的桌布。應用主題時會關閉此項。",
+      "override_palette": "覆蓋當前主題",
+      "override_palette_desc": "在當前主題之上使用您的顏色和亮/暗模式。應用主題時會關閉此項。",
+      "theme_mode": "主題模式",
+      "theme_mode_desc": "自定義配色的亮色或暗色介面外觀。",
+      "mode_dark": "暗色",
+      "mode_light": "亮色",
+      "wallpaper": "桌布",
+      "home_landscape": "主螢幕（橫屏）",
+      "home_landscape_desc": "主桌布。在自定義前其他槽位會繼承它。",
+      "home_portrait": "主螢幕（豎屏）",
+      "home_portrait_desc": "為空時繼承主螢幕橫屏桌布。",
+      "lock_landscape": "鎖屏（橫屏）",
+      "lock_landscape_desc": "為空時繼承主螢幕橫屏桌布。",
+      "lock_portrait": "鎖屏（豎屏）",
+      "lock_portrait_desc": "繼承鎖屏橫屏桌布，其次主螢幕桌布。",
+      "ui_font": "介面字型",
+      "ui_font_desc": "HOME 選單和標籤使用的字型。留空則跟隨當前主題。",
+      "font_theme": "主題預設",
+      "palette_color": "顏色",
+      "palette_color_desc": "要編輯的主題顏色。",
+      "color_cursor": "游標",
+      "color_accent": "強調色",
+      "color_background": "背景",
+      "color_bg_accent": "背景強調色",
+      "color_shapes": "形狀",
+      "hue": "色相",
+      "sat": "飽和度",
+      "light": "亮度",
+      "reset_palette": "重置配色",
+      "reset_palette_desc": "清除已儲存的顏色並使用當前主題。",
+      "page_wallpaper_font": "桌布與字型",
+      "palette": "顏色",
+      "palette_adjust_title": "自定義配色",
+      "wallpaper_adjust_title": "自定義桌布",
+      "wallpaper_missing": "還沒有桌布",
+      "color_accent_desc": "高亮和強調元素。",
+      "color_background_desc": "主面板背景。",
+      "color_bg_accent_desc": "次級背景色調。",
+      "color_cursor_desc": "焦點環和選擇框。",
+      "color_shapes_desc": "動態背景形狀。",
+      "tab_home_land": "主屏（橫）",
+      "tab_home_port": "主屏（豎）",
+      "tab_lock_land": "鎖屏（橫）",
+      "tab_lock_port": "鎖屏（豎）",
+      "wallpaper_import_failed": "無法匯入桌布",
+      "wallpaper_applied": "桌布已應用",
+      "wallpaper_save_failed": "無法儲存桌布",
+      "wallpaper_apply_failed": "無法應用桌布",
+      "preview": "預覽"
+    },
+    "sort": {
+      "newest": "最新",
+      "alpha": "A-Z"
+    },
+    "count": {
+      "icon_pack_one": "1 個圖示包",
+      "icon_packs": "個圖示包",
+      "theme_one": "1 個主題",
+      "themes": "個主題"
+    },
+    "themes": {
+      "empty_installed_hint": "切換到“商店”瀏覽並下載主題。",
+      "shop_item": "主題商店",
+      "subtitle_installed": "此主機上的主題。",
+      "subtitle_shop": "從目錄下載主題。",
+      "title_installed": "已安裝的主題",
+      "title_shop": "主題商店",
+      "invalid_tree_json": "無效的 GitHub 樹 JSON：",
+      "tree_missing_entries": "GitHub 樹響應缺少條目",
+      "invalid_contents_json": "無效的 GitHub 內容 JSON：",
+      "contents_not_dir": "GitHub 內容響應不是目錄列表",
+      "missing_manifest": "目錄條目缺少清單路徑",
+      "no_files": "主題包中沒有可下載的檔案"
+    },
+    "catalog": {
+      "unknown_error": "未知網路錯誤",
+      "empty": "目錄為空。",
+      "count": "{n} 個主題可用。"
+    },
+    "clock": {
+      "no_date_header": "未收到 Date 響應頭：{url}",
+      "bad_date_header": "無法解析 Date 響應頭：{value}",
+      "date_out_of_range": "Date 響應頭超出範圍：{value}",
+      "request_failed": "時鐘同步請求失敗",
+      "unknown_error": "未知的時鐘同步錯誤"
     }
   },
   "page": {
-    "minus_hint": "檢視 · 按住刪除"
+    "minus_hint": "檢視 · 按住刪除",
+    "add": "新增頁面",
+    "delete": "刪除頁面",
+    "delete_message": "此頁面為空。您想移除什麼？",
+    "delete_this": "刪除此頁面",
+    "delete_title": "刪除頁面",
+    "delete_unused": "刪除所有未使用的頁面",
+    "deleted": "頁面已刪除",
+    "unused_deleted": "未使用的頁面已刪除"
   },
   "text_entry": {
     "backspace": "←",
-    "caps": "CAPS",
+    "caps": "大寫",
     "erase": "清除",
     "field_focus": "文字欄位。按左右移動插入點。按 L 與 R 選取。按 Y 全選。按 A 返回按鍵。",
     "full": "已達長度上限",
@@ -946,7 +1432,14 @@
     "space": "空白鍵",
     "style_flat": "平面鍵盤",
     "style_glass": "玻璃鍵盤",
-    "symbols": "?12#"
+    "symbols": "?12#",
+    "return": "返回",
+    "chip_compact": "緊湊",
+    "chip_flat": "扁平",
+    "chip_full": "完整",
+    "chip_glass": "玻璃",
+    "hide": "隱藏",
+    "show": "顯示"
   },
   "quicksettings": {
     "title": "快速設定",
@@ -962,7 +1455,7 @@
     "sfx_volume": "♪ 音效",
     "airplane_mode": "✈ 飛航模式",
     "wifi": "Wi-Fi",
-    "on": "ON",
+    "on": "開啟",
     "off": "關閉",
     "power_options": "電源選項",
     "sleep": "睡眠",
@@ -979,7 +1472,10 @@
     "repeat": "重複",
     "shuffle": "隨機播放",
     "playlist": "播放清單",
-    "battery_saver": "省電模式"
+    "battery_saver": "省電模式",
+    "airplane_mode_short": "飛航模式",
+    "frame_tap_engaged": "Frame Tap 已啟用",
+    "playlist_empty": "沒有曲目"
   },
   "lock": {
     "enter": "按 A 進入",
@@ -1009,5 +1505,273 @@
       "11": "11月",
       "12": "12月"
     }
+  },
+  "gift": {
+    "title": "禮物",
+    "unwrap": "拆開",
+    "open": "開啟禮物",
+    "open_all": "開啟所有禮物",
+    "options_title": "禮物",
+    "options_message": "此軟體仍處於包裝狀態。",
+    "rewrap_done": "已重新包裝為禮物"
+  },
+  "picker": {
+    "source": {
+      "sgdb": "SteamGridDB",
+      "icon": "SteamGridDB · 圖示",
+      "square": "SteamGridDB · 1×1",
+      "files": "檔案"
+    },
+    "files": {
+      "count": "個檔案",
+      "folders": "個資料夾",
+      "folder": "資料夾",
+      "empty": "在 sdmc:/switch/SwitchU/artwork 中未找到圖片",
+      "formats": "請將 JPG、PNG、WebP 或 ICO 檔案複製到此處（最大 12 MiB，3840x2160）。也支援子資料夾。",
+      "empty_prefix": "未找到圖片："
+    },
+    "meta": {
+      "page": "頁 ",
+      "results": " 個結果"
+    },
+    "search": {
+      "change": "X  重新命名",
+      "placeholder": "搜尋 SteamGridDB…"
+    },
+    "tab": {
+      "icon": "圖示",
+      "square": "1×1"
+    },
+    "title": {
+      "artwork": "圖片"
+    },
+    "loading_artwork_for": "正在載入 {name} 的圖片...",
+    "choices_for": "{name}：{count} 個選項",
+    "no_games_found": "未找到遊戲",
+    "games_pick_one": "找到 {count} 個遊戲 — 請選擇一個",
+    "search_failed_title": "搜尋失敗",
+    "applying_selection": "正在應用所選內容..."
+  },
+  "clock": {
+    "label": "時鐘",
+    "hint": "按 A 開啟佈局設定。",
+    "menu_grid": "網格檢視",
+    "menu_line": "單行檢視",
+    "infinite_scroll": "無限滾動",
+    "page_arrows": "頁面箭頭",
+    "columns": "列數",
+    "rows": "行數",
+    "posters": "海報圖",
+    "logos": "標誌",
+    "hour12": "12 小時制",
+    "background_shapes": "背景形狀",
+    "hide_siderails": "隱藏側邊欄",
+    "icon_contrast": "圖示自適應對比度",
+    "page_edge_jump": "按住 ZL/ZR 跳到首/末頁",
+    "rail_pack_tint": "側邊欄圖示包色調",
+    "weekday_short": {
+      "0": "週日",
+      "1": "週一",
+      "2": "週二",
+      "3": "週三",
+      "4": "週四",
+      "5": "週五",
+      "6": "週六"
+    },
+    "month_short": {
+      "1": "1月",
+      "2": "2月",
+      "3": "3月",
+      "4": "4月",
+      "5": "5月",
+      "6": "6月",
+      "7": "7月",
+      "8": "8月",
+      "9": "9月",
+      "10": "10月",
+      "11": "11月",
+      "12": "12月"
+    },
+    "date_format": "{month}{day}日 {weekday}",
+    "am": "上午",
+    "pm": "下午"
+  },
+  "lockauth": {
+    "mode_off": "關閉",
+    "mode_pin": "PIN",
+    "mode_password": "密碼",
+    "mode_pattern": "圖案",
+    "mode_combo": "組合鍵",
+    "change": "更改",
+    "unlock": "登入",
+    "verify": "確認登入",
+    "confirm_again": "請再次輸入",
+    "enroll_pin": "選擇 PIN",
+    "enroll_password": "選擇密碼（至少 4 個字元）",
+    "enroll_password_guide": "至少使用 4 個字元，然後按 OK。",
+    "enroll_pattern": "繪製圖案",
+    "enroll_combo": "輸入按鍵組合",
+    "hint_pin": "輸入您的 PIN",
+    "hint_password": "密碼 · 至少 4 個字元 · 按 OK 確認",
+    "hint_pattern": "至少連線 4 個點",
+    "hint_combo": "按下按鍵，然後按 + 提交",
+    "try_again_in": "請在 %.0f 秒後重試",
+    "rate_limited": "請稍候片刻，然後重試。",
+    "too_short": "太短了",
+    "password_too_short": "至少需要 4 個字元",
+    "mismatch": "不一致 — 請重試",
+    "wrong": "不正確",
+    "pattern_short": "請連線更多點",
+    "combo_short": "需要按更多次",
+    "password_controls": "A 輸入 · Y 刪除 · + / X 確定 · B 取消",
+    "pattern_controls": "觸控繪製 · A 新增（最後一個點解鎖）· Y 清除 · B 取消",
+    "pattern_controls_enroll": "觸控繪製 · A 新增 · + / Start 確認 · Y 清除 · B 取消",
+    "combo_controls": "A/B/X · L/R/ZL/ZR · 方向鍵 · + 提交 · Y 清除 · − 取消"
+  },
+  "siderail": {
+    "adjust_pack_tint": "調整圖示包色調",
+    "adjust_pack_tint_desc": "在已應用的圖示包上開啟主題商店。",
+    "artwork": "側邊欄",
+    "artwork_custom_desc": "顯示在側邊欄上的圖示。",
+    "artwork_inherit_desc": "在設定側邊欄圖示前使用 1x1 圖片。",
+    "empty_slot": "空側邊欄槽位",
+    "follow_pack_tint": "跟隨側邊欄圖示包色調",
+    "follow_pack_tint_desc": "當時鍾選單中的“側邊欄圖示包色調”開啟時，為此遊戲著色。",
+    "hidden": "隱藏的系統按鈕",
+    "hidden_desc": "已隱藏 — 開啟以恢復到空閒的側邊欄槽位。",
+    "left_pin": "左側欄",
+    "move_desc": "在側邊欄上重新排列此按鈕。",
+    "options_body": "側邊欄選項",
+    "pack_tint_desc": "將當前圖示包色調應用到側邊欄圖示。",
+    "pack_tint_off": "圖示包色調：開",
+    "pack_tint_on": "圖示包色調：關",
+    "right_pin": "右側欄",
+    "shown_desc": "顯示在側邊欄上。",
+    "system_button": "系統按鈕",
+    "system_buttons": "系統按鈕",
+    "system_icon_desc": "顯示在側邊欄上的圖示。",
+    "tab": "側邊欄",
+    "to_grid": "移到 HOME 網格",
+    "unpin": "從側邊欄移除"
+  },
+  "album": {
+    "settings": {
+      "choose": "選擇相簿鍵的預設操作。",
+      "notes": "按住 R + 相簿鍵可從任意預設設定開啟任天堂相簿。\n隨時按住觸控相簿鍵可開啟快捷選單。",
+      "native": "開啟任天堂相簿",
+      "applet": "以 Applet 模式啟動 hbmenu",
+      "fullram": "以完整記憶體啟動 hbmenu",
+      "menu": "顯示帶有選項的選單",
+      "tab": "相簿設定",
+      "title": "相簿鍵選項"
+    },
+    "conflict": {
+      "desc": "當前處於掛起狀態。在其他自制軟體執行時以 Applet 模式開啟 hbmenu 可能導致黑屏。",
+      "open_anyway": "仍然開啟",
+      "title": "自制軟體正在執行"
+    },
+    "fullram": {
+      "close_open": "關閉並開啟",
+      "close_suffix": " 以使用完整記憶體啟動自制軟體嗎？\n未儲存的進度將會丟失。",
+      "close_title": "啟動自制軟體（完整記憶體）",
+      "no_donor_desc": "請至少安裝一個遊戲以使用完整記憶體啟動自制軟體。",
+      "no_donor_title": "沒有已安裝的遊戲"
+    },
+    "menu": {
+      "applet": "以 Applet 模式啟動",
+      "fullram": "以完整記憶體啟動",
+      "native": "開啟任天堂相簿",
+      "settings": "設定"
+    }
+  },
+  "autotheme": {
+    "day_starts": "白天開始於",
+    "day_theme": "白天主題",
+    "day_theme_desc": "在白天應用。",
+    "geo_locating": "正在通過網際網路定位...",
+    "geo_location": "位置",
+    "geo_midnight_sun": "極晝",
+    "geo_polar_night": "極夜",
+    "geo_sunrise": "日出",
+    "geo_sunset": "日落",
+    "header": "自動主題",
+    "header_mode": "模式：",
+    "mode": "切換",
+    "mode_desc": "關閉則保留您選擇的主題。手動使用固定時間。",
+    "mode_geo": "地理位置（IP）",
+    "mode_manual": "手動時間",
+    "mode_off": "關閉",
+    "night_starts": "夜晚開始於",
+    "night_theme": "夜晚主題",
+    "night_theme_desc": "在夜晚應用。",
+    "section": {
+      "geo": "地理位置",
+      "mode": "模式",
+      "schedule": "時間表",
+      "themes": "主題"
+    },
+    "summary": {
+      "geo": "地理位置（IP）",
+      "manual": "手動時間",
+      "off": "關閉"
+    },
+    "title": "自動主題",
+    "mode_desc_geo": "地理位置使用您的大致位置（需要聯網）。"
+  },
+  "battery": {
+    "hint": "按 A 開啟快捷設定。",
+    "label": "電池"
+  },
+  "gamecard": {
+    "read_failed": "無法讀取遊戲卡帶。請確保其完全插入，然後取出並重新插入。",
+    "read_failed_title": "遊戲卡帶",
+    "error_code": "錯誤"
+  },
+  "layout": {
+    "cycle_orientation": "切換 HOME 螢幕方向。",
+    "flip_to_grid": "切換到網格檢視。",
+    "flip_to_line": "切換到封面檢視。",
+    "orientation_landscape": "橫屏",
+    "orientation_rot90": "豎屏 90 度",
+    "orientation_rot180": "橫屏翻轉 180 度",
+    "orientation_rot270": "豎屏翻轉 270 度"
+  },
+  "parental": {
+    "enter_pin": "輸入 PIN",
+    "enter_pin_to_play": "請輸入家長控制 PIN 碼以繼續遊玩。",
+    "play_time_up": "遊玩時間已到"
+  },
+  "quick_settings": {
+    "title": "快捷設定"
+  },
+  "artwork": {
+    "kind": {
+      "hero": "頭圖",
+      "logo": "標誌",
+      "poster": "海報圖",
+      "wide_poster": "寬海報圖",
+      "square_cover": "方形封面",
+      "side_rail": "側邊欄",
+      "icon": "圖示"
+    },
+    "local": {
+      "error_format": "請使用 JPG、PNG、WebP 或 ICO 檔案。",
+      "error_not_found": "找不到檔案。",
+      "error_empty": "檔案為空或無法讀取。",
+      "error_too_large": "檔案大於 12 MiB。",
+      "error_invalid_image": "不是有效的 JPG、PNG、WebP 或 ICO 圖片。",
+      "error_extension_mismatch": "副檔名與內容不匹配。",
+      "error_read_failed": "無法讀取檔案。",
+      "error_header_damaged": "圖片檔案頭已損壞。",
+      "error_too_big_dimensions": "圖片尺寸大於 3840x2160。",
+      "error_webp_decode": "無法解碼 WebP。",
+      "error_ico_decode": "無法解碼 ICO。",
+      "error_ico_convert": "無法轉換 ICO。",
+      "error_webp_convert": "無法轉換 WebP。"
+    }
+  },
+  "lock_clock": {
+    "default_font_name": "字型",
+    "theme_suffix": " 主題"
   }
 }

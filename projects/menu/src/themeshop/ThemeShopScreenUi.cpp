@@ -9,6 +9,7 @@
 #include <nxui/core/Renderer.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <cmath>
 #include <functional>
@@ -1020,9 +1021,74 @@ void drawThemePreview(nxui::Renderer& ren,
     drawPreviewPlaceholder(ren, smallFont, theme, rect, placeholderLabel, loading, time, opacity);
 }
 
+// Theme Shop HTTP exceptions stay in English internally so bookkeeping code
+// (clock-sync retry, SteamGridDB TLS detection) can keep matching them. Only
+// translate the known patterns here, at the point where they are shown.
+std::string localizedTransferFailure(const std::string& raw) {
+    auto& i18n = nxui::I18n::instance();
+    std::string lower = raw;
+    for (char& c : lower)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const auto has = [&lower](const char* needle) {
+        return lower.find(needle) != std::string::npos;
+    };
+    const auto startsWith = [&raw](const char* prefix) {
+        const std::size_t n = std::char_traits<char>::length(prefix);
+        return raw.size() >= n && raw.compare(0, n, prefix) == 0;
+    };
+    const auto startsWithLower = [&lower](const char* prefix) {
+        const std::size_t n = std::char_traits<char>::length(prefix);
+        return lower.size() >= n && lower.compare(0, n, prefix) == 0;
+    };
+
+    if (lower == "cancelled")
+        return i18n.tr("themeshop.transfer.cancelled", "Cancelled");
+    if (startsWith("Internet connection is not ready"))
+        return i18n.tr("themeshop.transfer.network_not_ready",
+                       "Internet connection is not ready. Check your connection and try again.");
+    if (startsWith("nifmGetInternetConnectionStatus"))
+        return i18n.tr("themeshop.transfer.network_check_failed",
+                       "Could not check the internet connection. Please try again.");
+    if (startsWith("HTTP error ")) {
+        const std::string rest = raw.substr(11);
+        const std::string code = rest.substr(0, rest.find_first_of(": "));
+        std::string text = i18n.tr("themeshop.transfer.http_error", "HTTP error {code}");
+        const std::string token = "{code}";
+        if (const std::size_t pos = text.find(token); pos != std::string::npos)
+            text.replace(pos, token.size(), code);
+        else
+            text += " " + code;
+        return text;
+    }
+    if (has("ssl") || has("tls") || has("certificate") || has("cert verify"))
+        return i18n.tr("themeshop.transfer.ssl_failed",
+                       "Secure connection failed. Check the console clock and try again.");
+    if (has("could not resolve"))
+        return i18n.tr("themeshop.transfer.dns_failed",
+                       "Could not resolve the server address. Check your internet connection.");
+    if (has("timed out") || has("timeout"))
+        return i18n.tr("themeshop.transfer.timeout",
+                       "The connection timed out. Please try again.");
+    if (has("failed to connect") || has("couldn't connect"))
+        return i18n.tr("themeshop.transfer.connect_failed",
+                       "Could not connect to the server. Please try again.");
+    if (has("network is unreachable"))
+        return i18n.tr("themeshop.transfer.network_unreachable",
+                       "The network is unreachable. Check your internet connection.");
+    if (startsWithLower("https failed") || startsWithLower("https request failed")
+        || startsWithLower("theme shop http request failed")
+        || startsWithLower("unknown http error")
+        || lower == "theme shop http runtime is unavailable")
+        return i18n.tr("themeshop.transfer.http_failed",
+                       "HTTPS request failed. Check your internet connection and try again.");
+    return raw;
+}
+
 std::string transferLabel(const ThemeTransferState& state) {
     if (state.label().empty())
         return {};
+    if (state.hasFailed())
+        return localizedTransferFailure(state.label());
     if (state.progress01() < 0.f || state.progress01() > 1.f)
         return state.label();
 
@@ -2139,8 +2205,10 @@ void ThemeShopScreen::currentAccessibilityParts(std::string& context,
     } else if (const auto* entry = selectedThemeShopEntry()) {
         themeName = entry->name;
         detail = entry->source;
-        if (entry->active)
-            detail = detail.empty() ? "Actif" : detail + ", actif";
+        if (entry->active) {
+            const std::string activeLabel = i18n.tr("themeshop.installed.status_active", "Active");
+            detail = detail.empty() ? activeLabel : detail + ", " + activeLabel;
+        }
     }
 
     if (themeName.empty())

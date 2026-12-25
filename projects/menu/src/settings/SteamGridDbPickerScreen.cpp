@@ -17,6 +17,8 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <initializer_list>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -66,6 +68,12 @@ std::vector<std::string> wrapLines(nxui::Font* font, const std::string& text,
 }
 
 bool looksLikeTransportError(const std::string& message) {
+    // SteamGridDB's transport errors surface as the localized clock/HTTPS hint.
+    // Match it exactly so localization does not hide the transport banner.
+    const std::string localizedHint = nxui::I18n::instance().tr(
+        "settings.steamgriddb.https_clock_hint", "");
+    if (!localizedHint.empty() && message == localizedHint)
+        return true;
     std::string lower = message;
     for (char& c : lower)
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -74,6 +82,17 @@ bool looksLikeTransportError(const std::string& message) {
         || lower.find("console clock") != std::string::npos
         || lower.find("ssl") != std::string::npos
         || lower.find("certificate") != std::string::npos;
+}
+
+std::string formatTr(const char* key, const char* fallback,
+                     std::initializer_list<std::pair<std::string, std::string>> args) {
+    std::string text = nxui::I18n::instance().tr(key, fallback);
+    for (const auto& [token, value] : args) {
+        const auto pos = text.find(token);
+        if (pos != std::string::npos)
+            text.replace(pos, token.size(), value);
+    }
+    return text;
 }
 }
 
@@ -373,7 +392,8 @@ void SteamGridDbPickerScreen::showLoading(std::uint64_t titleId,
         m_localEntries.clear();
         m_localDir = m_localBrowseRoot;
         m_loading = true;
-        m_message = "Searching SteamGridDB...";
+        m_message = nxui::I18n::instance().tr(
+            "settings.steamgriddb.download_start", "Searching SteamGridDB...");
     }
     m_chromeFocus = ChromeFocus::Gallery;
     m_tabFocusIndex = activeTab();
@@ -509,7 +529,8 @@ void SteamGridDbPickerScreen::setBrowseKind(SteamGridDbManager::ArtworkKind next
     m_result.success = false;
     m_gameMatches.clear();
     m_loading = true;
-    m_message = "Searching SteamGridDB...";
+    m_message = nxui::I18n::instance().tr(
+        "settings.steamgriddb.download_start", "Searching SteamGridDB...");
     if (m_reloadCb) m_reloadCb(next);
 }
 
@@ -544,7 +565,8 @@ void SteamGridDbPickerScreen::switchSource(Source source) {
         m_result.candidates.clear();
         m_result.success = false;
         m_loading = true;
-        m_message = "Searching SteamGridDB...";
+        m_message = nxui::I18n::instance().tr(
+            "settings.steamgriddb.download_start", "Searching SteamGridDB...");
         if (m_reloadCb) m_reloadCb(m_result.kind);
         return;
     }
@@ -552,9 +574,12 @@ void SteamGridDbPickerScreen::switchSource(Source source) {
         showGameList(m_gameMatches);
         return;
     }
-    m_message = std::to_string(m_result.candidates.size()) + " choices for " + m_result.gameName;
+    m_message = formatTr("picker.choices_for", "{count} choices for {name}",
+                         {{"{count}", std::to_string(m_result.candidates.size())},
+                          {"{name}", m_result.gameName}});
     schedulePreviews();
 }
+
 void SteamGridDbPickerScreen::showGameList(const std::vector<GameMatch>& matches) {
     m_gameMatches = matches;
     m_pickingGame = true;
@@ -565,8 +590,9 @@ void SteamGridDbPickerScreen::showGameList(const std::vector<GameMatch>& matches
     m_result.query = m_searchQuery;
     m_result.success = !matches.empty();
     m_message = matches.empty()
-        ? "No games found"
-        : std::to_string(matches.size()) + " games — pick one";
+        ? nxui::I18n::instance().tr("picker.no_games_found", "No games found")
+        : formatTr("picker.games_pick_one", "{count} games — pick one",
+                   {{"{count}", std::to_string(matches.size())}});
 }
 
 void SteamGridDbPickerScreen::setResult(BrowseResult result) {
@@ -609,7 +635,9 @@ void SteamGridDbPickerScreen::setResult(BrowseResult result) {
     else if (!previousMatches.empty())
         m_gameMatches = previousMatches;
     if (m_result.success) {
-        m_message = std::to_string(m_result.candidates.size()) + " choices for " + m_result.gameName;
+        m_message = formatTr("picker.choices_for", "{count} choices for {name}",
+                             {{"{count}", std::to_string(m_result.candidates.size())},
+                              {"{name}", m_result.gameName}});
     } else if (m_result.error.empty()) {
         m_message = nxui::I18n::instance().tr(
             "settings.steamgriddb.search_failed",
@@ -899,13 +927,31 @@ nxui::Rect SteamGridDbPickerScreen::coverSrcRect(const nxui::Texture& texture,
 }
 
 std::string SteamGridDbPickerScreen::kindLabel() const {
-    std::string label = m_result.kind == SteamGridDbManager::ArtworkKind::Hero ? "Hero"
-         : m_result.kind == SteamGridDbManager::ArtworkKind::Logo ? "Logo"
-         : m_result.kind == SteamGridDbManager::ArtworkKind::Poster ? "Poster"
-         : m_result.kind == SteamGridDbManager::ArtworkKind::GridWide ? "Wide Poster"
-         : m_result.kind == SteamGridDbManager::ArtworkKind::GridSquare ? "Square cover"
-         : m_destKind == SteamGridDbManager::ArtworkKind::Rail ? "Side rail"
-         : "Icon";
+    using Kind = SteamGridDbManager::ArtworkKind;
+    auto& i18n = nxui::I18n::instance();
+    std::string label;
+    switch (m_result.kind) {
+    case Kind::Hero:
+        label = i18n.tr("artwork.kind.hero", "Hero");
+        break;
+    case Kind::Logo:
+        label = i18n.tr("artwork.kind.logo", "Logo");
+        break;
+    case Kind::Poster:
+        label = i18n.tr("artwork.kind.poster", "Poster");
+        break;
+    case Kind::GridWide:
+        label = i18n.tr("artwork.kind.wide_poster", "Wide Poster");
+        break;
+    case Kind::GridSquare:
+        label = i18n.tr("artwork.kind.square_cover", "Square cover");
+        break;
+    default:
+        label = m_destKind == Kind::Rail
+            ? i18n.tr("artwork.kind.side_rail", "Side rail")
+            : i18n.tr("artwork.kind.icon", "Icon");
+        break;
+    }
     if (m_slotCols > 0 && m_slotRows > 0)
         label += " (" + steamgriddb::slots::spanKey(m_slotCols, m_slotRows) + ")";
     return label;
@@ -1098,7 +1144,7 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
         const std::string headline = transport
             ? nxui::I18n::instance().tr("settings.steamgriddb.https_clock_title",
                                         "Couldn't reach SteamGridDB")
-            : "Search failed";
+            : nxui::I18n::instance().tr("picker.search_failed_title", "Search failed");
         float textY = status.y + 36.f;
         if (titleFont) {
             renderer.drawText(headline, {status.x + 40.f, textY}, titleFont,
@@ -1380,7 +1426,8 @@ void SteamGridDbPickerScreen::activateSelection() {
         if (m_selected < 0 || m_selected >= count) return;
         const GameMatch match = m_gameMatches[(size_t)m_selected];
         m_loading = true;
-        m_message = "Loading artwork for " + match.name + "...";
+        m_message = formatTr("picker.loading_artwork_for", "Loading artwork for {name}...",
+                             {{"{name}", match.name}});
         if (m_pickGameCb) m_pickGameCb(m_result, match);
         return;
     }
@@ -1393,12 +1440,14 @@ void SteamGridDbPickerScreen::activateSelection() {
             return;
         }
         m_loading = true;
-        m_message = "Applying selection...";
+        m_message = nxui::I18n::instance().tr("picker.applying_selection",
+                                              "Applying selection...");
         if (m_applyLocalCb) m_applyLocalCb(entry.path);
         return;
     }
     m_loading = true;
-    m_message = "Applying selection...";
+    m_message = nxui::I18n::instance().tr("picker.applying_selection",
+                                          "Applying selection...");
     if (m_applyCb) m_applyCb(m_result, m_result.candidates[(size_t)m_selected]);
 }
 

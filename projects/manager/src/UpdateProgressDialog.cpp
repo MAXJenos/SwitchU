@@ -1,5 +1,6 @@
 #include "UpdateProgressDialog.hpp"
 
+#include <nxui/core/I18n.hpp>
 #include <nxui/core/Renderer.hpp>
 
 #include <algorithm>
@@ -31,7 +32,7 @@ UpdateProgressDialog::UpdateProgressDialog() {
 
 void UpdateProgressDialog::show(const std::string& title) {
     m_title = title;
-    m_status = "Preparing";
+    m_status = nxui::I18n::instance().tr("manager.update_preparing", "Preparing…");
     m_overallProgress = 0.f;
     m_cancellable = false;
     m_cancelFocused = false;
@@ -176,7 +177,7 @@ void UpdateProgressDialog::onRender(nxui::Renderer& renderer) {
         renderer.drawRoundedRectOutline(
             pill, accent.withAlpha(0.28f + 0.50f * emphasis), 18.f,
             1.3f + 0.9f * emphasis);
-        const std::string hint = "Cancel";
+        const std::string hint = nxui::I18n::instance().tr("manager.cancel", "Cancel");
         const float hintScale = 0.90f;
         const float hintWidth = m_bodyFont->measure(hint).x * hintScale;
         renderer.drawText(hint,

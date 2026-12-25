@@ -56,6 +56,7 @@ public:
     struct Status {
         bool running = false;
         bool finished = false;
+        bool cancelled = false;
         int completed = 0;
         int total = 0;
         int matched = 0;

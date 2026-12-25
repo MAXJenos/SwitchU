@@ -28,6 +28,7 @@
 #include <fmt/format.h>
 #include <fstream>
 #include <nlohmann/json.hpp>
+#include <initializer_list>
 #include <system_error>
 #include <utility>
 #include <unordered_map>
@@ -68,6 +69,17 @@ std::string joinPath(const std::string& base, const std::string& name) {
     return base + "/" + name;
 }
 
+std::string trFormat(const char* key, const char* fallback,
+                     std::initializer_list<std::pair<std::string, std::string>> args) {
+    std::string text = nxui::I18n::instance().tr(key, fallback);
+    for (const auto& [token, value] : args) {
+        const auto pos = text.find(token);
+        if (pos != std::string::npos)
+            text.replace(pos, token.size(), value);
+    }
+    return text;
+}
+
 std::string themeFolderFromInstallPath(const std::string& installPath) {
     if (installPath.empty())
         return {};
@@ -100,7 +112,9 @@ bool writeIconPackManifest(const std::string& destDir,
     nlohmann::json root = {
         {"id", packId},
         {"name", name.empty() ? packId : name},
-        {"author", author.empty() ? "Theme" : author},
+        {"author", author.empty()
+            ? nxui::I18n::instance().tr("settings.tabs.theme", "Theme")
+            : author},
         {"version", "1.0.0"},
     };
     std::error_code ec;
@@ -1422,7 +1436,8 @@ void WiiUMenuApp::openArtworkCustomize(std::uint64_t titleId,
                     if (pos != std::string::npos)
                         slot.detail.replace(pos, 6, slot.label);
                     else
-                        slot.detail = "Custom " + slot.label;
+                        slot.detail = i18n.tr("game.artwork.custom_size_prefix", "Custom ")
+                                    + slot.label;
                 }
                 slot.cols = span.cols;
                 slot.rows = span.rows;
@@ -2280,7 +2295,9 @@ void WiiUMenuApp::editSteamGridDbPickerQuery() {
     const std::string initial = !m_steamGridDbPicker->query().empty()
         ? m_steamGridDbPicker->query()
         : SteamGridDbManager::savedSearchQuery(titleId);
-    requestTextEntry("SteamGridDB", "Search name", initial,
+    requestTextEntry("SteamGridDB",
+        nxui::I18n::instance().tr("settings.steamgriddb.search_name", "Search name"),
+        initial,
         128, false, [this, target, titleId, title](const std::string& value) {
             if (value.empty() || titleId == 0)
                 return;
@@ -2328,10 +2345,14 @@ void WiiUMenuApp::applySteamGridDbCandidate(
                         return result;
                     }
                     if (candidate.url.empty())
-                        throw std::runtime_error("Artwork download failed");
+                        throw std::runtime_error(nxui::I18n::instance().tr(
+                            "settings.steamgriddb.error_download_failed",
+                            "Artwork download failed"));
                     if (progress) {
                         std::lock_guard<std::mutex> lock(progress->mutex);
-                        progress->message = "Downloading wallpaper...";
+                        progress->message = nxui::I18n::instance().tr(
+                            "settings.steamgriddb.downloading_wallpaper",
+                            "Downloading wallpaper...");
                         progress->progress01 = 0.05f;
                         ++progress->revision;
                     }
@@ -2344,7 +2365,9 @@ void WiiUMenuApp::applySteamGridDbCandidate(
                                          0.f, 1.f)
                             : 0.f;
                         std::lock_guard<std::mutex> lock(progress->mutex);
-                        progress->message = "Downloading wallpaper...";
+                        progress->message = nxui::I18n::instance().tr(
+                            "settings.steamgriddb.downloading_wallpaper",
+                            "Downloading wallpaper...");
                         progress->progress01 = 0.05f + network * 0.85f;
                         ++progress->revision;
                     };
@@ -2360,9 +2383,12 @@ void WiiUMenuApp::applySteamGridDbCandidate(
                             std::clamp(slotIndex, 0, 3));
                     if (bytes.empty()
                         || !themeshop::customize::importImageBytes(slot, bytes))
-                        throw std::runtime_error("Couldn't save wallpaper");
+                        throw std::runtime_error(nxui::I18n::instance().tr(
+                            "themeshop.customize.wallpaper_save_failed",
+                            "Couldn't save wallpaper"));
                     result.success = true;
-                    result.message = "Wallpaper applied";
+                    result.message = nxui::I18n::instance().tr(
+                        "themeshop.customize.wallpaper_applied", "Wallpaper applied");
                     if (progress) {
                         std::lock_guard<std::mutex> lock(progress->mutex);
                         progress->message = result.message;
@@ -2374,7 +2400,9 @@ void WiiUMenuApp::applySteamGridDbCandidate(
                     result.message = ex.what();
                 } catch (...) {
                     result.success = false;
-                    result.message = "Couldn't apply wallpaper";
+                    result.message = nxui::I18n::instance().tr(
+                        "themeshop.customize.wallpaper_apply_failed",
+                        "Couldn't apply wallpaper");
                 }
                 return result;
             });
@@ -2490,8 +2518,11 @@ void WiiUMenuApp::syncSteamGridDb() {
                 }
             } else if (m_steamGridDbPicker && m_steamGridDbPicker->isActive()) {
                 m_steamGridDbPicker->setMessage(
-                    result.message.empty() ? "Couldn't apply wallpaper"
-                                           : result.message,
+                    result.message.empty()
+                        ? nxui::I18n::instance().tr(
+                              "themeshop.customize.wallpaper_apply_failed",
+                              "Couldn't apply wallpaper")
+                        : result.message,
                     false);
                 focusManager().setFocus(m_steamGridDbPicker.get());
             }
@@ -2733,13 +2764,16 @@ void WiiUMenuApp::syncSteamGridDb() {
             m_gameOptions->requestToast(state.message, 3.2f);
         }
         if (m_settings && m_settings->isActive()) {
-            const bool cancelled = state.message.find("cancelled") != std::string::npos;
+            const bool cancelled = state.cancelled
+                || state.message.find("cancelled") != std::string::npos;
             m_settings->requestToast(
                 cancelled
                     ? nxui::I18n::instance().tr("settings.steamgriddb.scan_cancelled",
                                                 "Artwork scan cancelled.")
-                    : (std::to_string(state.matched) + " artwork sets found, "
-                       + std::to_string(state.failed) + " missing."),
+                    : trFormat("settings.steamgriddb.scan_summary",
+                               "{matched} artwork sets found, {failed} missing.",
+                               {{"{matched}", std::to_string(state.matched)},
+                                {"{failed}", std::to_string(state.failed)}}),
                 3.2f);
             focusManager().setFocus(m_settings.get());
         }
@@ -3243,7 +3277,8 @@ void WiiUMenuApp::createThemeShop() {
     auto showThemeShopInfo = [this](const std::string& title, const std::string& message) {
         if (!m_dialog) return;
         m_dialogReturnFocus = focusManager().current();
-        m_dialog->show(title, message, {{"OK", {}, true}});
+        m_dialog->show(title, message,
+                       {{nxui::I18n::instance().tr("button.ok", "OK"), {}, true}});
         focusManager().setFocus(m_dialog.get());
     };
     auto queueThemeTransfer = [this, showThemeShopInfo](const std::string& themeId, bool applyAfterInstall) {
@@ -4552,7 +4587,8 @@ std::vector<ThemeShopScreen::ThemeShopEntry> WiiUMenuApp::buildThemeShopEntries(
         entry.version = preset.version;
         entry.source = sourceLabel(preset.source);
         if (preset.soundPreset.rfind("package:", 0) == 0)
-            entry.soundPreset = "Bundled";
+            entry.soundPreset = nxui::I18n::instance().tr(
+                "themeshop.installed.sound_bundled", "Bundled");
         else if (preset.soundPreset == "wiiu")
             entry.soundPreset = "Wii U";
         else
@@ -4711,8 +4747,11 @@ std::vector<ThemeShopScreen::ThemeShopEntry> WiiUMenuApp::buildIconPackEntries()
         entry.author = pack.author;
         entry.version = "1.0.0";
         entry.builtin = isBuiltinIconPack(pack.id);
-        entry.source = pack.fromTheme ? "Theme"
-            : (entry.builtin ? "Built-in" : "Installed");
+        entry.source = pack.fromTheme
+            ? nxui::I18n::instance().tr("settings.tabs.theme", "Theme")
+            : (entry.builtin
+                ? nxui::I18n::instance().tr("themeshop.source.builtin", "Built-in")
+                : nxui::I18n::instance().tr("themeshop.tabs.installed", "Installed"));
         const PackScan packScan = scanPack(pack);
         entry.coverPath = packScan.cover;
         entry.active = (pack.id == activeId);
@@ -4797,7 +4836,7 @@ std::vector<ThemeShopScreen::ThemeShopEntry> WiiUMenuApp::buildIconPackEntries()
             entry.removable = false;
             entry.active = false;
             entry.colourPack = icon.colour;
-            entry.source = "Shop";
+            entry.source = nxui::I18n::instance().tr("themeshop.source.shop", "Shop");
             entry.coverUrl = resolveCoverUrl(icon.cover);
             entry.sortStamp = icon.sortStamp;
             entries.push_back(std::move(entry));
@@ -5323,7 +5362,10 @@ void WiiUMenuApp::pushGeoDisplayToScreen() {
                     if (m_config.clockUse12Hour) {
                         int h12 = hh % 12;
                         if (h12 == 0) h12 = 12;
-                        return fmt::format("{}:{:02d} {}", h12, mm, hh >= 12 ? "PM" : "AM");
+                        return fmt::format("{}:{:02d} {}", h12, mm,
+                                           hh >= 12
+                                               ? nxui::I18n::instance().tr("clock.pm", "PM")
+                                               : nxui::I18n::instance().tr("clock.am", "AM"));
                     }
                     return fmt::format("{:02d}:{:02d}", hh, mm);
                 };
@@ -5562,7 +5604,8 @@ void WiiUMenuApp::openCustomizeWallpaperPicker(int slotIndex) {
     // Wallpapers always use Hero art (user can crop in Adjust). Start on Files;
     // SteamGridDB tab is available when an API key is configured (search via X).
     m_steamGridDbPicker->showLoading(
-        kCustomizeWallpaperBrowseId, "Wallpaper", "",
+        kCustomizeWallpaperBrowseId,
+        nxui::I18n::instance().tr("themeshop.customize.wallpaper", "Wallpaper"), "",
         SteamGridDbManager::ArtworkKind::Hero, false,
         SteamGridDbPickerScreen::Source::Files);
     focusManager().setFocus(m_steamGridDbPicker.get());

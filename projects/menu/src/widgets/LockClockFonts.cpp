@@ -1,5 +1,7 @@
 #include "widgets/LockClockFonts.hpp"
 
+#include <nxui/core/I18n.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <cstring>
@@ -66,7 +68,9 @@ std::string stripWeightSuffix(std::string stem) {
             break;
         }
     }
-    return stem.empty() ? std::string("Font") : stem;
+    return stem.empty()
+        ? nxui::I18n::instance().tr("lock_clock.default_font_name", "Font")
+        : stem;
 }
 
 std::string displayFontName(const fs::path& file) {
@@ -81,7 +85,7 @@ std::string themeLabelSuffix(const ThemePreset& preset) {
 
     const std::string lower = toLower(name);
     if (lower.find("theme") == std::string::npos)
-        name += " theme";
+        name += nxui::I18n::instance().tr("lock_clock.theme_suffix", " theme");
     return name;
 }
 

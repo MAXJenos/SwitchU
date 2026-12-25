@@ -19,8 +19,9 @@ constexpr char kKbRows[4][11] = {
     "zxcvbnm",
 };
 
-const char* comboLabel(std::uint32_t b) {
+std::string comboLabel(std::uint32_t b) {
     using B = nxui::Button;
+    auto& i18n = nxui::I18n::instance();
     if (b == static_cast<std::uint32_t>(B::A)) return "A";
     if (b == static_cast<std::uint32_t>(B::B)) return "B";
     if (b == static_cast<std::uint32_t>(B::X)) return "X";
@@ -29,10 +30,14 @@ const char* comboLabel(std::uint32_t b) {
     if (b == static_cast<std::uint32_t>(B::R)) return "R";
     if (b == static_cast<std::uint32_t>(B::ZL)) return "ZL";
     if (b == static_cast<std::uint32_t>(B::ZR)) return "ZR";
-    if (b == static_cast<std::uint32_t>(B::DUp)) return "Up";
-    if (b == static_cast<std::uint32_t>(B::DDown)) return "Down";
-    if (b == static_cast<std::uint32_t>(B::DLeft)) return "Left";
-    if (b == static_cast<std::uint32_t>(B::DRight)) return "Right";
+    if (b == static_cast<std::uint32_t>(B::DUp))
+        return i18n.tr("controller_test.up", "Up");
+    if (b == static_cast<std::uint32_t>(B::DDown))
+        return i18n.tr("controller_test.down", "Down");
+    if (b == static_cast<std::uint32_t>(B::DLeft))
+        return i18n.tr("controller_test.left", "Left");
+    if (b == static_cast<std::uint32_t>(B::DRight))
+        return i18n.tr("controller_test.right", "Right");
     if (b == static_cast<std::uint32_t>(B::Minus)) return "-";
     return "?";
 }

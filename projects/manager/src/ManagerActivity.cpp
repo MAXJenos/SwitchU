@@ -6,6 +6,7 @@
 #include <nxui/core/I18n.hpp>
 #include <nxui/core/Input.hpp>
 #include <nxui/core/Renderer.hpp>
+#include <nxui/core/SharedFonts.hpp>
 #include <nxui/widgets/Box.hpp>
 #include <switchu/file_log.hpp>
 #include <switchu/sd_commit.hpp>
@@ -103,9 +104,16 @@ bool ManagerActivity::onCreate() {
     auto& renderer = app().renderer();
     renderer.setBoxWireframeEnabled(false);
 
-    if (!m_titleFont.load(app().gpu(), renderer, "romfs:/fonts/DejaVuSans.ttf", 34)
-        || !m_bodyFont.load(app().gpu(), renderer, "romfs:/fonts/DejaVuSans.ttf", 24)
-        || !m_smallFont.load(app().gpu(), renderer, "romfs:/fonts/DejaVuSans.ttf", 18)) {
+    // Prefer Nintendo shared fonts (Latin + CJK) so localized text renders;
+    // DejaVu stays as the last-resort fallback when pl:u is unavailable.
+    auto loadUiFont = [&](nxui::Font& font, int ptSize) {
+        if (nxui::shared_fonts::loadUiFont(font, app().gpu(), renderer, ptSize))
+            return true;
+        return font.load(app().gpu(), renderer, "romfs:/fonts/DejaVuSans.ttf", ptSize);
+    };
+    if (!loadUiFont(m_titleFont, 34)
+        || !loadUiFont(m_bodyFont, 24)
+        || !loadUiFont(m_smallFont, 18)) {
         switchu::FileLog::log("[ui] font loading failed");
         return false;
     }
@@ -459,7 +467,8 @@ void ManagerActivity::requestUpdaterCancel() {
         m_noticeLabel->setText("");
     } else if (m_updateProgressDialog && m_updateProgressDialog->isActive()) {
         m_updateProgressDialog->setProgress(
-            combinedUpdateProgress(), "Cancelling", false);
+            combinedUpdateProgress(),
+            tr("manager.update_cancelling", "Cancelling…"), false);
     }
 }
 
@@ -511,9 +520,9 @@ void ManagerActivity::requestUpdate() {
         tr("manager.update_confirm_title", "Install SwitchU update?"),
         message,
         {
-            // Hardcoded labels — accented i18n glyphs can render blank on Manager fonts.
-            {"Cancel", {}, true},
-            {"Install update", [this]() { startUpdateInstall(); }, true},
+            {tr("manager.cancel", "Cancel"), {}, true},
+            {tr("manager.update_install", "Install update"),
+             [this]() { startUpdateInstall(); }, true},
         }, 0);
     focusManager().setFocus(m_dialog.get());
 }
@@ -533,8 +542,9 @@ void ManagerActivity::startUpdateInstall() {
     m_lastBytesReceived = 0;
     m_updateState = UpdateUiState::Installing;
     beginUpdateInputBlock();
-    m_updateProgressDialog->show("Updating SwitchU");
-    m_updateProgressDialog->setProgress(0.f, "Preparing", true);
+    m_updateProgressDialog->show(tr("manager.update_progress_title", "Updating SwitchU"));
+    m_updateProgressDialog->setProgress(
+        0.f, tr("manager.update_preparing", "Preparing…"), true);
     m_updateInstallFuture = std::async(std::launch::async,
         [this, release, preserveDisabled]() {
             return ReleaseUpdater::install(release, preserveDisabled,
@@ -598,7 +608,7 @@ void ManagerActivity::syncUpdater() {
             std::string status;
             switch (static_cast<UpdateWorkerStage>(workerStage)) {
                 case UpdateWorkerStage::Downloading: {
-                    status = "Downloading";
+                    status = tr("manager.update_stage_downloading", "Downloading…");
                     if (m_latestRelease.downloadSize > 0) {
                         status += "  ";
                         status += formatWholeMb(bytesReceived);
@@ -611,22 +621,22 @@ void ManagerActivity::syncUpdater() {
                     break;
                 }
                 case UpdateWorkerStage::Verifying:
-                    status = "Verifying download";
+                    status = tr("manager.update_stage_verifying", "Verifying…");
                     break;
                 case UpdateWorkerStage::Extracting:
-                    status = "Extracting files";
+                    status = tr("manager.update_stage_extracting", "Extracting…");
                     break;
                 case UpdateWorkerStage::Installing:
-                    status = "Installing files";
+                    status = tr("manager.update_stage_installing", "Installing…");
                     break;
                 default:
-                    status = "Preparing";
+                    status = tr("manager.update_preparing", "Preparing…");
                     break;
             }
             if (ReleaseUpdater::cancelRequested()
                 && static_cast<UpdateWorkerStage>(workerStage)
                     == UpdateWorkerStage::Downloading) {
-                status = "Cancelling";
+                status = tr("manager.update_cancelling", "Cancelling…");
             }
             m_updateProgressDialog->setProgress(
                 overall, status, canCancelUpdater());
@@ -660,7 +670,7 @@ void ManagerActivity::syncUpdater() {
                 m_dialog->show(
                     tr("manager.update_error_title", "Update failed"),
                     errorText,
-                    {{"OK", {}, true}});
+                    {{tr("manager.ok", "OK"), {}, true}});
                 focusManager().setFocus(m_dialog.get());
             }
             refreshPresentation();
@@ -705,7 +715,7 @@ void ManagerActivity::requestToggle() {
                "Keep the active SwitchU install (exefs.nsp) and delete the "
                "spare disabled file. Atmosphere already loads the active file."),
             {
-                {"Cancel", {}, true},
+                {tr("manager.cancel", "Cancel"), {}, true},
                 {tr("manager.resolve_conflict", "Resolve conflict"),
                  [this]() {
                      if (m_installation.healConflict(/*preferActive=*/true)) {
@@ -730,8 +740,9 @@ void ManagerActivity::requestToggle() {
         "The change will take effect after a restart.");
     m_dialog->show(title, message,
         {
-            {"Cancel", {}, true},
-            {enable ? "Enable SwitchU" : "Disable SwitchU",
+            {tr("manager.cancel", "Cancel"), {}, true},
+            {enable ? tr("manager.enable", "Enable SwitchU")
+                    : tr("manager.disable", "Disable SwitchU"),
              [this, enable]() {
                  m_pendingTargetEnabled = enable;
                  m_loading = true;
@@ -799,7 +810,7 @@ void ManagerActivity::showError(ToggleError error, int detail) {
                           static_cast<unsigned>(error),
                           static_cast<unsigned>(detail));
     m_dialog->show(tr("manager.error_title", "Operation failed"), m_errorMessage,
-                   {{"OK", {}, true}});
+                   {{tr("manager.ok", "OK"), {}, true}});
     focusManager().setFocus(m_dialog.get());
 }
 
@@ -811,9 +822,8 @@ void ManagerActivity::requestReboot() {
         tr("manager.reboot_confirm_message",
            "Close any other software and save your work before restarting."),
         {
-            // Hardcoded labels — accented i18n glyphs can render blank on Manager fonts.
-            {"Cancel", {}, true},
-            {"Restart", [this]() {
+            {tr("manager.cancel", "Cancel"), {}, true},
+            {tr("manager.reboot", "Restart"), [this]() {
                  // Let the confirmation dialog close before invoking power
                  // services. This also keeps any fallback error dialog visible.
                  m_rebooting = true;
