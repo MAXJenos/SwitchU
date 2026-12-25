@@ -592,6 +592,15 @@ void WiiUMenuApp::setStartupStatus(const switchu::smi::SystemStatus& status, boo
         && status.suspended_app_id == 0
         && !startupBoot
         && !m_startLocked;
+    // Every HOME / AppletReturn starts the menu process cold. Arm a calm
+    // settle window up front so neighbour hero decodes, icon upload bursts and
+    // folder-cover cold loads do not stack on the first interactive frames.
+    if (m_fastReturnRequested) {
+        m_deferBackdropPreloadSec = std::max(m_deferBackdropPreloadSec,
+                                             m_heavyAppExitReturn ? 3.5f : 1.5f);
+        m_returnPreloadPaceSec = std::max(m_returnPreloadPaceSec,
+                                          m_heavyAppExitReturn ? 6.0f : 3.0f);
+    }
     // Public HTTPS Date once per console boot. HOME restarts after homebrew;
     // the daemon keeps the session flag and the RTC keeps ticking.
     // LockScreen wake often has a dead time:s session — always allow sync even
@@ -1293,7 +1302,12 @@ bool WiiUMenuApp::onCreate() {
     // visible straight away) keep the old eager prefetch so posters never pop in.
     const bool lazyBootIcons = !fastReturn && m_config.lockScreenEnabled && !m_startLocked;
     m_appLoader.setPrefetchIcons(!fastReturn && !lazyBootIcons);
-    if (fastReturn || lazyBootIcons)
+    // Fast return: soft-land instead of a 4-uploads/frame burst. The splash
+    // Hold waits for visible icons anyway, and 2 uploads/frame keeps the
+    // first interactive frames smooth in both grid and single-row.
+    if (fastReturn)
+        m_iconStreamer.startSoftLanding(2.0f, 2, 1.75f, 3);
+    else if (lazyBootIcons)
         m_iconStreamer.startBurst(1.5f);
     if (lazyBootIcons)
         DebugLog::log("[init] boot icons streamed lazily under Lock view");
@@ -8054,7 +8068,8 @@ void WiiUMenuApp::closeFolder(bool preserveEditMode, bool animated) {
 }
 
 void WiiUMenuApp::paceShelfAfterOverlayClose() {
-    if (!preferSingleRowPosters() && !m_heavyAppExitReturn)
+    if (!preferSingleRowPosters() && !m_heavyAppExitReturn
+        && m_returnPreloadPaceSec <= 0.f)
         return;
     // Same hitch class as HOME return: folder / keyboard / SGDB leave dump
     // focus onto the poster shelf and used to schedule streamer + hero
@@ -12989,7 +13004,12 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
             && !m_frameTapLightActive) {
             const int page = m_grid->currentPage();
             if (page != m_lastFolderCoverWarmPage) {
-                warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
+                // Return settle: attach cached covers only; uncached folders
+                // fill from worker prefetch at one folder/frame instead of a
+                // synchronous decode of every folder on the page in one frame.
+                const bool returnSettling = m_returnPreloadPaceSec > 0.f
+                    || m_iconStreamer.softLandingActive();
+                warmFolderCoversOnCurrentPage(/*allowColdLoad=*/!returnSettling);
                 m_pendingFolderCoverFill = true;
                 m_pendingFolderCoverNext = 0;
                 m_pendingFolderCoverSkipRadius = -1;
@@ -13013,9 +13033,11 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         const bool paceWindow = m_returnPreloadPaceSec > 0.f
             || m_deferBackdropPreloadSec > 0.f
             || m_iconStreamer.softLandingActive();
+        // During a return/pace window pause neighbour hero warm outright —
+        // focused art still updates via showTitle above. Waiting for user
+        // activity let neighbour decodes run right as the user navigated.
         m_steamGridDbBackdrop->setPreloadPaused(
-            m_frameTapLightActive
-            || (paceWindow && app().input().hasUserActivity()));
+            m_frameTapLightActive || paceWindow);
         // Hero decode finishes async — re-check contrast when art lands/clears.
         updateHeroAwareChrome();
     }
@@ -13444,9 +13466,9 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
 
     // Warm the poster-presence cache off-thread once the first frames are out,
     // so the first grid<->row switch doesn't stat every title on the UI thread.
-    // Close-return keeps SD free while browse soft-lands / paced preload runs.
-    const bool closeReturnSettling = m_heavyAppExitReturn
-        && (m_returnPreloadPaceSec > 0.f || m_iconStreamer.softLandingActive());
+    // Any return settle keeps SD free while browse soft-lands / paced preload runs.
+    const bool closeReturnSettling = m_returnPreloadPaceSec > 0.f
+        || m_iconStreamer.softLandingActive();
     if (!m_posterPresenceWarmStarted && m_deferredInitialAssetFrames == 0
         && !leaveSplashActive() && m_model.count() > 0
         && !closeReturnSettling) {
