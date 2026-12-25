@@ -24,8 +24,8 @@ jobs:
       fail-fast: false
       matrix:
         mode:
-          - debug
-#          - release
+          - release
+#          - debug
         variant:
           - homebrew
           - sysmodule
