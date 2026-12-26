@@ -21,12 +21,17 @@ public:
     static constexpr size_t MAX_LOG_FILES = 5;
     static constexpr size_t MAX_ARCHIVED_LOGS = MAX_LOG_FILES - 1;
     static constexpr size_t MAX_PENDING_LINES = 2048;
+    // Runtime logging to SD disabled: log files cluttered config/SwitchU and
+    // every line cost queue + SD write time. Set true only for debugging.
+    static constexpr bool kEnabled = false;
 
     // shareable=true keeps the log readable (e.g. over FTP) while the process
     // is still running: the file is only held open while a batch is being
     // appended, then closed again. Lines are coalesced for a short window to
     // keep SD open/close churn low. Intended for the long-lived daemon.
     static void open(const char* tag, bool shareable = false) {
+        (void)tag; (void)shareable;
+        if constexpr (!kEnabled) return;
         auto& self = inst();
         stop_writer(self);
 
@@ -67,6 +72,7 @@ public:
 
     
     static void logCommit(const char* fmt, ...) {
+        if constexpr (!kEnabled) { (void)fmt; return; }
         char buf[512];
         va_list args;
         va_start(args, fmt);
@@ -78,6 +84,7 @@ public:
     }
 
     static void close() {
+        if constexpr (!kEnabled) return;
         auto& self = inst();
         stop_writer(self);
         std::lock_guard<std::mutex> fileLock(self.m_fileMutex);
@@ -85,6 +92,7 @@ public:
     }
 
     static void log(const char* fmt, ...) {
+        if constexpr (!kEnabled) { (void)fmt; return; }
         char buf[512];
         va_list args;
         va_start(args, fmt);

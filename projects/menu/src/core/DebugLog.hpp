@@ -56,6 +56,12 @@ public:
     }
 
     static void log(const char* fmt, ...) {
+#ifdef SWITCHU_MENU
+        // Logging disabled in the menu for runtime efficiency (no timestamp
+        // formatting, no mutex, no SD writes).
+        (void)fmt;
+        return;
+#endif
         char buf[512];
         va_list args;
         va_start(args, fmt);
@@ -83,6 +89,10 @@ public:
 
 
     static void logMemory(const char* tag) {
+#ifdef SWITCHU_MENU
+        (void)tag;
+        return;
+#endif
         u64 total = 0, used = 0;
         svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
         svcGetInfo(&used,  InfoType_UsedMemorySize,  CUR_PROCESS_HANDLE, 0);

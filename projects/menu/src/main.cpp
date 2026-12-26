@@ -1,6 +1,7 @@
 
 #include "core/WiiUMenuApp.hpp"
 #include "core/DebugLog.hpp"
+#include "core/ConfigCleanup.hpp"
 #include "core/Config.hpp"
 #include "tutorial/TutorialActivity.hpp"
 #include "screen_fit.hpp"
@@ -15,6 +16,7 @@
 #include <switchu/file_log.hpp>
 #endif
 #include <switch.h>
+#include <thread>
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
 #include <cstdio>
@@ -581,7 +583,6 @@ extern "C" void __appInit(void) {
         rc = fsdevMountSdmc();
     }
 
-    switchu::FileLog::open("menu");
     DebugLog::openFileLog();
     DebugLog::log("[menu] __appInit complete (sd mount: 0x%X)", rc);
     DebugLog::log("[time] timeInitialize rc=0x%X", timeRc);
@@ -839,6 +840,9 @@ int main(int argc, char* argv[]) {
         else
             app.setActivity(std::make_unique<TutorialActivity>(makeMenuActivity));
         DebugLog::log("[menu] app.initialize...");
+        // One-time tidy-up of config/SwitchU (old logs, obsolete debug markers,
+        // stray temp files) runs in the background so boot stays fast.
+        std::thread([]() { switchu::config::runConfigCleanup(); }).detach();
         if (app.initialize()) {
             DebugLog::log("[menu] resuming USB MTP if enabled...");
             switchu::usb::mtpResume();
