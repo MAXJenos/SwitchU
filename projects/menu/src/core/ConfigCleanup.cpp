@@ -36,8 +36,6 @@ bool shouldRemove(const std::string& name) {
     // Log files (menu/daemon/manager current + rotated archives, old log*.txt).
     if (endsWith(lo, ".log")) return true;
     if (startsWith(lo, "log") && endsWith(lo, ".txt")) return true;
-    // Temp / backup files left by atomic saves.
-    if (endsWith(lo, ".tmp") || endsWith(lo, ".bak")) return true;
     // Obsolete debug / soak / old-plugin markers.
     static const char* kObsolete[] = {
         "last_gfx_fail.txt", "home_settle_ms", "ft_capture_remount.txt",
@@ -94,6 +92,7 @@ void writeReadmeIfMissing() {
 } // namespace
 
 void runConfigCleanup() {
+    try {
     std::error_code ec;
     std::filesystem::create_directories(kRoot, ec);
     std::error_code dec;
@@ -105,10 +104,10 @@ void runConfigCleanup() {
         std::error_code rec;
         std::filesystem::remove(it->path(), rec);
     }
-    // Widgets temp file.
-    std::error_code wec;
-    std::filesystem::remove(std::string(kRoot) + "/widgets/widgets.tmp", wec);
     writeReadmeIfMissing();
+    } catch (...) {
+        // Never let directory clean-up interfere with boot.
+    }
 }
 
 } // namespace switchu::config

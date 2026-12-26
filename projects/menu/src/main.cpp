@@ -840,9 +840,9 @@ int main(int argc, char* argv[]) {
         else
             app.setActivity(std::make_unique<TutorialActivity>(makeMenuActivity));
         DebugLog::log("[menu] app.initialize...");
-        // One-time tidy-up of config/SwitchU (old logs, obsolete debug markers,
-        // stray temp files) runs in the background so boot stays fast.
-        std::thread([]() { switchu::config::runConfigCleanup(); }).detach();
+        // One-time tidy-up of config/SwitchU (old logs, obsolete debug markers).
+        // Runs synchronously on the roomy main stack to avoid boot thread issues.
+        switchu::config::runConfigCleanup();
         if (app.initialize()) {
             DebugLog::log("[menu] resuming USB MTP if enabled...");
             switchu::usb::mtpResume();
