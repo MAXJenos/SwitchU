@@ -174,7 +174,7 @@ const FILES = {icon:"icon.img", poster:"poster.img", gridWide:"gridwide.img", he
 const FLAGS = {icon:["icon","selectedIconId"], poster:["poster","selectedPosterId"], gridWide:["gridWide","selectedGridWideId"], hero:["hero","selectedHeroId"], logo:["logo","selectedLogoId"]};
 const BASE = "config/SwitchU/steamgriddb/";
 const state = { m:false, apps:[], existing:{}, visible:[], sel:null, selname:"", kind:"icon", gid:0, gname:"", artTid:null,
-  cands:[], selcand:null, candsCache:{}, matches:[], thumbCache:{}, thumbPending:{}, thumbQueue:[], thumbRunning:false, thumbData:{}, thumbJobSeq:0, thumbMap:{}, activeThumbToken:"",
+  cands:[], selcand:null, candsCache:{}, matches:[], thumbCache:{}, thumbPending:{}, thumbQueue:[], thumbRunning:false, thumbData:{}, thumbJobSeq:0, thumbMap:{}, activeThumbToken:"", scanPaused:false,
   appGen:0, artGen:0, searchGen:0, stripGen:0, scanGen:0, progToken:0, view:"games" };
 const $ = id => document.getElementById(id);
 
@@ -367,7 +367,10 @@ function scanExisting(){
     progDet(0,tids.length,"扫描已修改");
     for(const t of tids){
       if(g!==state.scanGen) return;
-      await sleep0();
+      while(state.scanPaused && g===state.scanGen) await new Promise(r=>setTimeout(r,30));
+      if(g!==state.scanGen) return;
+      // Small gap between games so row thumbnails and user actions can run concurrently.
+      await new Promise(r=>setTimeout(r,15));
       const ks=existingKinds(t); state.existing[t]=ks; done++; if(ks.length) found++;
       updateRow(t); if(state.sel===t) renderStrip();
       progDet(done,tids.length,"扫描已修改");
@@ -399,6 +402,7 @@ function updateRow(tid){
 
 function selectGame(tid){
   const item=state.apps.find(a=>a[0]===tid); if(!item) return;
+  state.scanPaused=true;
   state.sel=tid; state.selname=item[1];
   $("gameTitle").textContent=state.selname+"  ·  "+tid;
   showEditor(); msg("已选游戏: "+state.selname);
@@ -424,6 +428,7 @@ function selectGame(tid){
     if(gen!==state.appGen || state.sel!==tid) return;
     const q=en||state.selname; $("query").value=q;
     if(en) $("gameTitle").textContent=state.selname+"  ("+en+")";
+    state.scanPaused=false;
     startSearch(tid, gen);
   },10);
 }
