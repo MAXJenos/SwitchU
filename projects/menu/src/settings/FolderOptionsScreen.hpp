@@ -18,7 +18,7 @@ public:
         // HOME grid span: canonical index into kGameTileSizes.
         int tileSizeIndex = 0;
         int styleIndex = 0;
-        // 0 = Auto, 1 = Grid, 2 = Single-row. Global for all folders.
+        // 0 = Auto, 1 = Grid, 2 = Single-row. Saved per folder.
         int defaultViewIndex = 0;
         bool showCover = false;
         settings::artwork::State art;

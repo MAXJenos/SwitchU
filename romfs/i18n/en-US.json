@@ -935,7 +935,7 @@
     "danger_zone": "Remove",
     "default_view": "Default folder view",
     "default_view_auto": "Auto",
-    "default_view_desc": "Layout used when any folder is opened.",
+    "default_view_desc": "Layout used when this folder is opened.",
     "default_view_grid": "Grid",
     "default_view_line": "Single-row",
     "move": "Move",

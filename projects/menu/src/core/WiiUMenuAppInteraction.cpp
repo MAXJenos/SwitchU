@@ -5014,16 +5014,12 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
             config.save();
         });
     });
-    m_folderOptions->onDefaultViewChange([this](int viewIndex) {
+    m_folderOptions->onDefaultViewChange([this, folderId](int viewIndex) {
+        // Per-folder: only this folder's open layout changes.
         const int clamped = std::clamp(viewIndex, 0, 2);
-        if (m_config.folderDefaultView == clamped)
+        if (!m_folderStore.setDefaultView(folderId, clamped))
             return;
-        m_config.folderDefaultView = clamped;
-        if (m_configSaveFuture.valid())
-            m_configSaveFuture.wait();
-        m_configSaveFuture = m_threadPool.submit([config = m_config]() {
-            config.save();
-        });
+        saveFoldersOrReport("folder_default_view");
     });
     m_folderOptions->onCoverChange([this](bool showCover) {
         if (m_config.folderShowCover == showCover)

@@ -935,7 +935,7 @@
     "danger_zone": "移除",
     "default_view": "預設資料夾檢視",
     "default_view_auto": "自動",
-    "default_view_desc": "開啟任意資料夾時使用的佈局。",
+    "default_view_desc": "開啟此資料夾時使用的版面配置。",
     "default_view_grid": "網格",
     "default_view_line": "單行",
     "move": "移動",

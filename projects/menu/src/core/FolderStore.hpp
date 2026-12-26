@@ -91,6 +91,9 @@ struct Folder {
     // When true and the folder has a custom hero, always use that hero while
     // the folder is open (titles keep icons/posters/logos).
     bool overrideTitleHeroes = false;
+    // Per-folder open layout: -1 = unset (legacy folderDefaultView fallback),
+    // 0 = Auto (keep HOME layout), 1 = Grid, 2 = Single-row.
+    int defaultView = -1;
 
     std::size_t titleCount() const;
 };
@@ -132,6 +135,7 @@ public:
     bool setSizeIndex(std::uint32_t folderId, int sizeIndex);
     bool setPageCount(std::uint32_t folderId, int pages);
     bool setOverrideTitleHeroes(std::uint32_t folderId, bool overrideTitleHeroes);
+    bool setDefaultView(std::uint32_t folderId, int viewIndex);
     bool containsTitle(std::uint32_t folderId, std::uint64_t titleId) const;
     bool isFolderFull(std::uint32_t folderId) const;
     std::uint32_t folderForTitle(std::uint64_t titleId) const;

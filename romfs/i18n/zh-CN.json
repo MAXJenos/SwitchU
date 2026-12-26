@@ -919,7 +919,7 @@
     "custom_poster_desc": "在 SteamGridDB 搜索竖版图。",
     "danger_zone": "移除",
     "default_view": "默认文件夹视图",
-    "default_view_desc": "打开任意文件夹时使用的布局。",
+    "default_view_desc": "打开此文件夹时使用的布局。",
     "default_view_auto": "自动",
     "default_view_grid": "网格",
     "default_view_line": "单行",

@@ -100,7 +100,7 @@ void FolderOptionsScreen::buildTabs() {
     defaultView.label = i18n.tr("folder.default_view", "Default folder view");
     defaultView.description = i18n.tr(
         "folder.default_view_desc",
-        "Layout used when any folder is opened.");
+        "Layout used when this folder is opened.");
     defaultView.type = ItemType::Selector;
     defaultView.compactRow = true;
     defaultView.options = {

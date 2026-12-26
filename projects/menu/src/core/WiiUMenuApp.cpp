@@ -7610,12 +7610,18 @@ void WiiUMenuApp::syncSingleRowPosterPresentation(bool forceReloadIcons) {
 }
 
 void WiiUMenuApp::applyFolderDefaultViewOnOpen() {
-    // 0 = Auto (keep current HOME layout), 1 = Grid, 2 = Single-row.
-    AppLayoutMode desired = m_appLayoutMode;
-    switch (std::clamp(m_config.folderDefaultView, 0, 2)) {
+    // Per-folder view (0 = Auto, 1 = Grid, 2 = Single-row). Folders without an
+    // explicit value inherit the legacy global setting.
+    int view = std::clamp(m_config.folderDefaultView, 0, 2);
+    if (const auto* folder = m_folderStore.find(m_openFolderId)) {
+        if (folder->defaultView >= 0)
+            view = std::clamp(folder->defaultView, 0, 2);
+    }
+    AppLayoutMode desired = m_config.appLayoutMode;
+    switch (view) {
         case 1: desired = AppLayoutMode::Grid; break;
         case 2: desired = AppLayoutMode::DynamicLine; break;
-        default: return;
+        default: desired = m_config.appLayoutMode; break;
     }
     if (desired == m_appLayoutMode)
         return;

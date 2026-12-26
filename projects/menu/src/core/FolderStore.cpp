@@ -112,12 +112,14 @@ bool FolderStore::load() {
                 folder.sizeIndex = std::clamp(item.value("size", 1), 0, 2);
                 folder.pageCount = std::clamp(item.value("pages", 1), 1, kMaxFolderPages);
                 folder.overrideTitleHeroes = item.value("overrideTitleHeroes", false);
+                folder.defaultView = std::clamp(item.value("defaultView", -1), -1, 2);
             } catch (...) {
                 folder.colorIndex = static_cast<int>(
                     folder.id % static_cast<std::uint32_t>(kFolderColorCount));
                 folder.sizeIndex = 1;
                 folder.pageCount = 1;
                 folder.overrideTitleHeroes = false;
+                folder.defaultView = -1;
             }
             usedIds.insert(folder.id);
             m_nextId = std::max(m_nextId, folder.id + 1);
@@ -182,6 +184,8 @@ bool FolderStore::save() const {
         item["pages"] = folder.pageCount;
         if (folder.overrideTitleHeroes)
             item["overrideTitleHeroes"] = true;
+        if (folder.defaultView >= 0)
+            item["defaultView"] = std::clamp(folder.defaultView, 0, 2);
         item["titles"] = nlohmann::json::array();
         for (std::uint64_t titleId : folder.titleIds)
             item["titles"].push_back(titleIdString(titleId));
@@ -490,6 +494,14 @@ bool FolderStore::setOverrideTitleHeroes(std::uint32_t folderId, bool overrideTi
     if (!folder)
         return false;
     folder->overrideTitleHeroes = overrideTitleHeroes;
+    return true;
+}
+
+bool FolderStore::setDefaultView(std::uint32_t folderId, int viewIndex) {
+    Folder* folder = find(folderId);
+    if (!folder)
+        return false;
+    folder->defaultView = std::clamp(viewIndex, 0, 2);
     return true;
 }
 

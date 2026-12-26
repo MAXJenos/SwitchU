@@ -1830,7 +1830,9 @@ void WiiUMenuApp::fillFolderOptionsInfo(FolderOptionsScreen::FolderInfo& info,
     info.colorIndex = folder.colorIndex;
     info.sizeIndex = folder.sizeIndex;
     info.styleIndex = switchu::folders::normalizeFolderStyle(m_config.folderStyle);
-    info.defaultViewIndex = std::clamp(m_config.folderDefaultView, 0, 2);
+    info.defaultViewIndex = folder.defaultView >= 0
+        ? std::clamp(folder.defaultView, 0, 2)
+        : std::clamp(m_config.folderDefaultView, 0, 2);
     info.showCover = m_config.folderShowCover;
     const auto tile = gameGridSize(pseudo, AppLayoutMode::Grid);
     info.tileSizeIndex = steamgriddb::slots::sizeIndexForSpan(tile.columns, tile.rows);
