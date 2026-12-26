@@ -25,6 +25,7 @@ public class FtpClient implements Closeable {
     private BufferedReader in;
     private BufferedWriter out;
     private String root = "";
+    private String host = "";
 
     private String readLine() throws IOException {
         StringBuilder sb = new StringBuilder();
@@ -55,6 +56,7 @@ public class FtpClient implements Closeable {
     public void connect(String host, int port) throws IOException {
         closeQuiet();
         root = "";
+        this.host = host;
         ctrl = new Socket();
         ctrl.connect(new InetSocketAddress(host, port), 8000);
         ctrl.setSoTimeout(20000);
@@ -94,10 +96,14 @@ public class FtpClient implements Closeable {
         if (p1 < 0 || p2 < 0 || p2 <= p1) throw new IOException(r);
         String[] parts = r.substring(p1 + 1, p2).split(",");
         if (parts.length < 6) throw new IOException(r);
-        String ip = parts[0].trim() + "." + parts[1].trim() + "." + parts[2].trim() + "." + parts[3].trim();
+        String pasvIp = parts[0].trim() + "." + parts[1].trim() + "." + parts[2].trim() + "." + parts[3].trim();
         int port = (Integer.parseInt(parts[4].trim()) << 8) + Integer.parseInt(parts[5].trim());
+        // Always dial the control host: firmware / NAT / DBI may echo 127.0.0.1
+        // or another interface in the PASV reply (Python ftplib does the same
+        // by default). This is the reliable route for LAN / portable hotspots.
+        (void) pasvIp;
         Socket d = new Socket();
-        d.connect(new InetSocketAddress(ip, port), 8000);
+        d.connect(new InetSocketAddress(host, port), 8000);
         d.setSoTimeout(30000);
         return d;
     }
