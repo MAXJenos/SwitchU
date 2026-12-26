@@ -501,17 +501,32 @@ function loadArt(gid,gname,key,tid,gen){
   setTimeout(async()=>{
     try{
       const fk = kind==="custom" ? null : kind;
-      const fetchEp=(ep)=> (httpJson(API+"/"+ep+"/game/"+gid+"?nsfw=false&humor=false", key).data)||[];
+      // SteamGridDB returns at most 50 items per page (0-based page). Fetch every
+      // page (static + animated) so the list matches the website's full gallery.
+      const fetchEp = async (ep) => {
+        let out=[]; let page=0;
+        while(page<40){
+          const j=httpJson(API+"/"+ep+"/game/"+gid+"?nsfw=false&humor=false&types=static,animated&page="+page, key);
+          const arr=j.data||[];
+          if(!arr.length) break;
+          out=out.concat(arr);
+          const total=+j.total||0, limit=+j.limit||50;
+          if((total && out.length>=total) || arr.length<limit) break;
+          page++; await sleep0();
+          if(ag!==state.artGen) return out;
+        }
+        return out;
+      };
       let raw=[];
       if(fk===null){
-        raw=raw.concat(fetchEp("heroes")); if(ag!==state.artGen) return; await sleep0();
-        raw=raw.concat(fetchEp("logos")); if(ag!==state.artGen) return; await sleep0();
-        raw=raw.concat(fetchEp("icons")); if(ag!==state.artGen) return; await sleep0();
-        raw=raw.concat(fetchEp("grids"));
-      } else if(fk==="hero"){ raw=fetchEp("heroes"); }
-      else if(fk==="logo"){ raw=fetchEp("logos"); }
-      else if(fk==="icon"){ raw=fetchEp("icons"); if(ag!==state.artGen) return; await sleep0(); raw=raw.concat(fetchEp("grids")); }
-      else { raw=fetchEp("grids"); }
+        raw=raw.concat(await fetchEp("heroes")); if(ag!==state.artGen) return;
+        raw=raw.concat(await fetchEp("logos")); if(ag!==state.artGen) return;
+        raw=raw.concat(await fetchEp("icons")); if(ag!==state.artGen) return;
+        raw=raw.concat(await fetchEp("grids"));
+      } else if(fk==="hero"){ raw=await fetchEp("heroes"); }
+      else if(fk==="logo"){ raw=await fetchEp("logos"); }
+      else if(fk==="icon"){ raw=await fetchEp("icons"); if(ag!==state.artGen) return; raw=raw.concat(await fetchEp("grids")); }
+      else { raw=await fetchEp("grids"); }
       if(ag!==state.artGen || state.sel!==tid || state.kind!==kind) return;
       const ymap={poster:(w,h)=>h>w, gridWide:(w,h)=>w>h, icon:(w,h)=>(w===0||h===0||w===h)};
       const f = fk ? ymap[fk] : null;
