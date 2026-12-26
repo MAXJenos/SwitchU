@@ -24,7 +24,7 @@ jobs:
           mkdir -p build_apk/gen build_apk/classes build_apk/dex
           "$BT/aapt2" compile --dir android/res -o build_apk/res.zip
           "$BT/aapt2" link -o build_apk/unsigned.apk -I "$PLAT/android.jar" \
-            --manifest android/AndroidManifest.xml -A android/assets -R build_apk/res.zip --java build_apk/gen
+            --manifest android/AndroidManifest.xml -A android/assets -R build_apk/res.zip --auto-add-overlay --java build_apk/gen
           javac -source 8 -target 8 -encoding UTF-8 -classpath "$PLAT/android.jar" \
             -d build_apk/classes $(find build_apk/gen android/src -name '*.java')
           "$BT/d8" --lib "$PLAT/android.jar" --min-api 24 \
