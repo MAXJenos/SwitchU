@@ -799,9 +799,16 @@ bool isInitialized() {
 }
 
 bool isInternetReadyForHttp() {
-    std::lock_guard<std::mutex> lk(g_themeHttpMutex);
-    if (!initializeRuntimeLocked())
-        return false;
+    // Called from the UI thread on boot. Never wait behind a long download
+    // holding the HTTP mutex: if the lock is busy the runtime is already
+    // initialized, so just query NIFM directly (thread-safe IPC).
+    {
+        std::unique_lock<std::mutex> lk(g_themeHttpMutex, std::try_to_lock);
+        if (lk.owns_lock()) {
+            if (!initializeRuntimeLocked())
+                return false;
+        }
+    }
 
     NifmInternetConnectionStatus status = NifmInternetConnectionStatus_ConnectingUnknown1;
     u32 strength = 0;
