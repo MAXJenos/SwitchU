@@ -167,25 +167,35 @@ public class Bridge {
     @JavascriptInterface
     public String applyArt(String tid, String title, String kind, String url, String gid,
                            String gname, String cid, String query, String apiKey) {
+        String[] fk = fileFor(kind);
+        if (fk == null) return "ERR:unknown kind";
         try {
             if (ftp == null) return "ERR:not connected";
-            String[] fk = fileFor(kind);
-            if (fk == null) return "ERR:unknown kind";
-            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(15000);
-            c.setReadTimeout(120000);
-            c.setRequestProperty("User-Agent", "SwitchU-Android/1");
-            int code = c.getResponseCode();
-            if (code < 200 || code >= 300) { c.disconnect(); throw new Exception("HTTP " + code); }
-            try {
-                ftp.stor(BASE + tid + "/" + fk[0], c.getInputStream());
-            } finally {
-                c.disconnect();
+            IOException last = null;
+            for (int attempt = 0; attempt < 3; attempt++) {
+                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(120000);
+                c.setRequestProperty("User-Agent", "SwitchU-Android/1");
+                try {
+                    int code = c.getResponseCode();
+                    if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
+                    ftp.stor(BASE + tid + "/" + fk[0], c.getInputStream());
+                    c.disconnect();
+                    return writeMeta(tid, title, kind, fk, gid, gname, cid, query);
+                } catch (IOException e) {
+                    last = e;
+                    try { c.disconnect(); } catch (Throwable ignored) {}
+                    // FTP idle timeout / transient drop: reconnect and retry the transfer.
+                    try { ftp.reconnect(); } catch (Throwable re) {
+                        try { if (ftp != null) ftp.close(); } catch (Throwable ignored) {}
+                        ftp = null;
+                        return "ERR:" + (re.getMessage() == null ? re.toString() : re.getMessage());
+                    }
+                }
             }
-            return writeMeta(tid, title, kind, fk, gid, gname, cid, query);
+            return "ERR:" + (last != null && last.getMessage() != null ? last.getMessage() : "transfer failed");
         } catch (Throwable e) {
-            try { if (ftp != null) { ftp.close(); } } catch (Throwable ignored) {}
-            ftp = null;
             return "ERR:" + (e.getMessage() == null ? e.toString() : e.getMessage());
         }
     }

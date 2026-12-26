@@ -26,6 +26,7 @@ public class FtpClient implements Closeable {
     private BufferedWriter out;
     private String root = "";
     private String host = "";
+    private int port = 5000;
 
     private String readLine() throws IOException {
         StringBuilder sb = new StringBuilder();
@@ -57,6 +58,7 @@ public class FtpClient implements Closeable {
         closeQuiet();
         root = "";
         this.host = host;
+        this.port = port;
         ctrl = new Socket();
         ctrl.connect(new InetSocketAddress(host, port), 8000);
         ctrl.setSoTimeout(20000);
@@ -79,6 +81,13 @@ public class FtpClient implements Closeable {
             } catch (Exception ignored) {
             }
         }
+    }
+
+    public void reconnect() throws IOException {
+        String h = host;
+        int p = port;
+        closeQuiet();
+        connect(h, p);
     }
 
     private String pFor(String path) {
@@ -137,10 +146,24 @@ public class FtpClient implements Closeable {
     }
 
     public ArrayList<Entry> list(String path) throws IOException {
-        return listRaw(pFor(path));
+        try {
+            return listRaw(pFor(path));
+        } catch (IOException e) {
+            reconnect();
+            return listRaw(pFor(path));
+        }
     }
 
     public byte[] retr(String path) throws IOException {
+        try {
+            return retrOnce(path);
+        } catch (IOException e) {
+            reconnect();
+            return retrOnce(path);
+        }
+    }
+
+    private byte[] retrOnce(String path) throws IOException {
         Socket d = openData();
         String r = cmd("RETR " + pFor(path));
         if (!r.startsWith("150") && !r.startsWith("125")) {
@@ -170,6 +193,15 @@ public class FtpClient implements Closeable {
     }
 
     public void stor(String path, byte[] data) throws IOException {
+        try {
+            storBytesOnce(path, data);
+        } catch (IOException e) {
+            reconnect();
+            storBytesOnce(path, data);
+        }
+    }
+
+    private void storBytesOnce(String path, byte[] data) throws IOException {
         int idx = path.lastIndexOf('/');
         if (idx > 0) ensureDirs(path.substring(0, idx));
         Socket d = openData();
@@ -211,6 +243,15 @@ public class FtpClient implements Closeable {
     }
 
     public void dele(String path) throws IOException {
+        try {
+            deleOnce(path);
+        } catch (IOException e) {
+            reconnect();
+            deleOnce(path);
+        }
+    }
+
+    private void deleOnce(String path) throws IOException {
         String r = cmd("DELE " + pFor(path));
         if (!r.startsWith("250") && !r.startsWith("200")) throw new IOException(r);
     }
