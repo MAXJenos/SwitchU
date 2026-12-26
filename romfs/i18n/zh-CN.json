@@ -545,12 +545,18 @@
       "edit_artwork_desc": "通过 USB MTP 或 FTP 连接电脑端工具，管理图标、图块大小、位置、文件夹与封面。",
       "edit_artwork_choose": "选择要修改图片的游戏",
       "connect_pc_title": "连接电脑修改图片",
-      "connect_pc_message": "选择 Switch 连接电脑端管理工具的方式：",
+      "connect_pc_message": "选择连接方式（SwitchU 自带，无需安装任何插件）：",
       "connect_mtp": "USB MTP",
       "connect_mtp_missing": "未检测到 SwitchU-MTP sysmodule。请安装它（01000000000008FE），或改用 FTP。",
       "connect_mtp_enabled": "已启用 USB MTP。请用 USB 线连接电脑，并在电脑端工具中选择 USB MTP。",
       "connect_ftp": "FTP（局域网）",
-      "connect_ftp_help": "请在 Switch 上运行 FTP 服务（例如 ftpd 自制程序，默认端口 5000、匿名登录）。在电脑端工具中选择 FTP，填写系统设置 → 互联网 里显示的 Switch IP 地址和端口 5000。"
+      "connect_ftp_help": "请在 Switch 上运行 FTP 服务（例如 ftpd 自制程序，默认端口 5000、匿名登录）。在电脑端工具中选择 FTP，填写系统设置 → 互联网 里显示的 Switch IP 地址和端口 5000。",
+      "connect_wifi": "无线（Wi-Fi）",
+      "connect_wired": "有线（底座网线）",
+      "connect_started": "编辑服务已启动。请在电脑端工具中填写此地址：",
+      "connect_wifi_help": "无线：让 Switch 和电脑连接同一个 Wi-Fi / 路由器。",
+      "connect_wired_help": "有线：把 Switch 放入底座并接上网线，与电脑在同一路由器下。",
+      "connect_failed": "无法启动编辑服务："
     },
     "controllers": {
       "test": "测试输入设备",

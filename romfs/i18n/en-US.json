@@ -545,12 +545,18 @@
       "edit_artwork_desc": "Connect via USB MTP or FTP and manage icons, tile sizes, layout, folders and covers from the PC tool.",
       "edit_artwork_choose": "Choose a game to edit its artwork",
       "connect_pc_title": "Connect to PC",
-      "connect_pc_message": "Choose how the Switch connects to the PC artwork manager:",
+      "connect_pc_message": "Choose how the Switch connects to the PC editor (built-in, no extra plugins):",
       "connect_mtp": "USB MTP",
       "connect_mtp_missing": "SwitchU-MTP sysmodule was not found. Install it (01000000000008FE), or choose FTP instead.",
       "connect_mtp_enabled": "USB MTP enabled. Connect the Switch to the PC with a USB cable and choose USB MTP in the PC tool.",
       "connect_ftp": "FTP (LAN)",
-      "connect_ftp_help": "Run an FTP server such as the ftpd homebrew (default port 5000, anonymous login) on the Switch. In the PC tool choose FTP and enter the Switch IP address shown in System Settings > Internet and port 5000."
+      "connect_ftp_help": "Run an FTP server such as the ftpd homebrew (default port 5000, anonymous login) on the Switch. In the PC tool choose FTP and enter the Switch IP address shown in System Settings > Internet and port 5000.",
+      "connect_wifi": "Wireless (Wi-Fi)",
+      "connect_wired": "Wired (Ethernet)",
+      "connect_started": "Editor server is running. In the PC tool enter this address: ",
+      "connect_wifi_help": "Wireless: connect the Switch and the PC to the same Wi-Fi / router.",
+      "connect_wired_help": "Wired: place the Switch in the dock and connect an Ethernet cable to the same router as the PC.",
+      "connect_failed": "Could not start the editor server: "
     },
     "controllers": {
       "test": "Test Input Devices",

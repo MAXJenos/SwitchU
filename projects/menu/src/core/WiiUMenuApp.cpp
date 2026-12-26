@@ -20,6 +20,7 @@
 #include "LeaveFrameCache.hpp"
 #include "screen_fit.hpp"
 #include "usb/Mtp.hpp"
+#include "net/RemoteServer.hpp"
 #include <switch.h>
 #ifdef SWITCHU_MENU
 #include "smi_commands.hpp"
@@ -1557,6 +1558,7 @@ void WiiUMenuApp::onDestroy() {
     if (m_steamGridDbBrowseFuture.valid()) m_steamGridDbBrowseFuture.wait();
     if (m_steamGridDbApplyFuture.valid()) m_steamGridDbApplyFuture.wait();
     if (m_steamGridDbPicker) m_steamGridDbPicker->wait();
+    switchu::remote::stop();
     themeshop::http::shutdown();
 
     bluetooth::Finalize();
@@ -11326,6 +11328,22 @@ void WiiUMenuApp::finalizeRefresh() {
 #endif
 
 void WiiUMenuApp::onUpdate(float dt) {
+    if (switchu::remote::consumeReload()) {
+        loadMenuLayout();
+        m_folderStore.load();
+        normalizeWidgetPlacements();
+        if (m_grid && m_openFolderId == 0) {
+            std::uint64_t keepTid = 0;
+            if (auto* cur = focusManager().current(); cur && cur->tag() == "glossy_icon")
+                keepTid = static_cast<GlossyIcon*>(cur)->titleId();
+            applyDisplayModel(buildRootFolderModel(), keepTid, false);
+        }
+        m_folderCoverCache.clear();
+        if (m_steamGridDbBackdrop)
+            m_steamGridDbBackdrop->invalidateArtworkCaches();
+        showFocusedSteamGridDbArtwork(true);
+        DebugLog::log("[remote] layout/artwork reloaded");
+    }
     if (m_homeLayoutMenuRebuild) {
         m_homeLayoutMenuRebuild = false;
         if (m_homeLayoutMenu && m_homeLayoutMenu->isActive())

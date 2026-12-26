@@ -545,12 +545,18 @@
       "edit_artwork_desc": "透過 USB MTP 或 FTP 連接電腦端工具，管理圖示、圖塊大小、位置、資料夾與封面。",
       "edit_artwork_choose": "選擇要修改圖片的遊戲",
       "connect_pc_title": "連接電腦修改圖片",
-      "connect_pc_message": "選擇 Switch 連接電腦端管理工具的方式：",
+      "connect_pc_message": "選擇連接方式（SwitchU 內建，無需安裝任何外掛）：",
       "connect_mtp": "USB MTP",
       "connect_mtp_missing": "未偵測到 SwitchU-MTP sysmodule。請安裝它（01000000000008FE），或改用 FTP。",
       "connect_mtp_enabled": "已啟用 USB MTP。請用 USB 線連接電腦，並在電腦端工具中選擇 USB MTP。",
       "connect_ftp": "FTP（區域網路）",
-      "connect_ftp_help": "請在 Switch 上執行 FTP 服務（例如 ftpd 自製程式，預設連接埠 5000、匿名登入）。在電腦端工具中選擇 FTP，填寫系統設定 → 網際網路 裡顯示的 Switch IP 位址與連接埠 5000。"
+      "connect_ftp_help": "請在 Switch 上執行 FTP 服務（例如 ftpd 自製程式，預設連接埠 5000、匿名登入）。在電腦端工具中選擇 FTP，填寫系統設定 → 網際網路 裡顯示的 Switch IP 位址與連接埠 5000。",
+      "connect_wifi": "無線（Wi-Fi）",
+      "connect_wired": "有線（底座網路線）",
+      "connect_started": "編輯服務已啟動。請在電腦端工具中填寫此位址：",
+      "connect_wifi_help": "無線：讓 Switch 和電腦連接同一個 Wi-Fi / 路由器。",
+      "connect_wired_help": "有線：把 Switch 放入底座並接上網路線，與電腦在同一路由器下。",
+      "connect_failed": "無法啟動編輯服務："
     },
     "controllers": {
       "test": "測試輸入裝置",
