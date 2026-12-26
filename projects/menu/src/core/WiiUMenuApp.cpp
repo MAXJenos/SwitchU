@@ -100,6 +100,20 @@ static constexpr int kMinHomePages = 1;
 static constexpr int kMaxHomePages = switchu::folders::kMaxFolderPages;
 static constexpr const char* kBuiltInSoundPreset = "wiiu";
 
+// Short, prominent reason label painted on non-launchable tiles.
+static std::string unavailableBadgeLabel(const AppEntry& entry) {
+    auto& i18n = nxui::I18n::instance();
+    if (entry.isGameCardNotInserted())
+        return i18n.tr("game.badge_no_gamecard", "No Game Card");
+    if (entry.needsVerify())
+        return i18n.tr("game.badge_needs_verify", "Needs Verification");
+    if (entry.needsUpdate())
+        return i18n.tr("game.badge_needs_update", "Needs Update");
+    if (!entry.hasContents())
+        return i18n.tr("game.badge_not_installed", "Not Installed");
+    return i18n.tr("game.badge_unavailable", "Unavailable");
+}
+
 static constexpr float kGridRectX = 0.f;
 static constexpr float kGridRectY = 90.f;
 static constexpr float kGridRectW = 1280.f;
@@ -9869,6 +9883,7 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
         ? i18n.tr("accessibility.roles.game_card", "game card")
         : i18n.tr("accessibility.roles.game", "game"));
     if (!entry.isLaunchable()) {
+        icon->setUnavailableBadge(unavailableBadgeLabel(entry));
         icon->setAccessibilityHint(i18n.tr(
             "accessibility.hints.game_blocked",
             "A to show why this item is blocked."));
@@ -13841,6 +13856,13 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
                         bool launchable = (flags == 0) ||
                             (flags & switchu::ns::AppViewFlag_CanLaunch);
                         icon->setNotLaunchable(!launchable);
+                        if (!launchable) {
+                            AppEntry badgeEntry;
+                            badgeEntry.viewFlags = flags;
+                            icon->setUnavailableBadge(unavailableBadgeLabel(badgeEntry));
+                        } else {
+                            icon->setUnavailableBadge(std::string());
+                        }
                         icon->setIsGameCard(
                             flags & switchu::ns::AppViewFlag_IsGameCard);
                         break;

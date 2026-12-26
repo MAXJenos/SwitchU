@@ -848,7 +848,12 @@
     "tile_size_nonstandard": "非标准",
     "tile_size_nonstandard_note": "图片会被裁剪以适应这些尺寸。可在“图片”标签页使用“编辑”重新定位。",
     "tile_size_columns_hint": "左侧横屏 · 右侧竖屏",
-    "tile_size_title": "图块大小"
+    "tile_size_title": "图块大小",
+    "badge_no_gamecard": "未插入游戏卡",
+    "badge_needs_verify": "需验证",
+    "badge_needs_update": "需更新",
+    "badge_not_installed": "未安装",
+    "badge_unavailable": "不可用"
   },
   "folder": {
     "create": "创建文件夹",

@@ -53,6 +53,9 @@ public:
 
     void setNotLaunchable(bool nl)  { m_notLaunchable = nl; }
     bool isNotLaunchable() const    { return m_notLaunchable; }
+    // Short reason shown in the prominent badge for non-launchable tiles
+    // (e.g. "Not Installed", "No Game Card").
+    void setUnavailableBadge(std::string badge) { m_unavailableBadge = std::move(badge); }
     // 3DS-style wrap: draw a gift face instead of title art (always 1×1).
     void setGifted(bool gifted) { m_gifted = gifted; }
     bool isGifted() const { return m_gifted; }
@@ -223,6 +226,7 @@ private:
     bool        m_motionPaused = false;
     bool        m_isGameCard = false;
     bool        m_notLaunchable = false;
+    std::string m_unavailableBadge;
     bool        m_gifted = false;
     nxui::Texture* m_giftTex = nullptr;
     bool        m_giftUnwrapActive = false;

@@ -848,7 +848,12 @@
     "switch_title": "關閉正在執行的軟體？",
     "switch_to_mid": " 以開啟 ",
     "software_name": "軟體",
-    "tile_size_title": "圖塊大小"
+    "tile_size_title": "圖塊大小",
+    "badge_no_gamecard": "未插入遊戲卡",
+    "badge_needs_verify": "需驗證",
+    "badge_needs_update": "需更新",
+    "badge_not_installed": "未安裝",
+    "badge_unavailable": "不可用"
   },
   "folder": {
     "create": "建立資料夾",

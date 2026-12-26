@@ -848,7 +848,12 @@
     "switch_title": "Close running software?",
     "switch_to_mid": " to open ",
     "software_name": "Software",
-    "tile_size_title": "Tile Size"
+    "tile_size_title": "Tile Size",
+    "badge_no_gamecard": "No Game Card",
+    "badge_needs_verify": "Needs Verification",
+    "badge_needs_update": "Needs Update",
+    "badge_not_installed": "Not Installed",
+    "badge_unavailable": "Unavailable"
   },
   "folder": {
     "create": "Create folder",
