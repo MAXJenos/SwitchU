@@ -545,15 +545,44 @@ function loadArt(gid,gname,key,tid,gen){
   },10);
 }
 
+function makeTile(c, displayIndex){
+  const tile=document.createElement("div"); tile.className="tile"; tile.dataset.idx=displayIndex;
+  const img=new Image();
+  img.onerror=()=>{ tile.innerHTML='<div class="err">加载失败</div>'; const cp=document.createElement("div"); cp.className="cap"; cp.textContent=c.w+"×"+c.h; tile.appendChild(cp); };
+  img.src=state.thumbData[c.thumb||c.url]; tile.appendChild(img);
+  const cap=document.createElement("div"); cap.className="cap"; cap.textContent=c.w+"×"+c.h; tile.appendChild(cap);
+  tile.onclick=()=>{
+    state.selcand=c; document.querySelectorAll(".tile.sel").forEach(t=>t.classList.remove("sel"));
+    tile.classList.add("sel"); msg("已选第 "+(displayIndex+1)+" 张 · 点底部“应用选中”");
+  };
+  return tile;
+}
+
 async function renderArt(cands){
-  state.cands=cands; state.selcand=null;
+  state.selcand=null;
   const grid=$("grid"); grid.innerHTML="";
   $("gridWrap").scrollTop=0;
-  if(!cands.length){ progIdle(); msg("没有图片"); return; }
+  if(!cands.length){ state.cands=[]; progIdle(); msg("没有图片"); return; }
   const urls=[]; const seen={};
   cands.forEach(c=>{ const u=c.thumb||c.url; if(!seen[u] && !(u in state.thumbData)){ seen[u]=1; urls.push(u); } });
+  let next=0, shown=0;
+  const flush=()=>{
+    // Render in original order as soon as each thumbnail result is known.
+    while(next<cands.length){
+      const c=cands[next]; const u=c.thumb||c.url;
+      if(!(u in state.thumbData)) break;
+      next++;
+      if(state.thumbData[u]){
+        grid.appendChild(makeTile(c, shown));
+        state.cands[shown]=c; shown++;
+      }
+    }
+    if(shown>0){ msg(shown+" 张可用图片（加载中…）"); }
+  };
+  state.cands=[];
+  flush();
   let fetched=0;
-  if(urls.length){ progDet(0,urls.length,"下载预览"); }
+  if(urls.length) progDet(0,urls.length,"下载预览");
   for(let i=0;i<urls.length;i+=24){
     const batch=urls.slice(i,i+24);
     try{
@@ -561,33 +590,14 @@ async function renderArt(cands){
       batch.forEach(u=>{ const b64=mp[u]||""; state.thumbData[u] = b64 ? b64ToDataUrl(b64) : null; });
     }catch(e){ batch.forEach(u=>{ state.thumbData[u]=null; }); }
     fetched+=batch.length;
+    flush();
     if(urls.length) progDet(fetched,urls.length,"下载预览");
     await sleep0();
   }
-  const valid=cands.filter(c=>state.thumbData[c.thumb||c.url]);
-  state.cands=valid;
-  renderTiles(valid);
-}
-function renderTiles(cands){
-  const grid=$("grid"); grid.innerHTML="";
-  if(!cands.length){ progIdle(); msg("图片均已下架或无法加载"); return; }
-  msg(cands.length+" 张可用图片（无上限）");
-  let done=0; const total=cands.length; progDet(0,total,"图片预览");
-  cands.forEach((c,i)=>{
-    const tile=document.createElement("div"); tile.className="tile"; tile.dataset.idx=i;
-    let finished=false;
-    const finish=(ok)=>{ if(finished) return; finished=true; done++; progDet(done,total,"图片预览"); if(done>=total) progDone(ok?"预览加载完成":"预览部分失败"); };
-    const img=new Image();
-    img.onload=()=>finish(true);
-    img.onerror=()=>{ tile.innerHTML='<div class="err">加载失败</div>'; const cp=document.createElement("div"); cp.className="cap"; cp.textContent=c.w+"×"+c.h; tile.appendChild(cp); finish(false); };
-    img.src=state.thumbData[c.thumb||c.url]; tile.appendChild(img);
-    const cap=document.createElement("div"); cap.className="cap"; cap.textContent=c.w+"×"+c.h; tile.appendChild(cap);
-    tile.onclick=()=>{
-      state.selcand=c; document.querySelectorAll(".tile.sel").forEach(t=>t.classList.remove("sel"));
-      tile.classList.add("sel"); msg("已选第 "+(i+1)+" 张 · 点底部“应用选中”");
-    };
-    grid.appendChild(tile);
-  });
+  state.cands.length=shown;
+  if(!shown){ progIdle(); msg("图片均已下架或无法加载"); return; }
+  msg(shown+" 张可用图片（无上限）");
+  progDone("预览加载完成");
 }
 
 function applySelected(){
