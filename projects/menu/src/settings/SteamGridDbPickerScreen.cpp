@@ -1,5 +1,6 @@
 #include "SteamGridDbPickerScreen.hpp"
 
+#include "core/DebugLog.hpp"
 #include "steamgriddb/ArtworkLocal.hpp"
 #include "steamgriddb/ArtworkSlots.hpp"
 #include "themeshop/ThemeHttp.hpp"
