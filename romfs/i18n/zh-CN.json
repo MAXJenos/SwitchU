@@ -553,7 +553,7 @@
       "connect_ftp_help": "请在 Switch 上运行 FTP 服务（例如 ftpd 自制程序，默认端口 5000、匿名登录）。在电脑端工具中选择 FTP，填写系统设置 → 互联网 里显示的 Switch IP 地址和端口 5000。",
       "connect_wifi": "无线（Wi-Fi）",
       "connect_wired": "有线（底座网线）",
-      "connect_started": "编辑服务已启动。请在电脑端工具中填写此地址：",
+      "connect_started": "编辑服务已启动，端口 8787。请在电脑端工具填写 Switch 的 IP 地址（可在 系统设置 → 互联网 中查看）和端口 8787。",
       "connect_wifi_help": "无线：让 Switch 和电脑连接同一个 Wi-Fi / 路由器。",
       "connect_wired_help": "有线：把 Switch 放入底座并接上网线，与电脑在同一路由器下。",
       "connect_failed": "无法启动编辑服务："

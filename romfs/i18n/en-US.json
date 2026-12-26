@@ -553,7 +553,7 @@
       "connect_ftp_help": "Run an FTP server such as the ftpd homebrew (default port 5000, anonymous login) on the Switch. In the PC tool choose FTP and enter the Switch IP address shown in System Settings > Internet and port 5000.",
       "connect_wifi": "Wireless (Wi-Fi)",
       "connect_wired": "Wired (Ethernet)",
-      "connect_started": "Editor server is running. In the PC tool enter this address: ",
+      "connect_started": "Editor server is running on port 8787. In the PC tool enter the Switch IP (shown in System Settings > Internet) and port 8787.",
       "connect_wifi_help": "Wireless: connect the Switch and the PC to the same Wi-Fi / router.",
       "connect_wired_help": "Wired: place the Switch in the dock and connect an Ethernet cable to the same router as the PC.",
       "connect_failed": "Could not start the editor server: "

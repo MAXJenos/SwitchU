@@ -6949,7 +6949,7 @@ void WiiUMenuApp::openConnectPcDialog() {
             return;
         }
         std::string msg = i18n.tr("settings.steamgriddb.connect_started",
-            "Editor server is running. In the PC tool enter this address: ") + info;
+            "Editor server is running on port 8787. In the PC tool enter the Switch IP (shown in System Settings > Internet) and port 8787.");
         msg += "\n";
         msg += wired
             ? i18n.tr("settings.steamgriddb.connect_wired_help",

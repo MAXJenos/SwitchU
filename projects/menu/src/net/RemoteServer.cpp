@@ -139,20 +139,18 @@ void loop(){
 }
 }
 std::string localIp(){
-    u32 ip=0; if(R_SUCCEEDED(nifmGetCurrentIpAddress(&ip)) && ip){ char b[32]; std::snprintf(b,sizeof(b),"%u.%u.%u.%u",ip&0xFF,(ip>>8)&0xFF,(ip>>16)&0xFF,(ip>>24)&0xFF); return b; }
-    return "127.0.0.1";
+    return "8787";
 }
 bool start(std::string& outInfo){
     std::lock_guard<std::mutex> lk(g_mu);
-    if(g_running.load()){ outInfo=localIp()+":8787"; return true; }
-    nifmInitialize(NifmServiceType_User);
-    socketInitializeDefault();
+    if(g_running.load()){ outInfo="8787"; return true; }
+    if (R_FAILED(socketInitializeDefault())) { outInfo="socket init failed"; return false; }
     int s=socket(AF_INET,SOCK_STREAM,0); if(s<0){ outInfo="socket failed"; return false; }
     int one=1; setsockopt(s,SOL_SOCKET,SO_REUSEADDR,&one,sizeof(one));
     sockaddr_in a{}; a.sin_family=AF_INET; a.sin_port=htons(kPort); a.sin_addr.s_addr=INADDR_ANY;
     if(bind(s,(sockaddr*)&a,sizeof(a))<0 || listen(s,4)<0){ close(s); outInfo="bind failed"; return false; }
     g_listen=s; g_running.store(true); g_thread=std::thread(loop);
-    outInfo=localIp()+":8787"; return true;
+    outInfo="8787"; return true;
 }
 void stop(){ std::lock_guard<std::mutex> lk(g_mu); if(!g_running.exchange(false)) return; if(g_listen>=0){ shutdown(g_listen,SHUT_RDWR); close(g_listen); g_listen=-1; } if(g_thread.joinable()) g_thread.join(); }
 bool running(){ return g_running.load(); }

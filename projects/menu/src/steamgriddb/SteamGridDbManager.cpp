@@ -51,48 +51,24 @@ struct ArtworkKindInfo {
 
 ArtworkKindInfo kindInfo(SteamGridDbManager::ArtworkKind kind) {
     using Kind = SteamGridDbManager::ArtworkKind;
+    // No API-side mime/dimension/type filters: match the SteamGridDB website
+    // (animated images, all sizes). Orientation filters stay local.
     switch (kind) {
     case Kind::Hero:
-        // Cap to ~1080p-class heroes (skip 3840x1240). UI cards use 640x360.
-        return {"/heroes", "Hero", "hero", "selectedHeroId", "selectedHeroIndex",
-                "&mimes=image/png,image/jpeg&dimensions=1920x620,1600x650",
-                true, true, false, true, 640, 360};
+        return {"/heroes", "Hero", "hero", "selectedHeroId", "selectedHeroIndex", "", false, true, false, true, 640, 360};
     case Kind::Logo:
-        // Logos have no SGDB dimension enum; PNG for alpha. UI uses 384x192.
-        return {"/logos", "Logo", "logo", "selectedLogoId", "selectedLogoIndex",
-                "&mimes=image/png", true, false, false, true, 384, 192};
+        return {"/logos", "Logo", "logo", "selectedLogoId", "selectedLogoIndex", "", false, false, false, true, 384, 192};
     case Kind::Poster:
-        // SteamGridDB "grids" — portrait covers only for SwitchU Poster tiles.
-        // prepW/H are the IconStreamer fit box (see prepareFit), not letterboxed.
-        // Drop 660x930; 600x900 / 342x482 cover the 320x480 fit target.
-        return {"/grids", "Poster", "poster", "selectedPosterId", "selectedPosterIndex",
-                "&mimes=image/png,image/jpeg&dimensions=600x900,342x482",
-                true, false, true, true, 320, 480};
+        return {"/grids", "Poster", "poster", "selectedPosterId", "selectedPosterIndex", "", false, false, true, true, 320, 480};
     case Kind::GridWide:
-        // Landscape SGDB grids for wide HOME tiles (separate from Hero+Logo).
-        return {"/grids", "Wide Poster", "gridWide", "selectedGridWideId",
-                "selectedGridWideIndex",
-                "&mimes=image/png,image/jpeg&dimensions=460x215,920x430",
-                true, true, false, true, 460, 215};
+        return {"/grids", "Wide Poster", "gridWide", "selectedGridWideId", "selectedGridWideIndex", "", false, true, false, true, 460, 215};
     case Kind::GridSquare:
-        // Square SGDB grids for 1x1 / 2x2 when Replacement icon is missing or weak.
-        return {"/grids", "Square cover", "gridSquare", "selectedGridSquareId",
-                "selectedGridSquareIndex",
-                "&mimes=image/png,image/jpeg&dimensions=512x512,1024x1024",
-                true, false, false, true, 512, 512};
+        return {"/grids", "Square cover", "gridSquare", "selectedGridSquareId", "selectedGridSquareIndex", "", false, false, false, true, 512, 512};
     case Kind::Rail:
-        // Side-rail faces browse the same square sources as a 1x1 icon, then
-        // save into rail.img so HOME / folder art stays untouched.
-        return {"/icons", "Side rail", "rail", "selectedRailId", "selectedRailIndex",
-                "&mimes=image/png&dimensions=256,512,1024",
-                false, false, false, false, 0, 0};
+        return {"/icons", "Side rail", "rail", "selectedRailId", "selectedRailIndex", "", false, false, false, false, 0, 0};
     case Kind::Icon:
     default:
-        // Icons are PNG-only on SGDB. Grid icons draw at 160px; prefer 256/512,
-        // keep 1024 so games without smaller uploads still appear (ranked down).
-        return {"/icons", "Icon", "icon", "selectedIconId", "selectedIconIndex",
-                "&mimes=image/png&dimensions=256,512,1024",
-                false, false, false, false, 0, 0};
+        return {"/icons", "Icon", "icon", "selectedIconId", "selectedIconIndex", "", false, false, false, false, 0, 0};
     }
 }
 
@@ -1016,6 +992,27 @@ SteamGridDbManager::BrowseResult SteamGridDbManager::browseGame(
             candidate.width = ranked[i]->value("width", 0);
             candidate.height = ranked[i]->value("height", 0);
             if (!candidate.url.empty()) result.candidates.push_back(std::move(candidate));
+        }
+        if (kind == ArtworkKind::Icon) {
+            // Icons: gather every 1:1 image across tags (icon + square grid).
+            try {
+                const auto extra = apiData(std::string(kApiBase) + "/grids/game/"
+                    + std::to_string(gameId) + "?nsfw=false&humor=false", headers);
+                const auto grids = rankedImages(extra, false, false);
+                for (const auto* img : grids) {
+                    if (!img) continue;
+                    const int w = img->value("width", 0);
+                    const int h = img->value("height", 0);
+                    if (w <= 0 || h <= 0 || w != h) continue;
+                    if (result.candidates.size() >= 120) break;
+                    Candidate candidate;
+                    candidate.id = img->value("id", 0LL);
+                    candidate.url = img->value("url", std::string());
+                    candidate.thumbnailUrl = img->value("thumb", candidate.url);
+                    candidate.width = w; candidate.height = h;
+                    if (!candidate.url.empty()) result.candidates.push_back(std::move(candidate));
+                }
+            } catch (...) {}
         }
         if (result.candidates.empty())
             throw std::runtime_error(nxui::I18n::instance().tr(
