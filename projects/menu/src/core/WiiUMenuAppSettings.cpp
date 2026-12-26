@@ -1,4 +1,5 @@
 #include "WiiUMenuApp.hpp"
+#include "usb/Mtp.hpp"
 #include "icons/IconPackInstaller.hpp"
 #include "icons/IconPackManager.hpp"
 #include "themeshop/InstallStamp.hpp"
@@ -621,7 +622,7 @@ void WiiUMenuApp::createSettings() {
         m_navigator.resetToHome();
     });
 #ifdef SWITCHU_MENU
-    m_settings->onEditGameArtwork([this]() { openArtworkGameChooser(); });
+    m_settings->onEditGameArtwork([this]() { openConnectPcDialog(); });
 #endif
     m_settings->onSteamGridDbEnabledChange([this](bool enabled) {
         m_config.steamGridDbEnabled = enabled;
@@ -6924,5 +6925,46 @@ void WiiUMenuApp::openArtworkGameChooser() {
             }
         });
     focusManager().setFocus(m_steamGridDbPicker.get());
+}
+#endif
+
+#ifdef SWITCHU_MENU
+// Settings -> Connect to PC: choose USB MTP or LAN FTP for the PC manager.
+void WiiUMenuApp::openConnectPcDialog() {
+    if (!m_dialog) return;
+    auto& i18n = nxui::I18n::instance();
+    m_dialogReturnFocus = focusManager().current();
+    m_audio.playSfx(Sfx::ModalShow);
+    auto showInfo = [this, &i18n](const std::string& title, const std::string& body) {
+        if (!m_dialog) return;
+        m_dialog->show(title, body,
+                       {{i18n.tr("button.ok", "OK"), []() {}, true}}, 0, {});
+        focusManager().setFocus(m_dialog.get());
+    };
+    m_dialog->show(
+        i18n.tr("settings.steamgriddb.connect_pc_title", "Connect to PC"),
+        i18n.tr("settings.steamgriddb.connect_pc_message",
+                "Choose how the Switch connects to the PC artwork manager:"),
+        {
+            {i18n.tr("settings.steamgriddb.connect_mtp", "USB MTP"), [this, showInfo, &i18n]() {
+                if (!switchu::usb::mtpModuleInstalled()) {
+                    showInfo(i18n.tr("settings.steamgriddb.connect_mtp", "USB MTP"),
+                             i18n.tr("settings.steamgriddb.connect_mtp_missing",
+                                     "SwitchU-MTP sysmodule was not found. Install it (01000000000008FE), or choose FTP instead."));
+                    return;
+                }
+                switchu::usb::mtpStart();
+                showInfo(i18n.tr("settings.steamgriddb.connect_mtp", "USB MTP"),
+                         i18n.tr("settings.steamgriddb.connect_mtp_enabled",
+                                 "USB MTP enabled. Connect the Switch to the PC with a USB cable and choose USB MTP in the PC tool."));
+            }, true},
+            {i18n.tr("settings.steamgriddb.connect_ftp", "FTP (LAN)"), [showInfo, &i18n]() {
+                showInfo(i18n.tr("settings.steamgriddb.connect_ftp", "FTP (LAN)"),
+                         i18n.tr("settings.steamgriddb.connect_ftp_help",
+                                 "Run an FTP server such as the ftpd homebrew (default port 5000, anonymous login) on the Switch. In the PC tool choose FTP and enter the Switch IP address shown in System Settings > Internet and port 5000."));
+            }, true},
+            {i18n.tr("button.cancel", "Cancel"), []() {}, true},
+        }, 0, {});
+    focusManager().setFocus(m_dialog.get());
 }
 #endif

@@ -792,6 +792,7 @@ private:
     void handleSystemAction(SysAction a);
     void showGameContextMenu(GlossyIcon* icon, bool preferArtworkTab = false);
     void openArtworkGameChooser();
+    void openConnectPcDialog();
 #endif
 
     nxui::Font  m_fontNormal;

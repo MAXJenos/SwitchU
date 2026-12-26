@@ -540,10 +540,17 @@
       "scan_summary": "{matched} artwork sets found, {failed} missing.",
       "search_name": "Search name",
       "downloading_wallpaper": "Downloading wallpaper...",
-      "edit_artwork": "Edit game icons & artwork",
-      "edit_artwork_button": "Choose game",
-      "edit_artwork_desc": "Pick an installed game to change its icon, hero, logo, posters and more.",
-      "edit_artwork_choose": "Choose a game to edit its artwork"
+      "edit_artwork": "Connect to PC to edit artwork",
+      "edit_artwork_button": "Choose",
+      "edit_artwork_desc": "Connect via USB MTP or FTP and manage icons, tile sizes, layout, folders and covers from the PC tool.",
+      "edit_artwork_choose": "Choose a game to edit its artwork",
+      "connect_pc_title": "Connect to PC",
+      "connect_pc_message": "Choose how the Switch connects to the PC artwork manager:",
+      "connect_mtp": "USB MTP",
+      "connect_mtp_missing": "SwitchU-MTP sysmodule was not found. Install it (01000000000008FE), or choose FTP instead.",
+      "connect_mtp_enabled": "USB MTP enabled. Connect the Switch to the PC with a USB cable and choose USB MTP in the PC tool.",
+      "connect_ftp": "FTP (LAN)",
+      "connect_ftp_help": "Run an FTP server such as the ftpd homebrew (default port 5000, anonymous login) on the Switch. In the PC tool choose FTP and enter the Switch IP address shown in System Settings > Internet and port 5000."
     },
     "controllers": {
       "test": "Test Input Devices",

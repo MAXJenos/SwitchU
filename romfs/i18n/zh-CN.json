@@ -540,10 +540,17 @@
       "scan_summary": "找到 {matched} 组图片，缺少 {failed} 组。",
       "search_name": "搜索名称",
       "downloading_wallpaper": "正在下载壁纸...",
-      "edit_artwork": "修改游戏图标与图片",
-      "edit_artwork_button": "选择游戏",
-      "edit_artwork_desc": "选择一个已安装的游戏，修改它的图标、头图、标志、海报等。",
-      "edit_artwork_choose": "选择要修改图片的游戏"
+      "edit_artwork": "连接电脑修改图片",
+      "edit_artwork_button": "选择方式",
+      "edit_artwork_desc": "通过 USB MTP 或 FTP 连接电脑端工具，管理图标、图块大小、位置、文件夹与封面。",
+      "edit_artwork_choose": "选择要修改图片的游戏",
+      "connect_pc_title": "连接电脑修改图片",
+      "connect_pc_message": "选择 Switch 连接电脑端管理工具的方式：",
+      "connect_mtp": "USB MTP",
+      "connect_mtp_missing": "未检测到 SwitchU-MTP sysmodule。请安装它（01000000000008FE），或改用 FTP。",
+      "connect_mtp_enabled": "已启用 USB MTP。请用 USB 线连接电脑，并在电脑端工具中选择 USB MTP。",
+      "connect_ftp": "FTP（局域网）",
+      "connect_ftp_help": "请在 Switch 上运行 FTP 服务（例如 ftpd 自制程序，默认端口 5000、匿名登录）。在电脑端工具中选择 FTP，填写系统设置 → 互联网 里显示的 Switch IP 地址和端口 5000。"
     },
     "controllers": {
       "test": "测试输入设备",
