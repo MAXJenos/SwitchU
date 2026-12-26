@@ -298,7 +298,7 @@ void ftpLoop(void*){
     while(g_ftpRunning.load()){
         int c=accept(g_ftpListen,nullptr,nullptr);
         if(c<0){ if(!g_ftpRunning.load()) break; svcSleepThread(20000000ULL); continue; }
-        ftpSetTimeout(c, 120);
+        ftpSetTimeout(c, 45);
         g_ftpClientFd.store(c);
         DebugLog::log("[ftp] serving client fd=%d", c);
         ftpSession(c);
