@@ -7980,6 +7980,12 @@ void WiiUMenuApp::syncSteamGridDbLogoArea() {
 void WiiUMenuApp::syncFolderHeader() {
     if (!m_folderHeader || !m_folderHeaderLabel)
         return;
+    // Folder name header is intentionally hidden while a folder is open: the
+    // floating name pill broke the clean backdrop look. Keep the widget
+    // allocated (theme/apply paths still touch it) but never show it.
+    m_folderHeader->setVisible(false);
+    m_folderHeaderLabel->setOpacity(0.f);
+    return;
     const float t = std::clamp(m_folderHeaderAnim.value(), 0.f, 1.f);
     const bool shown = t > 0.005f || m_folderHeaderAnim.target() > 0.f;
     m_folderHeader->setVisible(shown);

@@ -1545,7 +1545,7 @@ void ThemeShopScreen::primeCommunityPreview(const std::string& previewPath) {
 
             std::vector<std::uint8_t> bytes;
             if (!themeshop::preview::loadCommunityDiskCache(url, bytes)) {
-                bytes = themeshop::http::getBytes(url);
+                bytes = themeshop::http::getBytes(url, {}, {}, {}, /*allowParallel=*/true);
                 if (!bytes.empty())
                     themeshop::preview::saveCommunityDiskCache(url, bytes);
             }

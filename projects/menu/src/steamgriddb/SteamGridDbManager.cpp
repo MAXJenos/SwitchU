@@ -530,7 +530,8 @@ bool fetchImage(const nlohmann::json& images, bool portrait,
     if (!image) return false;
     const std::string url = image->value("url", std::string());
     if (url.empty()) return false;
-    return saveBytes(path, themeshop::http::getBytes(url, {}, onProgress, shouldAbort));
+    return saveBytes(path, themeshop::http::getBytes(url, {}, onProgress, shouldAbort,
+                                                    /*allowParallel=*/true));
 }
 
 bool prepareArtwork(SteamGridDbManager::ArtworkKind kind, const std::string& path) {
@@ -909,7 +910,8 @@ SteamGridDbManager::ApplyResult SteamGridDbManager::applyCandidate(
         if (candidate.url.empty())
             throw std::runtime_error(nxui::I18n::instance().tr(
                 "settings.steamgriddb.error_download_failed", "Artwork download failed"));
-        auto bytes = themeshop::http::getBytes(candidate.url, {}, downloadProgress, shouldAbort);
+        auto bytes = themeshop::http::getBytes(candidate.url, {}, downloadProgress, shouldAbort,
+                                               /*allowParallel=*/true);
         if (aborted()) {
             result.cancelled = true;
             result.message = "Cancelled";
@@ -1937,7 +1939,9 @@ void SteamGridDbManager::selectNext(std::string apiKey, std::uint64_t titleId,
         std::filesystem::create_directories(titleDirectory(titleId), ec);
         if (info.prepareCache)
             removePreparedArtwork(kind, destination);
-        saved = !imageUrl.empty() && saveBytes(destination, themeshop::http::getBytes(imageUrl));
+        saved = !imageUrl.empty()
+            && saveBytes(destination, themeshop::http::getBytes(
+                imageUrl, {}, {}, {}, /*allowParallel=*/true));
         if (!saved)
             throw std::runtime_error(nxui::I18n::instance().tr(
                 "settings.steamgriddb.error_download_failed", "Artwork download failed"));

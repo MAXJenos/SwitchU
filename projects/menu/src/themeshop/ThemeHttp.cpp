@@ -14,8 +14,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <ctime>
+#include <fstream>
 #include <mutex>
 #include <sstream>
 #include <stdexcept>
@@ -140,6 +142,44 @@ bool isAbortRequested(const themeshop::http::AbortCheck& shouldAbort) {
     return shouldAbort && shouldAbort();
 }
 
+// Optional user proxy, read once per process from
+// sdmc:/config/SwitchU/http_proxy.txt (single line, e.g.
+// "http://192.168.1.10:7890" or "socks5h://192.168.1.10:1080"). Empty or
+// missing file keeps direct connections.
+const std::string& configuredProxyUrl() {
+    static std::once_flag once;
+    static std::string proxy;
+    std::call_once(once, []() {
+        std::ifstream file("sdmc:/config/SwitchU/http_proxy.txt");
+        if (!file.is_open())
+            return;
+        std::string line;
+        if (!std::getline(file, line))
+            return;
+        while (!line.empty()
+               && (line.back() == '\r' || line.back() == '\n'
+                   || line.back() == ' ' || line.back() == '\t'))
+            line.pop_back();
+        std::size_t start = 0;
+        while (start < line.size() && (line[start] == ' ' || line[start] == '\t'))
+            ++start;
+        line.erase(0, start);
+        if (!line.empty() && line[0] != '#') {
+            proxy = line;
+            DebugLog::log("[themeshop] using configured HTTP proxy: %s", proxy.c_str());
+        }
+    });
+    return proxy;
+}
+
+void applyProxyOption(CURL* easy) {
+    if (!easy)
+        return;
+    const std::string& proxy = configuredProxyUrl();
+    if (!proxy.empty())
+        curl_easy_setopt(easy, CURLOPT_PROXY, proxy.c_str());
+}
+
 void configureRequest(curlpp::Easy& request,
                       const std::string& url,
                       std::ostringstream& response,
@@ -152,7 +192,13 @@ void configureRequest(curlpp::Easy& request,
     request.setOpt<curlpp::options::FollowLocation>(true);
     request.setOpt<curlpp::options::NoSignal>(true);
     request.setOpt<curlpp::options::ConnectTimeout>(12L);
-    request.setOpt<curlpp::options::Timeout>(30L);
+    // Slow cross-region links: a 30 s total cap aborted multi-MB artwork.
+    // Allow long transfers but abort any connection that stalls (<512 B/s for
+    // 30 s) so a dead route still fails fast.
+    request.setOpt<curlpp::options::Timeout>(300L);
+    curl_easy_setopt(request.getHandle(), CURLOPT_LOW_SPEED_LIMIT, 512L);
+    curl_easy_setopt(request.getHandle(), CURLOPT_LOW_SPEED_TIME, 30L);
+    applyProxyOption(request.getHandle());
     request.setOpt<curlpp::options::IpResolve>((long)CURL_IPRESOLVE_V4);
     request.setOpt<curlpp::options::UserAgent>(std::string("SwitchU/") + SWITCHU_VERSION);
     if (!headers.empty()) {
@@ -228,10 +274,303 @@ std::vector<std::uint8_t> performRequestBytes(const std::string& url,
     return std::vector<std::uint8_t>(body.begin(), body.end());
 }
 
+// ---------------------------------------------------------------------------
+// Parallel ranged download for large files.
+//
+// Single TCP connections to overseas CDNs are often shaped/lossy on mainland
+// China links. Once a file is large enough, fetch it as several independent
+// Range requests at once (curl_multi, same thread — libnx sockets stay happy)
+// and concatenate the pieces. Falls back to the normal single GET whenever the
+// server does not advertise byte ranges or anything goes wrong.
+// ---------------------------------------------------------------------------
+constexpr std::uint64_t kParallelMinBytes = 96ull * 1024ull;
+constexpr std::uint64_t kParallelChunkBytes = 256ull * 1024ull;
+constexpr int kParallelMaxConnections = 6;
+
+struct RangeProbe {
+    bool ok = false;
+    bool rangeOk = false;
+    std::uint64_t size = 0;
+};
+
+std::string lowerCopy(std::string value) {
+    std::transform(value.begin(), value.end(), value.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return value;
+}
+
+size_t collectHeaderCb(char* ptr, size_t size, size_t nmemb, void* userdata) {
+    const size_t n = size * nmemb;
+    if (userdata)
+        static_cast<std::string*>(userdata)->append(ptr, n);
+    return n;
+}
+
+RangeProbe probeRangeSupport(const std::string& url,
+                             const std::list<std::string>& headers,
+                             const themeshop::http::AbortCheck& shouldAbort) {
+    RangeProbe out;
+    CURL* easy = curl_easy_init();
+    if (!easy)
+        return out;
+
+    const std::string userAgent = std::string("SwitchU/") + SWITCHU_VERSION;
+    curl_slist* curlHeaders = nullptr;
+    for (const auto& line : headers)
+        curlHeaders = curl_slist_append(curlHeaders, line.c_str());
+
+    std::string headerBuf;
+    curl_easy_setopt(easy, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(easy, CURLOPT_NOBODY, 1L);
+    curl_easy_setopt(easy, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(easy, CURLOPT_MAXREDIRS, 5L);
+    curl_easy_setopt(easy, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 12L);
+    curl_easy_setopt(easy, CURLOPT_TIMEOUT, 20L);
+    curl_easy_setopt(easy, CURLOPT_IPRESOLVE, (long)CURL_IPRESOLVE_V4);
+    curl_easy_setopt(easy, CURLOPT_USERAGENT, userAgent.c_str());
+    if (curlHeaders)
+        curl_easy_setopt(easy, CURLOPT_HTTPHEADER, curlHeaders);
+    curl_easy_setopt(easy, CURLOPT_HEADERFUNCTION, collectHeaderCb);
+    curl_easy_setopt(easy, CURLOPT_HEADERDATA, &headerBuf);
+    applyProxyOption(easy);
+
+    const CURLcode rc = curl_easy_perform(easy);
+    long status = 0;
+    curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &status);
+    curl_easy_cleanup(easy);
+    if (curlHeaders)
+        curl_slist_free_all(curlHeaders);
+    if (isAbortRequested(shouldAbort))
+        throw std::runtime_error("Cancelled");
+    if (rc != CURLE_OK || status != 200)
+        return out;
+
+    // Keep only the final response header block (redirects add earlier ones).
+    std::string finalBlock;
+    std::size_t pos = 0;
+    while (pos < headerBuf.size()) {
+        std::size_t end = headerBuf.find("\r\n\r\n", pos);
+        std::string block = end == std::string::npos
+            ? headerBuf.substr(pos)
+            : headerBuf.substr(pos, end - pos);
+        if (block.rfind("HTTP/", 0) == 0)
+            finalBlock = block;
+        if (end == std::string::npos)
+            break;
+        pos = end + 4;
+    }
+
+    out.ok = true;
+    std::size_t lineStart = 0;
+    while (lineStart < finalBlock.size()) {
+        std::size_t lineEnd = finalBlock.find("\r\n", lineStart);
+        std::string line = finalBlock.substr(
+            lineStart, lineEnd == std::string::npos ? std::string::npos
+                                                    : lineEnd - lineStart);
+        const std::string lower = lowerCopy(line);
+        if (lower.rfind("content-length:", 0) == 0) {
+            try {
+                out.size = std::stoull(lower.substr(15));
+            } catch (...) {
+                out.size = 0;
+            }
+        } else if (lower.rfind("accept-ranges:", 0) == 0
+                   && lower.find("bytes") != std::string::npos) {
+            out.rangeOk = true;
+        }
+        if (lineEnd == std::string::npos)
+            break;
+        lineStart = lineEnd + 2;
+    }
+    if (out.size == 0)
+        out.rangeOk = false;
+    return out;
+}
+
+struct RangeChunk {
+    std::uint64_t start = 0;
+    std::uint64_t end = 0;
+    std::vector<std::uint8_t> data;
+    CURL* easy = nullptr;
+    CURLcode code = CURLE_OK;
+    long status = 0;
+    bool done = false;
+    bool added = false;
+
+    std::size_t expected() const {
+        return static_cast<std::size_t>(end - start + 1);
+    }
+};
+
+size_t rangeWriteCb(char* ptr, size_t size, size_t nmemb, void* userdata) {
+    const size_t n = size * nmemb;
+    auto* chunk = static_cast<RangeChunk*>(userdata);
+    if (chunk->data.size() + n > chunk->expected() + 4096)
+        return 0; // Server sent more than the requested range.
+    chunk->data.insert(chunk->data.end(), ptr, ptr + n);
+    return n;
+}
+
+// Returns true and fills `out` on success. Returns false when the ranged
+// transfer should fall back to a plain single GET. Throws "Cancelled" on abort.
+bool performRangedBytes(const std::string& url,
+                        const std::list<std::string>& headers,
+                        std::uint64_t totalSize,
+                        const themeshop::http::ProgressCallback& onProgress,
+                        const themeshop::http::AbortCheck& shouldAbort,
+                        std::vector<std::uint8_t>& out) {
+    if (totalSize == 0 || totalSize > 64ull * 1024ull * 1024ull)
+        return false;
+    int conns = static_cast<int>((totalSize + kParallelChunkBytes - 1)
+                                 / kParallelChunkBytes);
+    conns = std::clamp(conns, 2, kParallelMaxConnections);
+
+    std::vector<RangeChunk> chunks(static_cast<std::size_t>(conns));
+    const std::uint64_t baseChunk = totalSize / static_cast<std::uint64_t>(conns);
+    const std::uint64_t remainder = totalSize % static_cast<std::uint64_t>(conns);
+    std::uint64_t cursor = 0;
+    for (int i = 0; i < conns; ++i) {
+        const std::uint64_t len = baseChunk
+            + (static_cast<std::uint64_t>(i) < remainder ? 1ull : 0ull);
+        chunks[static_cast<std::size_t>(i)].start = cursor;
+        chunks[static_cast<std::size_t>(i)].end = cursor + len - 1ull;
+        cursor += len;
+    }
+
+    const std::string userAgent = std::string("SwitchU/") + SWITCHU_VERSION;
+    curl_slist* curlHeaders = nullptr;
+    for (const auto& line : headers)
+        curlHeaders = curl_slist_append(curlHeaders, line.c_str());
+
+    CURLM* multi = curl_multi_init();
+    if (!multi) {
+        if (curlHeaders)
+            curl_slist_free_all(curlHeaders);
+        return false;
+    }
+
+    bool setupOk = true;
+    for (auto& chunk : chunks) {
+        chunk.data.reserve(chunk.expected());
+        chunk.easy = curl_easy_init();
+        if (!chunk.easy) {
+            setupOk = false;
+            break;
+        }
+        const std::string range = std::to_string(chunk.start) + "-"
+                                + std::to_string(chunk.end);
+        curl_easy_setopt(chunk.easy, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(chunk.easy, CURLOPT_RANGE, range.c_str());
+        curl_easy_setopt(chunk.easy, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(chunk.easy, CURLOPT_MAXREDIRS, 5L);
+        curl_easy_setopt(chunk.easy, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(chunk.easy, CURLOPT_CONNECTTIMEOUT, 12L);
+        curl_easy_setopt(chunk.easy, CURLOPT_LOW_SPEED_LIMIT, 512L);
+        curl_easy_setopt(chunk.easy, CURLOPT_LOW_SPEED_TIME, 30L);
+        curl_easy_setopt(chunk.easy, CURLOPT_IPRESOLVE, (long)CURL_IPRESOLVE_V4);
+        curl_easy_setopt(chunk.easy, CURLOPT_USERAGENT, userAgent.c_str());
+        if (curlHeaders)
+            curl_easy_setopt(chunk.easy, CURLOPT_HTTPHEADER, curlHeaders);
+        curl_easy_setopt(chunk.easy, CURLOPT_WRITEFUNCTION, rangeWriteCb);
+        curl_easy_setopt(chunk.easy, CURLOPT_WRITEDATA, &chunk);
+        applyProxyOption(chunk.easy);
+        if (curl_multi_add_handle(multi, chunk.easy) != CURLM_OK)
+            setupOk = false;
+        else
+            chunk.added = true;
+    }
+
+    bool ok = setupOk;
+    bool aborted = false;
+    if (setupOk) {
+        int running = 0;
+        curl_multi_perform(multi, &running);
+        auto lastProgress = std::chrono::steady_clock::now();
+        std::uint64_t lastBytes = 0;
+        while (running > 0) {
+            if (isAbortRequested(shouldAbort)) {
+                aborted = true;
+                break;
+            }
+            int numfds = 0;
+            curl_multi_wait(multi, nullptr, 0, 100, &numfds);
+            curl_multi_perform(multi, &running);
+            std::uint64_t downloaded = 0;
+            for (const auto& chunk : chunks)
+                downloaded += chunk.data.size();
+            if (onProgress)
+                onProgress(downloaded, totalSize);
+            const auto now = std::chrono::steady_clock::now();
+            if (downloaded != lastBytes) {
+                lastBytes = downloaded;
+                lastProgress = now;
+            } else if (now - lastProgress > std::chrono::seconds(45)) {
+                DebugLog::log("[themeshop] parallel download stalled (%llu/%llu)",
+                              static_cast<unsigned long long>(downloaded),
+                              static_cast<unsigned long long>(totalSize));
+                ok = false;
+                break;
+            }
+        }
+        if (!aborted) {
+            int msgsLeft = 0;
+            while (CURLMsg* msg = curl_multi_info_read(multi, &msgsLeft)) {
+                if (msg->msg != CURLMSG_DONE)
+                    continue;
+                for (auto& chunk : chunks) {
+                    if (chunk.easy == msg->easy_handle) {
+                        chunk.code = msg->data.result;
+                        chunk.done = true;
+                        curl_easy_getinfo(chunk.easy, CURLINFO_RESPONSE_CODE, &chunk.status);
+                        break;
+                    }
+                }
+            }
+            for (const auto& chunk : chunks) {
+                // 206 Partial Content is the only valid answer to a Range GET.
+                if (!chunk.done || chunk.code != CURLE_OK || chunk.status != 206
+                    || chunk.data.size() != chunk.expected()) {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+    }
+
+    for (auto& chunk : chunks) {
+        if (chunk.easy) {
+            if (chunk.added)
+                curl_multi_remove_handle(multi, chunk.easy);
+            curl_easy_cleanup(chunk.easy);
+            chunk.easy = nullptr;
+        }
+    }
+    curl_multi_cleanup(multi);
+    if (curlHeaders)
+        curl_slist_free_all(curlHeaders);
+
+    if (aborted)
+        throw std::runtime_error("Cancelled");
+    if (!ok)
+        return false;
+
+    out.clear();
+    out.reserve(static_cast<std::size_t>(totalSize));
+    for (auto& chunk : chunks)
+        out.insert(out.end(), chunk.data.begin(), chunk.data.end());
+    if (out.size() != static_cast<std::size_t>(totalSize))
+        return false;
+    if (onProgress)
+        onProgress(totalSize, totalSize);
+    return true;
+}
+
 std::vector<std::uint8_t> performBytes(const std::string& url,
                                        const std::list<std::string>& headers,
                                        const themeshop::http::ProgressCallback& onProgress = {},
-                                       const themeshop::http::AbortCheck& shouldAbort = {}) {
+                                       const themeshop::http::AbortCheck& shouldAbort = {},
+                                       bool allowParallel = false) {
     std::lock_guard<std::mutex> lk(g_themeHttpMutex);
 
     std::string lastError = "Theme Shop HTTP request failed";
@@ -244,6 +583,21 @@ std::vector<std::uint8_t> performBytes(const std::string& url,
             }
 
             ensureInternetConnectionReady(url);
+            if (allowParallel) {
+                const RangeProbe probe = probeRangeSupport(url, headers, shouldAbort);
+                if (probe.ok && probe.rangeOk && probe.size >= kParallelMinBytes) {
+                    std::vector<std::uint8_t> ranged;
+                    if (performRangedBytes(url, headers, probe.size, onProgress,
+                                           shouldAbort, ranged)) {
+                        DebugLog::log("[themeshop] parallel download ok size=%llu connections<=%d",
+                                      static_cast<unsigned long long>(probe.size),
+                                      kParallelMaxConnections);
+                        return ranged;
+                    }
+                    DebugLog::log("[themeshop] parallel download unavailable, using single GET: %s",
+                                  url.c_str());
+                }
+            }
             auto bytes = performRequestBytes(url, headers, onProgress, shouldAbort);
             if (attempt > 1) {
                 DebugLog::log("[themeshop] request recovered on retry %d: %s", attempt, url.c_str());
@@ -450,8 +804,9 @@ bool isInternetReadyForHttp() {
 std::vector<std::uint8_t> getBytes(const std::string& url,
                                    const std::list<std::string>& headers,
                                    const ProgressCallback& onProgress,
-                                   const AbortCheck& shouldAbort) {
-    return performBytes(url, headers, onProgress, shouldAbort);
+                                   const AbortCheck& shouldAbort,
+                                   bool allowParallel) {
+    return performBytes(url, headers, onProgress, shouldAbort, allowParallel);
 }
 
 std::string getText(const std::string& url,

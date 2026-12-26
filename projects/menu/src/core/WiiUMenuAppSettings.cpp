@@ -2372,7 +2372,8 @@ void WiiUMenuApp::applySteamGridDbCandidate(
                         ++progress->revision;
                     };
                     auto bytes = themeshop::http::getBytes(
-                        candidate.url, {}, downloadProgress, aborted);
+                        candidate.url, {}, downloadProgress, aborted,
+                        /*allowParallel=*/true);
                     if (aborted()) {
                         result.cancelled = true;
                         result.message = "Cancelled";

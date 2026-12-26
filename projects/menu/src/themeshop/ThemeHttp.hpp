@@ -22,7 +22,8 @@ bool isInternetReadyForHttp();
 std::vector<std::uint8_t> getBytes(const std::string& url,
                                    const std::list<std::string>& headers = {},
                                    const ProgressCallback& onProgress = {},
-                                   const AbortCheck& shouldAbort = {});
+                                   const AbortCheck& shouldAbort = {},
+                                   bool allowParallel = false);
 
 std::string getText(const std::string& url,
                     const std::list<std::string>& headers = {},
