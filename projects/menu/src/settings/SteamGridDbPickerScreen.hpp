@@ -165,7 +165,7 @@ private:
     std::string m_searchQuery;
     std::vector<GameMatch> m_gameMatches;
     std::array<PreviewSlot, 36> m_slots;
-    std::array<PreviewSlot, 18> m_localSlots; // thumbs for the current Files page
+    std::array<PreviewSlot, 36> m_localSlots; // thumbs for the current Files page
     std::vector<steamgriddb::local::LocalEntry> m_localEntries;
     std::string m_localBrowseRoot = steamgriddb::local::kLocalArtworkRoot;
     std::string m_localDir = steamgriddb::local::kLocalArtworkRoot;
