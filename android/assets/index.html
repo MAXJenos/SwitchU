@@ -367,10 +367,9 @@ function scanExisting(){
     progDet(0,tids.length,"扫描已修改");
     for(const t of tids){
       if(g!==state.scanGen) return;
-      while(state.scanPaused && g===state.scanGen) await new Promise(r=>setTimeout(r,30));
-      if(g!==state.scanGen) return;
-      // Small gap between games so row thumbnails and user actions can run concurrently.
-      await new Promise(r=>setTimeout(r,15));
+      // Cooperative interleave (no pause): row thumbnails and user actions run
+      // between scan iterations while the scan keeps going.
+      await new Promise(r=>setTimeout(r,10));
       const ks=existingKinds(t); state.existing[t]=ks; done++; if(ks.length) found++;
       updateRow(t); if(state.sel===t) renderStrip();
       progDet(done,tids.length,"扫描已修改");
@@ -402,7 +401,6 @@ function updateRow(tid){
 
 function selectGame(tid){
   const item=state.apps.find(a=>a[0]===tid); if(!item) return;
-  state.scanPaused=true;
   state.sel=tid; state.selname=item[1];
   $("gameTitle").textContent=state.selname+"  ·  "+tid;
   showEditor(); msg("已选游戏: "+state.selname);
@@ -428,7 +426,6 @@ function selectGame(tid){
     if(gen!==state.appGen || state.sel!==tid) return;
     const q=en||state.selname; $("query").value=q;
     if(en) $("gameTitle").textContent=state.selname+"  ("+en+")";
-    state.scanPaused=false;
     startSearch(tid, gen);
   },10);
 }
