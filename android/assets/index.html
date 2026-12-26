@@ -2,116 +2,165 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>SwitchU 图片管理</title>
 <style>
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; padding: 0; height: 100%; background: #0d1117; color: #e6edf3;
-  font-family: "Microsoft YaHei", "Noto Sans CJK SC", "Roboto", sans-serif; overflow: hidden; }
-#app { display: flex; flex-direction: column; height: 100vh; }
-#top { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 8px 10px;
+  font-family: "Roboto", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; overflow: hidden; }
+#app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+#appbar { display: flex; align-items: center; gap: 8px; padding: 0 10px; height: 50px; flex: 0 0 auto;
   background: #161b22; border-bottom: 1px solid #2b3444; }
-#top .brand { font-size: 18px; font-weight: 700; color: #7cb3ff; margin-right: 4px; }
-#top label { font-size: 12px; color: #8b949e; }
-input, select { background: #0d1117; color: #e6edf3; border: 1px solid #2b3444; border-radius: 6px;
-  padding: 6px 8px; font-size: 13px; outline: none; }
-input:focus, select:focus { border-color: #3b82f6; }
-#api_key { width: 230px; max-width: 42vw; font-family: monospace; }
-#host { width: 130px; font-family: monospace; }
-#port { width: 58px; font-family: monospace; }
-button { background: #1c2330; color: #e6edf3; border: 1px solid #2b3444; border-radius: 6px;
-  padding: 6px 10px; font-size: 13px; cursor: pointer; }
-button:active { background: #2a3444; }
-button.accent { background: #2563eb; border-color: #3b82f6; color: #fff; font-weight: 600; }
-button.small { padding: 4px 8px; font-size: 12px; }
-button.kind { padding: 5px 9px; font-size: 12px; }
-button.kind.active { background: #3b82f6; border-color: #3b82f6; color: #fff; font-weight: 600; }
-#status { font-size: 12px; color: #8b949e; flex: 1; min-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#progWrap { display: flex; align-items: center; gap: 6px; margin-left: auto; }
-#progText { font-size: 12px; color: #e6edf3; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#progBar { width: 120px; height: 8px; border-radius: 4px; background: #0d1117; overflow: hidden; border: 1px solid #2b3444; }
-#progFill { height: 100%; width: 0%; background: #3b82f6; transition: width .12s linear; }
-#progBar.busy #progFill { width: 35% !important; animation: slide 1s linear infinite; }
+#barTitle { font-size: 16px; font-weight: 700; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#progText { font-size: 12px; color: #e6edf3; white-space: nowrap; }
+#connChip { font-size: 12px; padding: 5px 10px; border-radius: 999px; background: #1c2330; border: 1px solid #2b3444; color: #8b949e; white-space: nowrap; }
+#connChip.on { color: #7ee787; border-color: #238636; background: #12261a; }
+.iconBtn { background: transparent; border: none; color: #e6edf3; font-size: 20px; width: 38px; height: 38px;
+  border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.iconBtn:active { background: #2a3444; }
+#progLine { height: 3px; background: #0d1117; flex: 0 0 auto; overflow: hidden; }
+#progLine.busy #progFill { width: 35% !important; animation: slide 1s linear infinite; }
 @keyframes slide { from { margin-left: -35%; } to { margin-left: 100%; } }
-#main { flex: 1; display: flex; min-height: 0; }
-#left { width: 46%; max-width: 700px; min-width: 300px; background: #161b22; display: flex; flex-direction: column;
-  border-right: 1px solid #2b3444; min-height: 0; }
-#leftHead { display: flex; align-items: center; gap: 8px; padding: 8px 10px 4px; }
-#leftHead span { font-size: 14px; font-weight: 600; }
-#filter { flex: 1; min-width: 60px; }
-#tableHead { display: grid; grid-template-columns: minmax(96px, 1fr) repeat(5, 76px); gap: 0; padding: 4px 8px;
-  background: #1c2330; font-size: 12px; font-weight: 600; color: #8b949e; text-align: center; align-items: center; }
-#tableHead div:first-child { text-align: left; }
-#list { flex: 1; overflow-y: auto; padding: 2px 5px 8px; min-height: 0; }
-.row { display: grid; grid-template-columns: minmax(96px, 1fr) repeat(5, 76px); align-items: center;
-  border-radius: 6px; padding: 3px 3px; margin: 2px 0; cursor: pointer; background: transparent; }
-.row.selected { background: #1f3a5f; }
-.row .name { font-size: 13px; font-weight: 600; padding: 0 4px; word-break: break-word; line-height: 1.25; }
-.cell { display: flex; align-items: center; justify-content: center; height: 50px; }
-.cell img { max-width: 72px; max-height: 46px; border-radius: 4px; background: #1c2330; border: 1px solid #2b3444; object-fit: contain; }
-.cell .ph { width: 48px; height: 30px; border-radius: 4px; background: #1c2330; color: #8b949e; font-size: 10px;
-  display: flex; align-items: center; justify-content: center; }
-#right { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 8px 10px; gap: 6px; }
-#gameTitle { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#stripWrap { background: #0d1117; }
-#stripTitle { font-size: 12px; color: #8b949e; margin-bottom: 3px; }
-#strip { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
-.slot { flex: 0 0 auto; background: #1c2330; border: 1px solid #2b3444; border-radius: 6px; padding: 3px; text-align: center; }
+#progFill { height: 100%; width: 0%; background: #3b82f6; transition: width .12s linear; }
+#statusBar { flex: 0 0 auto; padding: 3px 12px; font-size: 11px; color: #8b949e; background: #0d1117;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.view { display: none; flex: 1; min-height: 0; flex-direction: column; }
+.view.active { display: flex; }
+.toolbar { display: flex; gap: 8px; padding: 8px 10px 4px; flex: 0 0 auto; align-items: center; }
+input, select { background: #1c2330; color: #e6edf3; border: 1px solid #2b3444; border-radius: 10px;
+  padding: 9px 10px; font-size: 14px; outline: none; min-width: 0; }
+input:focus, select:focus { border-color: #3b82f6; }
+#filter { flex: 1; }
+.btn { background: #1c2330; color: #e6edf3; border: 1px solid #2b3444; border-radius: 10px;
+  padding: 9px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; min-height: 38px; }
+.btn:active { background: #2a3444; }
+.btn.primary { background: #2563eb; border-color: #3b82f6; color: #fff; font-weight: 600; }
+.btn.primary:active { background: #1d4ed8; }
+.btn.small { padding: 6px 10px; font-size: 12px; min-height: 34px; }
+
+/* ---------- games list ---------- */
+.scroll { flex: 1; overflow-y: auto; min-height: 0; -webkit-overflow-scrolling: touch; }
+#list { padding: 6px 10px 14px; }
+.gameCard { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; margin-bottom: 8px;
+  background: #161b22; border: 1px solid #2b3444; border-radius: 14px; cursor: pointer; }
+.gameCard:active { background: #1c2635; }
+.gTop { display: flex; align-items: center; gap: 8px; }
+.gName { font-size: 15px; font-weight: 600; flex: 1; min-width: 0; line-height: 1.3; word-break: break-word; }
+.gBadge { font-size: 11px; color: #7ee787; background: #12261a; border: 1px solid #238636;
+  padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.gBadge.none { color: #8b949e; background: #1c2330; border-color: #2b3444; }
+.gThumbs { display: flex; gap: 6px; overflow-x: auto; }
+.gCell { width: 62px; height: 42px; flex: 0 0 auto; border-radius: 8px; background: #0d1117; border: 1px solid #2b3444;
+  display: flex; align-items: center; justify-content: center; overflow: hidden; color: #4b5563; font-size: 10px; }
+.gCell.has { border-color: #3b82f6; background: #0a0e14; }
+.gCell img { max-width: 100%; max-height: 100%; display: block; }
+.empty { text-align: center; color: #8b949e; font-size: 13px; padding: 40px 20px; line-height: 1.8; }
+
+/* ---------- editor ---------- */
+#editorTop { flex: 0 0 auto; padding: 8px 12px 4px; background: #0d1117; }
+#gameTitle { font-size: 16px; font-weight: 700; margin-bottom: 6px; line-height: 1.3; word-break: break-word; }
+.sectionLabel { font-size: 11px; color: #8b949e; margin-bottom: 4px; }
+#strip { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+.slot { flex: 0 0 auto; width: 78px; background: #161b22; border: 1px solid #2b3444; border-radius: 10px; padding: 3px; text-align: center; }
 .slot.mod { border-color: #3b82f6; }
-.slot .box { width: 88px; height: 50px; display: flex; align-items: center; justify-content: center; background: #0a0e14;
-  border-radius: 4px; color: #8b949e; font-size: 11px; overflow: hidden; }
-.slot .box img { max-width: 86px; max-height: 48px; }
-.slot .cap { font-size: 11px; margin-top: 2px; color: #8b949e; }
+.slot .box { height: 42px; display: flex; align-items: center; justify-content: center; background: #0a0e14;
+  border-radius: 6px; color: #8b949e; font-size: 10px; overflow: hidden; }
+.slot .box img { max-width: 100%; max-height: 100%; display: block; }
+.slot .cap { font-size: 10px; margin-top: 2px; color: #8b949e; }
 .slot.mod .cap { color: #e6edf3; font-weight: 600; }
-#kinds { display: flex; gap: 5px; overflow-x: auto; padding-bottom: 2px; }
-#searchRow { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
-#query { flex: 1; min-width: 110px; }
-#match { max-width: 150px; min-width: 80px; }
-#gridWrap { flex: 1; overflow-y: auto; min-height: 0; padding: 2px 2px 10px; }
-#grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; align-items: start; }
-.tile { background: #1c2330; border: 1px solid #2b3444; border-radius: 8px; padding: 5px; cursor: pointer; }
-.tile.sel { border-color: #3b82f6; box-shadow: 0 0 0 1px #3b82f6; }
-.tile img { width: 100%; height: auto; max-height: 230px; object-fit: contain; display: block; border-radius: 5px; background: #0a0e14; }
-.tile .err { height: 90px; display: flex; align-items: center; justify-content: center; color: #ff7b72; font-size: 12px; background: #0a0e14; border-radius: 5px; }
-.tile .cap { text-align: center; font-size: 11px; color: #8b949e; margin-top: 3px; }
-@media (max-width: 860px) {
-  #main { flex-direction: column; }
-  #left { width: 100%; max-width: none; height: 42vh; border-right: none; border-bottom: 1px solid #2b3444; }
-  #right { flex: 1; }
-}
+#kinds { display: flex; gap: 6px; overflow-x: auto; margin: 8px 0 6px; padding-bottom: 2px; }
+.chip { flex: 0 0 auto; padding: 7px 13px; border-radius: 999px; font-size: 13px; background: #1c2330;
+  border: 1px solid #2b3444; color: #e6edf3; cursor: pointer; }
+.chip.active { background: #2563eb; border-color: #3b82f6; color: #fff; font-weight: 600; }
+#searchRow { display: flex; gap: 6px; align-items: center; margin-bottom: 5px; }
+#query { flex: 1; }
+#matchRow { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+#match { flex: 1; width: 100%; }
+#gridWrap { flex: 1; overflow-y: auto; min-height: 0; padding: 6px 10px 10px; }
+#grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; align-items: start; }
+.tile { position: relative; background: #161b22; border: 2px solid #2b3444; border-radius: 12px; padding: 4px; cursor: pointer; }
+.tile.sel { border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59,130,246,.35); }
+.tile.sel::after { content: "✓"; position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border-radius: 50%;
+  background: #3b82f6; color: #fff; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+.tile img { width: 100%; height: auto; display: block; border-radius: 8px; background: #0a0e14; }
+.tile .err { height: 74px; display: flex; align-items: center; justify-content: center; color: #ff7b72; font-size: 12px; background: #0a0e14; border-radius: 8px; }
+.tile .cap { text-align: center; font-size: 10px; color: #8b949e; margin-top: 2px; }
+#actionBar { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 7px 10px;
+  background: #161b22; border-top: 1px solid #2b3444; }
+#actionBar select { padding: 8px 6px; font-size: 13px; min-height: 38px; }
+#actionBar .grow { flex: 1; }
+
+/* ---------- settings sheet ---------- */
+#sheetMask { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: flex-end; justify-content: center; z-index: 50; }
+#sheetMask.open { display: flex; }
+#sheet { width: 100%; max-width: 520px; background: #161b22; border: 1px solid #2b3444; border-bottom: none;
+  border-radius: 18px 18px 0 0; padding: 16px 16px 18px; display: flex; flex-direction: column; gap: 8px; max-height: 90vh; overflow-y: auto; }
+.sheetTitle { font-size: 16px; font-weight: 700; margin-bottom: 4px; }
+#sheet label { font-size: 12px; color: #8b949e; margin-top: 4px; }
+#sheet .row2 { display: flex; gap: 10px; }
+#sheet .row2 > div { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+#sheet .row2 > div:last-child { flex: 0 0 96px; }
+#sheet input { width: 100%; }
+.hint { font-size: 12px; color: #8b949e; line-height: 1.5; margin-top: 4px; }
+.sheetBtns { display: flex; gap: 8px; margin-top: 10px; }
+.sheetBtns .btn { flex: 1; min-height: 44px; font-size: 15px; }
 </style>
 </head>
 <body>
 <div id="app">
-  <div id="top">
-    <span class="brand">SwitchU</span>
-    <label>API Key</label><input id="api_key" spellcheck="false">
-    <label>FTP 地址</label><input id="host" spellcheck="false"><input id="port" value="5000" spellcheck="false">
-    <button class="accent" onclick="connect()">连接 Switch</button>
-    <span id="status">● 未连接</span>
-    <div id="progWrap"><span id="progText">0%</span><div id="progBar"><div id="progFill"></div></div></div>
-  </div>
-  <div id="main">
-    <div id="left">
-      <div id="leftHead"><span>已安装游戏</span><input id="filter" placeholder="筛选游戏..." oninput="renderRows()"><button class="small" onclick="if(state.m)scanExisting();else msg('请先连接 Switch')">刷新</button></div>
-      <div id="tableHead"><div>游戏</div><div>图标</div><div>海报</div><div>宽海报</div><div>头图</div><div>标志</div></div>
-      <div id="list"></div>
+  <header id="appbar">
+    <button id="backBtn" class="iconBtn" onclick="showGames()" style="display:none">←</button>
+    <div id="barTitle">SwitchU 图片管理</div>
+    <span id="progText">0%</span>
+    <div id="connChip" onclick="openSettings()">未连接</div>
+  </header>
+  <div id="progLine"><div id="progFill"></div></div>
+  <div id="statusBar"><span id="status">点右上角连接 Switch（FTP）</span></div>
+
+  <section id="viewGames" class="view active">
+    <div class="toolbar">
+      <input id="filter" placeholder="搜索游戏..." oninput="renderRows()">
+      <button class="btn small" onclick="refreshTap()">刷新</button>
     </div>
-    <div id="right">
-      <div id="gameTitle">请在左侧选择游戏</div>
-      <div id="stripWrap"><div id="stripTitle">当前已修改（0/5）</div><div id="strip"></div></div>
+    <div id="list" class="scroll"></div>
+  </section>
+
+  <section id="viewEditor" class="view">
+    <div id="editorTop">
+      <div id="gameTitle">请选择游戏</div>
+      <div class="sectionLabel" id="stripTitle">当前已修改（0/5）</div>
+      <div id="strip"></div>
       <div id="kinds"></div>
       <div id="searchRow">
         <input id="query" placeholder="搜索名">
-        <button class="small" onclick="searchClick()">搜索</button>
-        <select id="match" onchange="pickMatch()"></select>
-        <button class="small" onclick="document.getElementById('localFile').click()">本地图片</button>
-        <input id="localFile" type="file" accept="image/*" style="display:none" onchange="onLocalFile(event)">
-        <button class="small accent" onclick="applySelected()">应用选中</button>
-        <select id="target"></select>
-        <button class="small" onclick="applyOther()">设为所选类别</button>
+        <button class="btn small" onclick="searchClick()">搜索</button>
       </div>
-      <div id="gridWrap"><div id="grid"></div></div>
+      <div id="matchRow"><select id="match" onchange="pickMatch()"></select></div>
+    </div>
+    <div id="gridWrap"><div id="grid"></div></div>
+    <div id="actionBar">
+      <button class="btn small" onclick="document.getElementById('localFile').click()">本地图片</button>
+      <input id="localFile" type="file" accept="image/*" style="display:none" onchange="onLocalFile(event)">
+      <select id="target"></select>
+      <button class="btn small" onclick="applyOther()">设为类别</button>
+      <button class="btn primary grow" onclick="applySelected()">应用选中</button>
+    </div>
+  </section>
+
+  <div id="sheetMask" onclick="if(event.target===this)closeSettings()">
+    <div id="sheet">
+      <div class="sheetTitle">连接 Switch（FTP）</div>
+      <label>SteamGridDB API Key</label>
+      <input id="api_key" spellcheck="false" autocomplete="off">
+      <div class="row2">
+        <div><label>Switch IP 地址</label><input id="host" placeholder="192.168.1.50" spellcheck="false"></div>
+        <div><label>端口</label><input id="port" value="5000" inputmode="numeric"></div>
+      </div>
+      <div class="hint">先在 SwitchU 设置 → 连接电脑修改图片 中开启 FTP（对话框会显示 IP 和端口 5000），确保手机与 Switch 在同一个 Wi-Fi 下。</div>
+      <div class="sheetBtns">
+        <button class="btn" onclick="closeSettings()">取消</button>
+        <button class="btn primary" onclick="connect()">连接</button>
+      </div>
     </div>
   </div>
 </div>
@@ -124,43 +173,40 @@ const KIND_LABEL = {}; KINDS.forEach(x=>KIND_LABEL[x[1]]=x[0]);
 const FILES = {icon:"icon.img", poster:"poster.img", gridWide:"gridwide.img", hero:"hero.img", logo:"logo.img"};
 const FLAGS = {icon:["icon","selectedIconId"], poster:["poster","selectedPosterId"], gridWide:["gridWide","selectedGridWideId"], hero:["hero","selectedHeroId"], logo:["logo","selectedLogoId"]};
 const BASE = "config/SwitchU/steamgriddb/";
-const DMAP = {poster:"h>w", gridWide:"w>h", icon:"square", custom:null, hero:null, logo:null};
-const state = { m:false, apps:[], existing:{}, sizes:{}, sel:null, selname:"", kind:"icon", gid:0, gname:"", artTid:null,
+const state = { m:false, apps:[], existing:{}, visible:[], sel:null, selname:"", kind:"icon", gid:0, gname:"", artTid:null,
   cands:[], selcand:null, candsCache:{}, matches:[], thumbCache:{}, thumbPending:{}, thumbQueue:[], thumbRunning:false,
-  appGen:0, artGen:0, searchGen:0, stripGen:0, scanGen:0, progToken:0, scanPaused:false };
+  appGen:0, artGen:0, searchGen:0, stripGen:0, scanGen:0, progToken:0, view:"games" };
 const $ = id => document.getElementById(id);
 
-function msg(t){ const s=$("status"); s.textContent="● "+t; s.style.color="#7ee787"; }
-function err(t){ const s=$("status"); s.textContent="● "+String(t).slice(0,120); s.style.color="#ff7b72"; }
+function msg(t){ const s=$("status"); s.textContent="● "+t; s.style.color="#8b949e"; }
+function err(t){ const s=$("status"); s.textContent="● "+String(t).slice(0,140); s.style.color="#ff7b72"; }
 
 function progDet(done,total,text){
-  state.progToken++; const tok=state.progToken;
+  state.progToken++; const tok=state.progToken; state._progTok=tok;
   total=Math.max(1,total|0); done=Math.max(0,Math.min(done,total));
   const pct=Math.round(done*100/total);
-  $("progBar").classList.remove("busy"); $("progFill").style.width=pct+"%";
-  $("progText").textContent=(text?text+"  ":"")+pct+"%";
-  state._progTok=tok;
+  $("progLine").classList.remove("busy"); $("progFill").style.width=pct+"%";
+  $("progText").textContent=(text?text+" ":"")+pct+"%";
 }
 function progBusy(text){
   state.progToken++; state._progTok=state.progToken;
-  $("progBar").classList.add("busy"); $("progText").textContent=(text||"")+" …";
+  $("progLine").classList.add("busy"); $("progText").textContent=(text||"处理中")+" …";
 }
 function progDone(text){
   state.progToken++; const tok=state.progToken; state._progTok=tok;
-  $("progBar").classList.remove("busy"); $("progFill").style.width="100%";
-  $("progText").textContent=((text?text+"  ":"")+"100%");
+  $("progLine").classList.remove("busy"); $("progFill").style.width="100%";
+  $("progText").textContent=((text?text+" ":"")+"100%").slice(0,26);
   setTimeout(()=>{ if(state._progTok===tok) progIdle(); }, 1600);
 }
 function progIdle(){
   state.progToken++; state._progTok=state.progToken;
-  $("progBar").classList.remove("busy"); $("progFill").style.width="0%"; $("progText").textContent="0%";
+  $("progLine").classList.remove("busy"); $("progFill").style.width="0%"; $("progText").textContent="0%";
 }
 function sleep0(){ return new Promise(r=>setTimeout(r,0)); }
 function b64bytes(b64){ const bin=atob(b64); const u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i); return u; }
 function bytesToStr(u){ return new TextDecoder("utf-8").decode(u); }
 function b64ToDataUrl(b64){
-  const u=b64bytes(b64.slice(0,16));
-  let mime="image/png";
+  const u=b64bytes(b64.slice(0,16)); let mime="image/png";
   if(u.length>=2 && u[0]===0xFF && u[1]===0xD8) mime="image/jpeg";
   else if(u.length>=3 && u[0]===0x47 && u[1]===0x49 && u[2]===0x46) mime="image/gif";
   else if(u.length>=8 && u[0]===0x52 && u[1]===0x49 && u[2]===0x46 && u[3]===0x46 && u[8]===0x57) mime="image/webp";
@@ -168,7 +214,7 @@ function b64ToDataUrl(b64){
 }
 function parseApps(u8){
   const out=[]; if(u8.length<4) return out;
-  const dv=new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  const dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
   const n=dv.getUint32(0,true); let o=4; const dec=new TextDecoder("utf-8");
   for(let i=0;i<Math.min(n,2000);i++){
     if(o+24>u8.length) break;
@@ -177,18 +223,34 @@ function parseApps(u8){
     o+=24; if(o+nl>u8.length) break;
     let name=dec.decode(u8.subarray(o,o+nl)); const z=name.indexOf("\0"); if(z>=0) name=name.slice(0,z); name=name.trim();
     o+=nl+(known?0:8)+il;
-    if(tid!==0n && name){ out.push([tid.toString(16).toUpperCase().padStart(16,"0"), name]); }
+    if(tid!==0n && name) out.push([tid.toString(16).toUpperCase().padStart(16,"0"), name]);
   }
   out.sort((a,b)=>a[1].toLowerCase().localeCompare(b[1].toLowerCase()));
   return out;
 }
 function jcall(ret){ if(typeof ret!=="string") return ""; if(ret.indexOf("ERR:")===0) throw new Error(ret.slice(4)); return ret; }
 function httpJson(url,key){ return JSON.parse(jcall(SU.httpGet(url, key||""))); }
+function keyVal(){ return $("api_key").value.trim(); }
+
+function saveCfg(){ try{ localStorage.setItem("su_cfg", JSON.stringify({api_key:keyVal(), host:$("host").value.trim(), port:$("port").value.trim()})); }catch(e){} }
+function loadCfg(){ try{ const c=JSON.parse(localStorage.getItem("su_cfg")||"{}"); if(c.api_key)$("api_key").value=c.api_key; if(c.host)$("host").value=c.host; if(c.port)$("port").value=c.port; }catch(e){} }
+function openSettings(){ $("sheetMask").classList.add("open"); }
+function closeSettings(){ $("sheetMask").classList.remove("open"); }
+
+function showGames(){
+  state.view="games"; $("viewGames").classList.add("active"); $("viewEditor").classList.remove("active");
+  $("backBtn").style.display="none"; $("barTitle").textContent="SwitchU 图片管理";
+}
+function showEditor(){
+  state.view="editor"; $("viewGames").classList.remove("active"); $("viewEditor").classList.add("active");
+  $("backBtn").style.display="flex"; $("barTitle").textContent=state.selname||"图片管理";
+}
+window.androidBack = function(){ if(state.view==="editor"){ showGames(); return true; } if($("sheetMask").classList.contains("open")){ closeSettings(); return true; } return false; };
 
 function setupKinds(){
   const kd=$("kinds"); kd.innerHTML="";
   SEARCH_KINDS.forEach(([label,k])=>{
-    const b=document.createElement("button"); b.className="kind"+(state.kind===k?" active":""); b.textContent=label;
+    const b=document.createElement("div"); b.className="chip"+(state.kind===k?" active":""); b.textContent=label;
     b.onclick=()=>setKind(k,true); kd.appendChild(b);
   });
   const ts=$("target"); const cur=ts.value; ts.innerHTML="";
@@ -201,50 +263,57 @@ function setKind(k,reload){
   if(KIND_LABEL[k]) $("target").value=k;
   if(reload && state.gid && state.sel && state.artTid===state.sel) loadArt(state.gid,state.gname,keyVal(),state.sel,state.appGen);
 }
-function keyVal(){ return $("api_key").value.trim(); }
-function saveCfg(){ try{ localStorage.setItem("su_cfg", JSON.stringify({api_key:keyVal(), host:$("host").value.trim(), port:$("port").value.trim()})); }catch(e){} }
-function loadCfg(){ try{ const c=JSON.parse(localStorage.getItem("su_cfg")||"{}"); if(c.api_key)$("api_key").value=c.api_key; if(c.host)$("host").value=c.host; if(c.port)$("port").value=c.port; }catch(e){} }
 
 function connect(){
-  saveCfg();
-  const host=$("host").value.trim(), port=$("port").value.trim();
-  if(!host){ err("请填写 FTP 地址"); return; }
-  progBusy("正在连接"); msg("正在连接 Switch FTP...");
-  setTimeout(async()=>{
+  saveCfg(); const host=$("host").value.trim(), port=$("port").value.trim();
+  if(!host){ err("请填写 Switch IP 地址"); return; }
+  closeSettings(); progBusy("正在连接"); msg("正在连接 Switch FTP...");
+  setTimeout(()=>{
     try{
       jcall(SU.ftpConnect(host, port));
       const b64=jcall(SU.ftpReadBase64("config/SwitchU/applist.bin"));
       const apps=parseApps(b64bytes(b64));
       state.m=true; state.apps=apps; state.existing={}; state.sel=null; state.selname=""; state.artTid=null; state.gid=0; state.gname="";
       state.cands=[]; state.selcand=null; state.candsCache={}; state.thumbCache={}; state.thumbPending={}; state.thumbQueue=[];
-      $("gameTitle").textContent="请在左侧选择游戏"; $("grid").innerHTML=""; $("match").innerHTML="";
-      renderRows(); renderStrip();
+      $("connChip").textContent="已连接"; $("connChip").classList.add("on");
+      showGames(); renderRows();
       if(!apps.length){ err("已连接，但没有读取到游戏列表"); progIdle(); return; }
       msg("已连接 FTP，"+apps.length+" 个游戏"); scanExisting();
-    }catch(e){ state.m=false; err("连接失败: "+(e.message||e)); progIdle(); try{ alert("连接失败: "+(e.message||e)); }catch(_){} }
+    }catch(e){ state.m=false; $("connChip").textContent="未连接"; $("connChip").classList.remove("on");
+      err("连接失败: "+(e.message||e)); progIdle(); try{ alert("连接失败: "+(e.message||e)); }catch(_){} }
   },30);
 }
+function refreshTap(){ if(!state.m){ msg("请先连接 Switch"); openSettings(); return; } scanExisting(); }
 
 function renderRows(){
   const f=$("filter").value.trim().toLowerCase();
   const vis=state.apps.filter(a=>!f||a[1].toLowerCase().indexOf(f)>=0);
   state.visible=vis;
   const list=$("list"); list.innerHTML="";
+  if(!state.m){ list.innerHTML='<div class="empty">尚未连接 Switch<br>点右上角“未连接”填写 IP，连接 FTP 后开始</div>'; return; }
+  if(!vis.length){ list.innerHTML='<div class="empty">没有匹配的游戏</div>'; return; }
   vis.forEach(([tid,name])=>{
-    const row=document.createElement("div"); row.className="row"+(state.sel===tid?" selected":""); row.dataset.tid=tid;
-    const nm=document.createElement("div"); nm.className="name"; nm.textContent=name; row.appendChild(nm);
-    const ks=state.existing[tid]||[];
+    const card=document.createElement("div"); card.className="gameCard"; card.dataset.tid=tid;
+    const top=document.createElement("div"); top.className="gTop";
+    const nm=document.createElement("div"); nm.className="gName"; nm.textContent=name;
+    const ks=(state.existing[tid]||[]);
+    const badge=document.createElement("div"); badge.className="gBadge"+(ks.length?"":" none"); badge.textContent=ks.length?("已修改 "+ks.length+"/5"):"未修改";
+    badge.dataset.badge=tid;
+    top.appendChild(nm); top.appendChild(badge); card.appendChild(top);
+    const th=document.createElement("div"); th.className="gThumbs"; th.dataset.thumbs=tid;
     KIND_ORDER.forEach(k=>{
-      const c=document.createElement("div"); c.className="cell"; c.dataset.cell=tid+"_"+k;
+      const c=document.createElement("div"); c.className="gCell"; c.dataset.cell=tid+"_"+k; c.textContent=KIND_LABEL[k].slice(0,1);
       if(ks.indexOf(k)>=0){
+        c.classList.add("has"); c.textContent="";
         const cached=state.thumbCache[tid+"_"+k];
         if(cached){ const img=document.createElement("img"); img.src=cached; c.appendChild(img); }
-        else { const ph=document.createElement("div"); ph.className="ph"; ph.textContent="…"; c.appendChild(ph); queueThumb(tid,k); }
+        else queueThumb(tid,k);
       }
-      row.appendChild(c);
+      th.appendChild(c);
     });
-    row.onclick=()=>selectGame(tid);
-    list.appendChild(row);
+    card.appendChild(th);
+    card.onclick=()=>selectGame(tid);
+    list.appendChild(card);
   });
 }
 
@@ -255,14 +324,13 @@ function queueThumb(tid,k){
 }
 function pumpThumbs(){
   if(state.thumbRunning || !state.thumbQueue.length) return;
-  state.thumbRunning=true;
-  const [tid,k]=state.thumbQueue.shift();
+  state.thumbRunning=true; const [tid,k]=state.thumbQueue.shift();
   setTimeout(()=>{
     const key=tid+"_"+k;
     try{
       const b64=jcall(SU.ftpReadBase64(BASE+tid+"/"+FILES[k]));
       const url=b64ToDataUrl(b64); state.thumbCache[key]=url;
-      document.querySelectorAll('[data-cell="'+key+'"]').forEach(c=>{ c.innerHTML=""; const img=document.createElement("img"); img.src=url; c.appendChild(img); });
+      document.querySelectorAll('[data-cell="'+key+'"]').forEach(c=>{ c.innerHTML=""; c.classList.add("has"); const img=document.createElement("img"); img.src=url; c.appendChild(img); });
     }catch(e){ state.thumbCache[key]=""; }
     delete state.thumbPending[key]; state.thumbRunning=false; pumpThumbs();
   },0);
@@ -272,8 +340,7 @@ function existingKinds(tid){
   let resp; try{ resp=jcall(SU.ftpList(BASE+tid)); }catch(e){ return state.existing[tid]||[]; }
   let entries=[]; try{ entries=JSON.parse(resp); }catch(e){}
   const names={}; entries.forEach(e=>names[e.name]=e);
-  const ks=new Set();
-  KIND_ORDER.forEach(k=>{ if(names[FILES[k]]) ks.add(k); });
+  const ks=new Set(); KIND_ORDER.forEach(k=>{ if(names[FILES[k]]) ks.add(k); });
   if(ks.size===0 && names["metadata.json"]){
     try{
       const b64=jcall(SU.ftpReadBase64(BASE+tid+"/metadata.json"));
@@ -286,8 +353,7 @@ function existingKinds(tid){
 
 function scanExisting(){
   if(!state.m) return;
-  state.scanGen++; const g=state.scanGen;
-  progBusy("正在扫描已修改图片");
+  state.scanGen++; const g=state.scanGen; progBusy("正在扫描已修改图片");
   setTimeout(async()=>{
     let dirs;
     try{ dirs=JSON.parse(jcall(SU.ftpList(BASE))); }
@@ -295,56 +361,52 @@ function scanExisting(){
     if(g!==state.scanGen) return;
     const tids=[]; dirs.forEach(e=>{ const nm=String(e.name||"").toUpperCase(); if(nm.length===16 && /^[0-9A-F]+$/.test(nm)) tids.push(nm); });
     state.existing={}; tids.forEach(t=>state.existing[t]=[]);
-    renderRows(); renderStrip();
+    renderRows();
     let done=0, found=0;
     if(!tids.length){ progDone("没有已修改的图片"); msg("已连接："+state.apps.length+" 个游戏"); return; }
-    progDet(0, tids.length, "扫描已修改图片");
+    progDet(0,tids.length,"扫描已修改");
     for(const t of tids){
       if(g!==state.scanGen) return;
       await sleep0();
       const ks=existingKinds(t); state.existing[t]=ks; done++; if(ks.length) found++;
       updateRow(t); if(state.sel===t) renderStrip();
-      progDet(done, tids.length, "扫描已修改图片");
+      progDet(done,tids.length,"扫描已修改");
     }
     if(g!==state.scanGen) return;
-    progDone("扫描完成："+found+" 个游戏有已修改图片");
+    progDone("扫描完成："+found+" 个游戏已修改");
     msg("已连接："+state.apps.length+" 个游戏，"+found+" 个有已修改图片");
   },10);
 }
 
 function updateRow(tid){
-  const row=document.querySelector('.row[data-tid="'+tid+'"]'); if(!row) return;
-  const id=state.visible && state.visible.findIndex(a=>a[0]===tid);
-  if(!row.classList.contains("selected")) { /* preserve selection */ }
-  const wasSel = state.sel===tid;
-  // rebuild row cells only
-  while(row.children.length>1) row.removeChild(row.lastChild);
+  const card=document.querySelector('.gameCard[data-tid="'+tid+'"]'); if(!card) return;
   const ks=(state.existing[tid]||[]);
+  const badge=card.querySelector('[data-badge="'+tid+'"]');
+  if(badge){ badge.textContent=ks.length?("已修改 "+ks.length+"/5"):"未修改"; badge.className="gBadge"+(ks.length?"":" none"); }
+  const th=card.querySelector('[data-thumbs="'+tid+'"]'); if(!th) return;
+  th.innerHTML="";
   KIND_ORDER.forEach(k=>{
-    const c=document.createElement("div"); c.className="cell"; c.dataset.cell=tid+"_"+k;
+    const c=document.createElement("div"); c.className="gCell"; c.dataset.cell=tid+"_"+k; c.textContent=KIND_LABEL[k].slice(0,1);
     if(ks.indexOf(k)>=0){
+      c.classList.add("has"); c.textContent="";
       const cached=state.thumbCache[tid+"_"+k];
       if(cached){ const img=document.createElement("img"); img.src=cached; c.appendChild(img); }
-      else { const ph=document.createElement("div"); ph.className="ph"; ph.textContent="…"; c.appendChild(ph); queueThumb(tid,k); }
+      else queueThumb(tid,k);
     }
-    row.appendChild(c);
+    th.appendChild(c);
   });
-  row.classList.toggle("selected", wasSel);
 }
 
 function selectGame(tid){
-  if(state.sel===tid) return;
   const item=state.apps.find(a=>a[0]===tid); if(!item) return;
-  document.querySelectorAll(".row.selected").forEach(r=>r.classList.remove("selected"));
   state.sel=tid; state.selname=item[1];
-  const row=document.querySelector('.row[data-tid="'+tid+'"]'); if(row) row.classList.add("selected");
   $("gameTitle").textContent=state.selname+"  ·  "+tid;
-  msg("已选游戏: "+state.selname);
+  showEditor(); msg("已选游戏: "+state.selname);
   state.appGen++; const gen=state.appGen;
   state.searchGen++; state.artGen++; state.stripGen++;
   state.artTid=null; state.gid=0; state.gname=""; state.cands=[]; state.selcand=null;
-  $("grid").innerHTML=""; $("match").innerHTML="";
-  renderStrip();
+  $("grid").innerHTML=""; $("match").innerHTML=""; $("query").value="";
+  renderStrip(); progIdle();
   setTimeout(()=>{
     if(gen!==state.appGen || state.sel!==tid) return;
     let en="",nm="";
@@ -376,7 +438,7 @@ function renderStrip(){
   KIND_ORDER.forEach(k=>{
     const mod=ks.has(k);
     const d=document.createElement("div"); d.className="slot"+(mod?" mod":"");
-    const box=document.createElement("div"); box.className="box"; box.textContent=(mod?"加载中…":"未修改");
+    const box=document.createElement("div"); box.className="box"; box.textContent=(mod?"…":"未修改");
     const cap=document.createElement("div"); cap.className="cap"; cap.textContent=KIND_LABEL[k];
     d.appendChild(box); d.appendChild(cap); wrap.appendChild(d);
     if(mod) slots[k]=box;
@@ -392,9 +454,8 @@ function renderStrip(){
       try{
         const b64=jcall(SU.ftpReadBase64(BASE+tid+"/"+FILES[k]));
         const url=b64ToDataUrl(b64); state.thumbCache[tid+"_"+k]=url;
-        document.querySelectorAll('[data-cell="'+tid+'_'+k+'"]').forEach(c=>{ c.innerHTML=""; const img=document.createElement("img"); img.src=url; c.appendChild(img); });
-        const box=slots[k];
-        if(box){ box.textContent=""; const img=document.createElement("img"); img.src=url; box.appendChild(img); }
+        document.querySelectorAll('[data-cell="'+tid+'_'+k+'"]').forEach(c=>{ c.innerHTML=""; c.classList.add("has"); const img=document.createElement("img"); img.src=url; c.appendChild(img); });
+        const box=slots[k]; if(box){ box.textContent=""; const img=document.createElement("img"); img.src=url; box.appendChild(img); }
       }catch(e){ const box=slots[k]; if(box) box.textContent="读取失败"; }
       next(i+1);
     },0);
@@ -405,14 +466,13 @@ function renderStrip(){
 function searchClick(){
   if(!state.m){ err("请先连接 Switch"); return; }
   if(!state.sel){ msg("请先选择游戏"); return; }
-  state.appGen++; const gen=state.appGen;
-  startSearch(state.sel, gen);
+  state.appGen++; startSearch(state.sel, state.appGen);
 }
 function startSearch(tid, gen){
   const q=$("query").value.trim(); if(!q) return;
-  const key=keyVal(); if(!key){ err("请填写 SteamGridDB API Key"); return; }
+  const key=keyVal(); if(!key){ err("请先在右上角设置里填写 SteamGridDB API Key"); return; }
   state.searchGen++; const sg=state.searchGen;
-  progBusy("正在搜索");
+  progBusy("搜索中");
   setTimeout(()=>{
     let data;
     try{ data=httpJson(API+"/search/autocomplete/"+encodeURIComponent(q), key).data||[]; }
@@ -421,10 +481,8 @@ function startSearch(tid, gen){
     state.matches=data.filter(g=>g.id).map(g=>[g.name,g.id]);
     const ms=$("match"); ms.innerHTML="";
     state.matches.forEach(([nm,id])=>{ const o=document.createElement("option"); o.value=id; o.textContent=nm; ms.appendChild(o); });
-    if(state.matches.length){
-      ms.selectedIndex=0;
-      loadArt(state.matches[0][1], state.matches[0][0], key, tid, gen);
-    } else { err("没有匹配游戏"); progIdle(); }
+    if(state.matches.length){ ms.selectedIndex=0; loadArt(state.matches[0][1], state.matches[0][0], key, tid, gen); }
+    else { err("没有匹配的游戏"); progIdle(); }
   },10);
 }
 function pickMatch(){
@@ -434,36 +492,28 @@ function pickMatch(){
 }
 
 function loadArt(gid,gname,key,tid,gen){
-  if(!key){ err("请填写 SteamGridDB API Key"); return; }
+  if(!key){ err("请先填写 SteamGridDB API Key"); return; }
   if(!tid) return;
-  const kind=state.kind;
-  const ck=tid+"_"+kind;
+  const kind=state.kind; const ck=tid+"_"+kind;
   state.gid=gid; state.gname=gname; state.artTid=tid;
   if(state.candsCache[ck]){ renderArt(state.candsCache[ck]); return; }
-  state.artGen++; const ag=state.artGen;
-  progBusy("正在获取图片列表");
+  state.artGen++; const ag=state.artGen; progBusy("获取图片列表");
   setTimeout(async()=>{
     try{
       const fk = kind==="custom" ? null : kind;
       const fetchEp=(ep)=> (httpJson(API+"/"+ep+"/game/"+gid+"?nsfw=false&humor=false", key).data)||[];
       let raw=[];
       if(fk===null){
-        raw=raw.concat(await (async()=>fetchEp("heroes"))());
-        if(ag!==state.artGen) return; await sleep0();
+        raw=raw.concat(fetchEp("heroes")); if(ag!==state.artGen) return; await sleep0();
         raw=raw.concat(fetchEp("logos")); if(ag!==state.artGen) return; await sleep0();
         raw=raw.concat(fetchEp("icons")); if(ag!==state.artGen) return; await sleep0();
         raw=raw.concat(fetchEp("grids"));
       } else if(fk==="hero"){ raw=fetchEp("heroes"); }
       else if(fk==="logo"){ raw=fetchEp("logos"); }
-      else if(fk==="icon"){
-        raw=fetchEp("icons"); if(ag!==state.artGen) return; await sleep0();
-        raw=raw.concat(fetchEp("grids"));
-      } else { raw=fetchEp("grids"); }
+      else if(fk==="icon"){ raw=fetchEp("icons"); if(ag!==state.artGen) return; await sleep0(); raw=raw.concat(fetchEp("grids")); }
+      else { raw=fetchEp("grids"); }
       if(ag!==state.artGen || state.sel!==tid || state.kind!==kind) return;
-      const ymap={
-        poster:(w,h)=>h>w, gridWide:(w,h)=>w>h,
-        icon:(w,h)=>(w===0||h===0||w===h)
-      };
+      const ymap={poster:(w,h)=>h>w, gridWide:(w,h)=>w>h, icon:(w,h)=>(w===0||h===0||w===h)};
       const f = fk ? ymap[fk] : null;
       const cands=[]; const seen={};
       raw.forEach(im=>{
@@ -473,8 +523,7 @@ function loadArt(gid,gname,key,tid,gen){
         if(seen[im.url]) return; seen[im.url]=1;
         cands.push({cid:im.id||0, url:im.url, thumb:im.thumb||im.url, w:w, h:h});
       });
-      state.candsCache[ck]=cands;
-      renderArt(cands);
+      state.candsCache[ck]=cands; renderArt(cands);
     }catch(e){ if(ag===state.artGen && state.sel===tid){ err("加载失败: "+e.message); progIdle(); } }
   },10);
 }
@@ -482,27 +531,22 @@ function loadArt(gid,gname,key,tid,gen){
 function renderArt(cands){
   state.cands=cands; state.selcand=null;
   const grid=$("grid"); grid.innerHTML="";
+  $("gridWrap").scrollTop=0;
   if(!cands.length){ progIdle(); msg("没有图片"); return; }
   msg(cands.length+" 张图片（无上限）");
-  let done=0; const total=cands.length;
-  progDet(0,total,"图片预览");
+  let done=0; const total=cands.length; progDet(0,total,"加载预览");
   cands.forEach((c,i)=>{
     const tile=document.createElement("div"); tile.className="tile"; tile.dataset.idx=i;
     let finished=false;
-    const finish=(ok)=>{
-      if(finished) return; finished=true; done++;
-      progDet(done,total,"图片预览");
-      if(done>=total) progDone(ok?"图片预览已全部加载":"图片预览已加载完成（部分失败）");
-    };
+    const finish=(ok)=>{ if(finished) return; finished=true; done++; progDet(done,total,"加载预览"); if(done>=total) progDone(ok?"预览加载完成":"预览部分失败"); };
     const img=new Image();
     img.onload=()=>finish(true);
     img.onerror=()=>{ tile.innerHTML='<div class="err">加载失败</div>'; const cp=document.createElement("div"); cp.className="cap"; cp.textContent=c.w+"×"+c.h; tile.appendChild(cp); finish(false); };
-    img.src=c.thumb;
-    tile.appendChild(img);
+    img.src=c.thumb; tile.appendChild(img);
     const cap=document.createElement("div"); cap.className="cap"; cap.textContent=c.w+"×"+c.h; tile.appendChild(cap);
     tile.onclick=()=>{
       state.selcand=c; document.querySelectorAll(".tile.sel").forEach(t=>t.classList.remove("sel"));
-      tile.classList.add("sel"); msg("已选第 "+(i+1)+" 张");
+      tile.classList.add("sel"); msg("已选第 "+(i+1)+" 张 · 点右下角“应用选中”");
     };
     grid.appendChild(tile);
   });
@@ -513,25 +557,24 @@ function applySelected(){
   applyKind(state.kind);
 }
 function applyOther(){
-  const target=$("target").value;
-  if(!target) return;
+  const target=$("target").value; if(!target) return;
   if(target===state.kind && state.kind!=="custom"){ msg("目标类别与当前类别相同"); return; }
   applyKind(target);
 }
 function applyKind(target){
   if(!state.m || !state.sel || !state.selcand){ msg("先连接并选择游戏和图片"); return; }
-  const key=keyVal(); if(!key){ err("请填写 SteamGridDB API Key"); return; }
+  const key=keyVal(); if(!key){ err("请先填写 SteamGridDB API Key"); return; }
   const tid=state.sel, title=state.selname, c=state.selcand, gid=state.gid, gname=state.gname, query=$("query").value.trim();
   const lbl=KIND_LABEL[target]||target;
-  msg("正在应用为 "+lbl+"..."); progBusy("正在应用为 "+lbl);
+  msg("正在应用为 "+lbl+"..."); progBusy("应用为 "+lbl);
   setTimeout(()=>{
-    let r;
-    try{ r=jcall(SU.applyArt(tid,title,target,c.url,String(gid||0),gname,String(c.cid||0),query,key)); }
+    try{ jcall(SU.applyArt(tid,title,target,c.url,String(gid||0),gname,String(c.cid||0),query,key)); }
     catch(e){ err("应用失败: "+e.message); progIdle(); return; }
-    const ks=state.existing[tid]||[]; if(ks.indexOf(target)<0){ state.existing[tid]=KIND_ORDER.filter(k=>k===target||ks.indexOf(k)>=0); }
+    const ks=state.existing[tid]||[];
+    if(ks.indexOf(target)<0) state.existing[tid]=KIND_ORDER.filter(k=>k===target||ks.indexOf(k)>=0);
     delete state.thumbCache[tid+"_"+target];
-    updateRow(tid); if(state.sel===tid) renderStrip();
-    msg("已应用为 "+lbl+"，已生效"); progDone("已应用："+lbl);
+    updateRow(tid); renderStrip();
+    msg("已应用为 "+lbl+"，已生效"); progDone("已应用 "+lbl);
     if(target!==state.kind) setKind(target,true);
   },20);
 }
@@ -542,7 +585,7 @@ function onLocalFile(ev){
   const target=$("target").value || state.kind;
   if(target==="custom"){ msg("请选择目标类别"); return; }
   const lbl=KIND_LABEL[target]||target;
-  msg("正在应用本地图片为 "+lbl+"..."); progBusy("正在应用本地图片");
+  msg("正在应用本地图片为 "+lbl+"..."); progBusy("应用本地图片");
   const rd=new FileReader();
   rd.onload=()=>{
     const u8=new Uint8Array(rd.result); let bin=""; const CH=0x8000;
@@ -555,8 +598,8 @@ function onLocalFile(ev){
       const ks=state.existing[tid]||[];
       if(ks.indexOf(target)<0) state.existing[tid]=KIND_ORDER.filter(k=>k===target||ks.indexOf(k)>=0);
       delete state.thumbCache[tid+"_"+target]; delete state.thumbPending[tid+"_"+target];
-      updateRow(tid); if(state.sel===tid) renderStrip();
-      msg("本地图片已应用为 "+lbl); progDone("已应用本地图片："+lbl);
+      updateRow(tid); renderStrip();
+      msg("本地图片已应用为 "+lbl); progDone("已应用 "+lbl);
       if(target!==state.kind) setKind(target,true);
     },10);
   };
@@ -567,7 +610,6 @@ function onLocalFile(ev){
 window.addEventListener("load", ()=>{
   loadCfg(); setupKinds(); renderStrip(); renderRows();
   ["api_key","host","port"].forEach(id=>$(id).addEventListener("focusout", saveCfg));
-  $("filter").addEventListener("focus", function(){ if(this.value==="筛选游戏...") this.value=""; });
 });
 </script>
 </body>
