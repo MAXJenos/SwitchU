@@ -164,7 +164,7 @@ private:
     BrowseResult m_result;
     std::string m_searchQuery;
     std::vector<GameMatch> m_gameMatches;
-    std::array<PreviewSlot, 18> m_slots;
+    std::array<PreviewSlot, 36> m_slots;
     std::array<PreviewSlot, 18> m_localSlots; // thumbs for the current Files page
     std::vector<steamgriddb::local::LocalEntry> m_localEntries;
     std::string m_localBrowseRoot = steamgriddb::local::kLocalArtworkRoot;
@@ -186,7 +186,7 @@ private:
     std::vector<std::size_t> m_previewBatchSlots;
     std::shared_ptr<std::atomic<bool>> m_previewBatchCancel;
     std::uint64_t m_previewBatchGeneration = 0;
-    std::array<nxui::Rect, 18> m_visibleRects{};
+    std::array<nxui::Rect, 36> m_visibleRects{};
     // Square destinations (Icon row, Current 2x2) show Icon | 1x1 | Files.
     std::array<nxui::Rect, 3> m_tabRects{};
     bool m_squareMode = false;

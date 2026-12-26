@@ -1007,7 +1007,7 @@ SteamGridDbManager::BrowseResult SteamGridDbManager::browseGame(
         const auto images = apiData(url, headers);
         const auto ranked = rankedImages(images, info.requireLandscape,
                                          info.requirePortrait);
-        constexpr std::size_t kMaxCandidates = 18;
+        constexpr std::size_t kMaxCandidates = 36;
         for (std::size_t i = 0; i < ranked.size() && i < kMaxCandidates; ++i) {
             Candidate candidate;
             candidate.id = ranked[i]->value("id", 0LL);
