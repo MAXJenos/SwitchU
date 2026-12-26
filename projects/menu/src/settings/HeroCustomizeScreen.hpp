@@ -44,6 +44,15 @@ public:
         bool hero = false;
         Presentation presentation{};
         Presentation heroPortrait{}; // used only when hero == true
+        // "Custom {size}" tile slot: choose source category, optional logo overlay,
+        // baked into slot_CxR.img on save.
+        bool customSlot = false;
+        std::string customSourceKey; // icon/poster/gridwide/hero/logo
+        bool logoOverlay = false;
+        std::string logoOverlayPath;
+        float logoScale = 0.28f;
+        float logoFocusX = 0.5f;
+        float logoFocusY = 0.5f;
     };
 
     HeroCustomizeScreen(nxui::GpuDevice& gpu, nxui::Renderer& renderer);
@@ -128,6 +137,11 @@ private:
     void cycleArtSlot(int delta);
     void markMultiDirty();
     void toggleFit();
+    bool activeSlotIsCustom() const;
+    void reloadLogoTexture();
+    void cycleCustomSource(int dir);
+    void toggleLogoOverlay();
+    std::string customSourceLabel(const std::string& key) const;
     void resetActiveSlot();
     void saveAndClose();
     void cancelAndClose();
@@ -173,6 +187,9 @@ private:
     Presentation m_portrait{};
     nxui::Texture m_source;
     bool m_sourceReady = false;
+    nxui::Texture m_logoSource;
+    bool m_logoReady = false;
+    int m_adjustLayer = 0; // 0 = image, 1 = logo overlay (custom slot only)
     float m_canvasW = 1280.f;
     float m_canvasH = 720.f;
     float m_homeCellW = 150.f;

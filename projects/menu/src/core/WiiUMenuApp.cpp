@@ -738,7 +738,7 @@ void WiiUMenuApp::scheduleLeaveCapture(std::function<void()> afterCapture,
     }
     // Release optional SwitchU-MTP before titles/applets/homebrew need USB
     // (Sphaira MTP install, controllers, etc.). Reclaimed on HOME return.
-    switchu::usb::mtpStop();
+    switchu::usb::mtpSuspend();
     m_leaveCapturePending = true;
     m_leaveCaptureAfter = std::move(afterCapture);
 }
@@ -13845,14 +13845,14 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
                     m_iconStreamer.startSoftLanding(4.0f, 1, 3.0f, 2);
                 if (m_steamGridDbBackdrop)
                     m_steamGridDbBackdrop->setPreloadMinInterval(0.70f);
-                switchu::usb::mtpStart(); // HOME foreground again — optional MTP OK
+                switchu::usb::mtpResume(); // HOME foreground again — only if user enabled MTP
                 m_sysMsg.pushAction(SysAction::HomeButton);
                 break;
             case switchu::smi::MenuMessage::ApplicationSuspended:
                 m_launcher.setAppRunning(true);
                 m_launcher.setAppHasForeground(false);
                 m_launcher.setSuspendedTitleId(notif.app_id);
-                switchu::usb::mtpStart(); // HOME foreground again — optional MTP OK
+                switchu::usb::mtpResume(); // HOME foreground again — only if user enabled MTP
                 m_sysMsg.pushAction(SysAction::HomeButton);
                 break;
             case switchu::smi::MenuMessage::GameCardMountFailure:
@@ -14369,6 +14369,10 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildScreenActionHints() {
         if (m_heroCustomize->isAdjusting()) {
             add(buttonGlyph(nxui::Button::LStick), i18n.tr("hint.pan", "Pan"));
             add(buttonGlyph(nxui::Button::RStick), i18n.tr("hint.zoom", "Zoom"));
+            add(buttonGlyph(nxui::Button::ZL) + buttonGlyph(nxui::Button::ZR),
+                i18n.tr("hint.fine_zoom", "Fine zoom"));
+            add(buttonGlyph(nxui::Button::L) + buttonGlyph(nxui::Button::R),
+                i18n.tr("hint.layer_switch", "Image/Logo"));
             add(buttonGlyph(nxui::Button::X), i18n.tr("hint.fit_fill", "Fit/Fill"));
             add(buttonGlyph(nxui::Button::Y), i18n.tr("hint.reset", "Reset"));
             add(buttonGlyph(nxui::Button::A) + buttonGlyph(nxui::Button::B),

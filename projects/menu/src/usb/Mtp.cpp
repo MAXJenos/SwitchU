@@ -26,6 +26,22 @@ public:
     }
 };
 
+constexpr const char* kPrefPath = "sdmc:/config/SwitchU/mtp_on";
+
+bool prefEnabled() {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(kPrefPath, ec);
+}
+void setPref(bool on) {
+    std::error_code ec;
+    if (on) {
+        std::filesystem::create_directories("sdmc:/config/SwitchU", ec);
+        if (FILE* f = std::fopen(kPrefPath, "wb")) std::fclose(f);
+    } else {
+        std::filesystem::remove(kPrefPath, ec);
+    }
+}
+
 haze::PtpObjectHeap g_heap;
 haze::EventReactor g_reactor;
 haze::PtpResponder g_responder;
@@ -121,6 +137,7 @@ bool mtpModuleInstalled() {
 
 void mtpStart() {
 #if defined(SWITCHU_MENU) && defined(__SWITCH__)
+    setPref(true);
     g_enabled.store(true, std::memory_order_release);
     ensureStarted();
 #elif defined(__SWITCH__)
@@ -133,6 +150,25 @@ void mtpStart() {
 }
 
 void mtpStop() {
+#if defined(SWITCHU_MENU) && defined(__SWITCH__)
+    setPref(false);
+    g_enabled.store(false, std::memory_order_release);
+    ensureStopped();
+#elif defined(__SWITCH__)
+    std::error_code ec;
+    std::filesystem::remove(kEnableFlag, ec);
+#endif
+}
+
+void mtpResume() {
+#if defined(SWITCHU_MENU) && defined(__SWITCH__)
+    if (!prefEnabled()) return;
+    g_enabled.store(true, std::memory_order_release);
+    ensureStarted();
+#endif
+}
+
+void mtpSuspend() {
 #if defined(SWITCHU_MENU) && defined(__SWITCH__)
     g_enabled.store(false, std::memory_order_release);
     ensureStopped();

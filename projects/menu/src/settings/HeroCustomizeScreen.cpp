@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <system_error>
 #include <vector>
 
 namespace {
@@ -71,7 +73,10 @@ HeroCustomizeScreen::HeroCustomizeScreen(nxui::GpuDevice& gpu, nxui::Renderer& r
     addNav(nxui::Button::LStickD, 0, 1);
 
     addAction(static_cast<std::uint64_t>(nxui::Button::L), [this]() {
-        if (m_adjusting) return;
+        if (m_adjusting) {
+            if (activeSlotIsCustom()) m_adjustLayer = 0; // adjust the image layer
+            return;
+        }
         if (m_mode == Mode::Wallpaper)
             cycleWallpaperSlot(-1);
         else if (m_mode == Mode::Art)
@@ -80,7 +85,10 @@ HeroCustomizeScreen::HeroCustomizeScreen(nxui::GpuDevice& gpu, nxui::Renderer& r
             setPortraitSlot(false);
     });
     addAction(static_cast<std::uint64_t>(nxui::Button::R), [this]() {
-        if (m_adjusting) return;
+        if (m_adjusting) {
+            if (activeSlotIsCustom()) m_adjustLayer = 1; // adjust the logo layer
+            return;
+        }
         if (m_mode == Mode::Wallpaper)
             cycleWallpaperSlot(1);
         else if (m_mode == Mode::Art)
@@ -110,12 +118,23 @@ HeroCustomizeScreen::HeroCustomizeScreen(nxui::GpuDevice& gpu, nxui::Renderer& r
             cancelAndClose();
     });
     addAction(static_cast<std::uint64_t>(nxui::Button::Y), [this]() {
-        if (m_adjusting)
-            resetActiveSlot();
+        if (m_adjusting) {
+            if (activeSlotIsCustom() && m_adjustLayer == 1 && !m_artSlots.empty()) {
+                auto& cs = m_artSlots[(size_t)std::clamp(m_artSlotIndex, 0, (int)m_artSlots.size() - 1)];
+                cs.logoScale = 0.28f; cs.logoFocusX = 0.5f; cs.logoFocusY = 0.5f;
+                markMultiDirty();
+            } else {
+                resetActiveSlot();
+            }
+        } else if (activeSlotIsCustom()) {
+            toggleLogoOverlay();
+        }
     });
     addAction(static_cast<std::uint64_t>(nxui::Button::X), [this]() {
         if (m_adjusting)
             toggleFit();
+        else if (activeSlotIsCustom())
+            cycleCustomSource(1);
     });
 }
 
@@ -403,6 +422,7 @@ void HeroCustomizeScreen::loadSourceTexture() {
     if (m_sourcePath.empty())
         return;
     m_sourceReady = m_source.loadFromFile(m_gpu, m_renderer, m_sourcePath, 960);
+    reloadLogoTexture();
 }
 
 void HeroCustomizeScreen::setPortraitSlot(bool portrait) {
@@ -468,7 +488,9 @@ void HeroCustomizeScreen::setArtSlot(int index) {
     m_portrait = slot.hero ? m_artHeroPortraitDrafts[(size_t)index] : m_landscape;
     m_sourceReady = false;
     m_source = nxui::Texture{};
+    m_adjustLayer = 0;
     loadSourceTexture();
+    m_adjustLayer = 0;
 }
 
 void HeroCustomizeScreen::cycleArtSlot(int delta) {
@@ -499,6 +521,73 @@ void HeroCustomizeScreen::markMultiDirty() {
     }
 }
 
+bool HeroCustomizeScreen::activeSlotIsCustom() const {
+    if (m_mode != Mode::Art || m_artSlots.empty()) return false;
+    const int i = std::clamp(m_artSlotIndex, 0, (int)m_artSlots.size() - 1);
+    return m_artSlots[(size_t)i].customSlot;
+}
+
+void HeroCustomizeScreen::reloadLogoTexture() {
+    m_logoReady = false;
+    m_logoSource = nxui::Texture{};
+    if (!activeSlotIsCustom() || m_artSlots.empty()) return;
+    const auto& cs = m_artSlots[(size_t)std::clamp(m_artSlotIndex, 0, (int)m_artSlots.size() - 1)];
+    if (!cs.logoOverlay || cs.logoOverlayPath.empty()) return;
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(cs.logoOverlayPath, ec)) return;
+    m_logoReady = m_logoSource.loadFromFile(m_gpu, m_renderer, cs.logoOverlayPath, 480);
+}
+
+std::string HeroCustomizeScreen::customSourceLabel(const std::string& key) const {
+    auto& i18n = nxui::I18n::instance();
+    if (key == "icon") return i18n.tr("game.artwork.icon", "图标");
+    if (key == "poster") return i18n.tr("game.steamgriddb.poster", "海报");
+    if (key == "gridwide") return i18n.tr("game.steamgriddb.poster_wide", "宽海报");
+    if (key == "hero") return i18n.tr("game.steamgriddb.hero", "头图");
+    if (key == "logo") return i18n.tr("game.steamgriddb.logo", "标志");
+    return i18n.tr("game.artwork.source_custom", "自定义");
+}
+
+void HeroCustomizeScreen::cycleCustomSource(int dir) {
+    if (!activeSlotIsCustom() || m_artSlots.empty()) return;
+    auto& cs = m_artSlots[(size_t)std::clamp(m_artSlotIndex, 0, (int)m_artSlots.size() - 1)];
+    struct Src { const char* key; std::string path; };
+    const std::uint64_t tid = m_titleId;
+    std::vector<Src> avail;
+    auto add = [&](const char* key, const std::string& path) {
+        std::error_code ec;
+        if (!path.empty() && std::filesystem::is_regular_file(path, ec))
+            avail.push_back({key, path});
+    };
+    if (SteamGridDbManager::hasGridSquare(tid)) add("icon", SteamGridDbManager::gridSquarePath(tid));
+    else add("icon", SteamGridDbManager::iconPath(tid));
+    add("poster", SteamGridDbManager::posterPath(tid));
+    add("gridwide", SteamGridDbManager::gridWidePath(tid));
+    add("hero", SteamGridDbManager::heroPath(tid));
+    add("logo", SteamGridDbManager::logoPath(tid));
+    if (avail.empty()) return;
+    int cur = -1;
+    for (int i = 0; i < (int)avail.size(); ++i) {
+        if (avail[(size_t)i].key == cs.customSourceKey || avail[(size_t)i].path == cs.path) { cur = i; break; }
+    }
+    int next = cur < 0 ? 0 : (cur + dir + (int)avail.size()) % (int)avail.size();
+    cs.customSourceKey = avail[(size_t)next].key;
+    cs.path = avail[(size_t)next].path;
+    m_sourcePath = cs.path;
+    loadSourceTexture();
+    markMultiDirty();
+}
+
+void HeroCustomizeScreen::toggleLogoOverlay() {
+    if (!activeSlotIsCustom() || m_artSlots.empty()) return;
+    auto& cs = m_artSlots[(size_t)std::clamp(m_artSlotIndex, 0, (int)m_artSlots.size() - 1)];
+    if (cs.logoOverlayPath.empty()) return;
+    cs.logoOverlay = !cs.logoOverlay;
+    if (!cs.logoOverlay) m_adjustLayer = 0;
+    reloadLogoTexture();
+    markMultiDirty();
+}
+
 void HeroCustomizeScreen::enterAdjust() {
     if (m_mode == Mode::Wallpaper) {
         const int i = std::clamp(m_wallpaperSlotIndex, 0, kWallpaperSlotCount - 1);
@@ -512,6 +601,7 @@ void HeroCustomizeScreen::enterAdjust() {
             return;
     }
     m_adjusting = true;
+    m_adjustLayer = 0;
     m_focus = FocusItem::Preview;
     m_touchPanActive = false;
     m_pinchActive = false;
@@ -1015,33 +1105,58 @@ void HeroCustomizeScreen::handleFrame(nxui::Input& input) {
             return;
         }
         bool moved = false;
+        auto& slot = activeSlot();
+        auto* custom = activeSlotIsCustom()
+            ? &m_artSlots[(size_t)std::clamp(m_artSlotIndex, 0, (int)m_artSlots.size() - 1)]
+            : nullptr;
+        const bool logoLayer = custom && custom->logoOverlay && m_adjustLayer == 1;
+        const float dt = 1.f / 60.f;
         constexpr float kDead = 0.22f;
         const float lx = input.leftStickX();
         const float ly = input.leftStickY();
         if (std::abs(lx) > kDead || std::abs(ly) > kDead) {
-            auto& slot = activeSlot();
-            // ~1.4 focus units/sec at full stick (was 0.55 — felt sluggish).
-            const float speed = 1.4f * (1.f / 60.f);
-            slot.focusX = std::clamp(slot.focusX + lx * speed, 0.f, 1.f);
-            slot.focusY = std::clamp(slot.focusY - ly * speed, 0.f, 1.f);
+            const float speed = 1.1f * dt;
+            if (logoLayer) {
+                custom->logoFocusX = std::clamp(custom->logoFocusX + lx * speed, 0.f, 1.f);
+                custom->logoFocusY = std::clamp(custom->logoFocusY - ly * speed, 0.f, 1.f);
+            } else {
+                slot.focusX = std::clamp(slot.focusX + lx * speed, 0.f, 1.f);
+                slot.focusY = std::clamp(slot.focusY - ly * speed, 0.f, 1.f);
+            }
             moved = true;
         }
-        // Right stick Y zooms (up = in).
+        auto applyScale = [&](float delta) {
+            if (logoLayer) custom->logoScale = std::clamp(custom->logoScale + delta, 0.05f, 1.f);
+            else slot.setActiveZoom(slot.activeZoom() + delta);
+        };
+        // Right stick Y scales/zooms (up = larger).
         const float ry = input.rightStickY();
         if (std::abs(ry) > kDead) {
-            auto& slot = activeSlot();
-            // ~2.2 zoom units/sec at full stick (was 0.9).
-            const float zoomSpeed = 2.2f * (1.f / 60.f);
-            slot.setActiveZoom(slot.activeZoom() + ry * zoomSpeed);
+            applyScale(ry * (logoLayer ? 0.35f : 1.3f) * dt);
             moved = true;
         }
-        // D-pad nudges while adjusting (held for continuous crawl).
-        auto& slot = activeSlot();
-        constexpr float n = 0.028f;
-        if (input.isHeld(nxui::Button::DLeft))  { slot.focusX = std::clamp(slot.focusX - n, 0.f, 1.f); moved = true; }
-        if (input.isHeld(nxui::Button::DRight)) { slot.focusX = std::clamp(slot.focusX + n, 0.f, 1.f); moved = true; }
-        if (input.isHeld(nxui::Button::DUp))    { slot.focusY = std::clamp(slot.focusY - n, 0.f, 1.f); moved = true; }
-        if (input.isHeld(nxui::Button::DDown))  { slot.focusY = std::clamp(slot.focusY + n, 0.f, 1.f); moved = true; }
+        // ZL/ZR fine scale.
+        const float fine = (input.isHeld(nxui::Button::ZR) ? 1.f : 0.f)
+                         - (input.isHeld(nxui::Button::ZL) ? 1.f : 0.f);
+        if (fine != 0.f) {
+            applyScale(fine * (logoLayer ? 0.05f : 0.18f) * dt);
+            moved = true;
+        }
+        // D-pad fine nudge (held for slow crawl).
+        constexpr float n = 0.007f;
+        auto nudge = [&](float dx, float dy) {
+            if (logoLayer) {
+                custom->logoFocusX = std::clamp(custom->logoFocusX + dx, 0.f, 1.f);
+                custom->logoFocusY = std::clamp(custom->logoFocusY + dy, 0.f, 1.f);
+            } else {
+                slot.focusX = std::clamp(slot.focusX + dx, 0.f, 1.f);
+                slot.focusY = std::clamp(slot.focusY + dy, 0.f, 1.f);
+            }
+        };
+        if (input.isHeld(nxui::Button::DLeft))  { nudge(-n, 0.f); moved = true; }
+        if (input.isHeld(nxui::Button::DRight)) { nudge(n, 0.f); moved = true; }
+        if (input.isHeld(nxui::Button::DUp))    { nudge(0.f, -n); moved = true; }
+        if (input.isHeld(nxui::Button::DDown))  { nudge(0.f, n); moved = true; }
         if (moved)
             markMultiDirty();
 
@@ -1058,7 +1173,8 @@ void HeroCustomizeScreen::handleFrame(nxui::Input& input) {
                 m_pinchActive = true;
                 m_pinchLastDist = dist;
             } else if (dist > 1.f) {
-                slot.setActiveZoom(slot.activeZoom() * (dist / m_pinchLastDist));
+                if (logoLayer) custom->logoScale = std::clamp(custom->logoScale * (dist / m_pinchLastDist), 0.05f, 1.f);
+                else slot.setActiveZoom(slot.activeZoom() * (dist / m_pinchLastDist));
                 m_pinchLastDist = dist;
                 markMultiDirty();
             }
@@ -1080,9 +1196,14 @@ void HeroCustomizeScreen::handleFrame(nxui::Input& input) {
                     const nxui::Rect art = previewArtRect(frame);
                     const float dx = (tx - m_touchLastX) / std::max(1.f, art.width);
                     const float dy = (ty - m_touchLastY) / std::max(1.f, art.height);
-                    // Drag the image with the finger (focus moves opposite).
-                    slot.focusX = std::clamp(slot.focusX - dx, 0.f, 1.f);
-                    slot.focusY = std::clamp(slot.focusY - dy, 0.f, 1.f);
+                    if (logoLayer) {
+                        custom->logoFocusX = std::clamp(custom->logoFocusX + dx, 0.f, 1.f);
+                        custom->logoFocusY = std::clamp(custom->logoFocusY + dy, 0.f, 1.f);
+                    } else {
+                        // Drag the image with the finger (focus moves opposite).
+                        slot.focusX = std::clamp(slot.focusX - dx, 0.f, 1.f);
+                        slot.focusY = std::clamp(slot.focusY - dy, 0.f, 1.f);
+                    }
                     m_touchLastX = tx;
                     m_touchLastY = ty;
                     markMultiDirty();
@@ -1287,6 +1408,21 @@ void HeroCustomizeScreen::onRender(nxui::Renderer& renderer) {
                 renderer.drawTextureSub(&m_source, src, dest, nxui::Color::white());
             }
         }
+    }
+    if (m_mode == Mode::Art && activeSlotIsCustom() && m_logoReady && m_logoSource.valid()
+        && !m_artSlots.empty()) {
+        const auto& cs = m_artSlots[(size_t)std::clamp(m_artSlotIndex, 0, (int)m_artSlots.size() - 1)];
+        if (cs.logoOverlay) {
+            const float lh = art.height * std::clamp(cs.logoScale, 0.05f, 1.f);
+            const float lw = lh * static_cast<float>(m_logoSource.width())
+                           / static_cast<float>(std::max(1, m_logoSource.height()));
+            const float cx = art.x + art.width * std::clamp(cs.logoFocusX, 0.f, 1.f);
+            const float cy = art.y + art.height * std::clamp(cs.logoFocusY, 0.f, 1.f);
+            renderer.drawTexture(&m_logoSource, {cx - lw * 0.5f, cy - lh * 0.5f, lw, lh},
+                                 nxui::Color::white());
+        }
+    }
+    if (m_sourceReady && m_source.valid()) {
     } else if (m_smallFont) {
         const std::string missing = m_mode == Mode::Wallpaper
             ? i18n.tr("themeshop.customize.wallpaper_missing", "No wallpaper yet")
@@ -1310,6 +1446,46 @@ void HeroCustomizeScreen::onRender(nxui::Renderer& renderer) {
     }
 
     // Fit/Fill: X in the universal legend while adjusting (no on-canvas pill).
+    if (m_smallFont) {
+        std::string status;
+        if (m_adjusting) {
+            const auto& cur = activeSlot();
+            if (activeSlotIsCustom() && m_adjustLayer == 1 && !m_artSlots.empty()) {
+                const auto& cs = m_artSlots[(size_t)std::clamp(m_artSlotIndex, 0, (int)m_artSlots.size() - 1)];
+                status = i18n.tr("game.artwork.adjust_layer_logo", "标志") + "  "
+                    + i18n.tr("game.artwork.adjust_size", "大小") + " "
+                    + std::to_string((int)std::lround(cs.logoScale * 100.f)) + "%  X "
+                    + std::to_string((int)std::lround(cs.logoFocusX * 100.f)) + "%  Y "
+                    + std::to_string((int)std::lround(cs.logoFocusY * 100.f)) + "%";
+            } else {
+                status = i18n.tr("game.artwork.adjust_layer_image", "图片") + "  "
+                    + i18n.tr("game.artwork.adjust_zoom", "缩放") + " "
+                    + std::to_string((int)std::lround(cur.activeZoom() * 100.f)) + "%  X "
+                    + std::to_string((int)std::lround(cur.focusX * 100.f)) + "%  Y "
+                    + std::to_string((int)std::lround(cur.focusY * 100.f)) + "%";
+            }
+            if (activeSlotIsCustom() && !m_artSlots.empty()) {
+                const auto& cs = m_artSlots[(size_t)std::clamp(m_artSlotIndex, 0, (int)m_artSlots.size() - 1)];
+                if (cs.logoOverlay)
+                    status += "   " + i18n.tr("game.artwork.adjust_layer_hint", "L 图片 / R 标志");
+                status += "   " + i18n.tr("game.artwork.adjust_fine_hint", "ZL/ZR 微调");
+            }
+        } else if (activeSlotIsCustom() && !m_artSlots.empty()) {
+            const auto& cs = m_artSlots[(size_t)std::clamp(m_artSlotIndex, 0, (int)m_artSlots.size() - 1)];
+            status = i18n.tr("game.artwork.source_label", "图片来源") + ": "
+                + customSourceLabel(cs.customSourceKey) + "  [X]";
+            if (!cs.logoOverlayPath.empty())
+                status += "   " + i18n.tr("game.artwork.logo_overlay_label", "叠加标志") + ": "
+                    + (cs.logoOverlay ? i18n.tr("settings.steamgriddb.state_on", "开")
+                                      : i18n.tr("settings.steamgriddb.state_off", "关")) + "  [Y]";
+        }
+        if (!status.empty()) {
+            const float sy = std::min(content.bottom() - 60.f, frame.bottom() + 8.f);
+            const float tw = m_smallFont->measure(status).x * 0.72f;
+            renderer.drawText(status, {content.x + (content.width - tw) * 0.5f, sy},
+                              m_smallFont, m_theme->textPrimary, 0.72f);
+        }
+    }
 
     drawActionButton(renderer, saveButtonRect(content),
                      i18n.tr("button.save", "Save"),

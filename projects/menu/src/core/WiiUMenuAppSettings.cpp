@@ -11,6 +11,7 @@
 #include "widgets/AdaptiveIconLoad.hpp"
 #include "widgets/GlossyIcon.hpp"
 #include "DebugLog.hpp"
+#include "steamgriddb/ArtworkCompose.hpp"
 #include "PerfProbe.hpp"
 #ifdef SWITCHU_MENU
 #include "smi_commands.hpp"
@@ -1354,6 +1355,33 @@ void WiiUMenuApp::openParentCustomize(std::uint64_t titleId,
     openArtworkCustomize(titleId, {kind, 0, 0});
 }
 
+namespace {
+std::string composeSidecarPath(std::uint64_t titleId, int cols, int rows) {
+    return SteamGridDbManager::slotOverrideFilePath(titleId, cols, rows) + ".compose.json";
+}
+std::string sourcePathForKindKey(std::uint64_t titleId, const std::string& key) {
+    using M = SteamGridDbManager;
+    std::string p;
+    if (key == "icon") p = M::hasGridSquare(titleId) ? M::gridSquarePath(titleId) : M::iconPath(titleId);
+    else if (key == "poster") p = M::posterPath(titleId);
+    else if (key == "gridwide") p = M::gridWidePath(titleId);
+    else if (key == "hero") p = M::heroPath(titleId);
+    else if (key == "logo") p = M::logoPath(titleId);
+    std::error_code ec;
+    return (!p.empty() && std::filesystem::is_regular_file(p, ec)) ? p : std::string();
+}
+std::string kindKeyForPath(std::uint64_t titleId, const std::string& path) {
+    using M = SteamGridDbManager;
+    if (path.empty()) return {};
+    if (path == M::posterPath(titleId)) return "poster";
+    if (path == M::gridWidePath(titleId)) return "gridwide";
+    if (path == M::heroPath(titleId)) return "hero";
+    if (path == M::logoPath(titleId)) return "logo";
+    if (path == M::iconPath(titleId) || path == M::gridSquarePath(titleId)) return "icon";
+    return {};
+}
+} // namespace
+
 void WiiUMenuApp::openArtworkCustomize(std::uint64_t titleId,
                                        const ArtTarget& initial) {
     if (!m_heroCustomize || titleId == 0)
@@ -1446,6 +1474,12 @@ void WiiUMenuApp::openArtworkCustomize(std::uint64_t titleId,
                 }
                 slot.cols = span.cols;
                 slot.rows = span.rows;
+                slot.customSlot = true;
+                {
+                    const std::string lp = SteamGridDbManager::logoPath(titleId);
+                    std::error_code lec;
+                    if (std::filesystem::is_regular_file(lp, lec)) slot.logoOverlayPath = lp;
+                }
                 slot.presentation =
                     SteamGridDbManager::slotPresentation(titleId, span.cols, span.rows);
                 if (!SteamGridDbManager::hasSlotPresentation(titleId, span.cols, span.rows)) {
@@ -1460,6 +1494,38 @@ void WiiUMenuApp::openArtworkCustomize(std::uint64_t titleId,
                             slot.presentation =
                                 SteamGridDbManager::posterPresentation(titleId);
                     }
+                }
+                {
+                    std::ifstream cf(composeSidecarPath(titleId, span.cols, span.rows));
+                    if (cf) {
+                        try {
+                            nlohmann::json j;
+                            cf >> j;
+                            const std::string srcKey = j.value("source", std::string());
+                            const std::string srcPath = sourcePathForKindKey(titleId, srcKey);
+                            if (!srcPath.empty()) {
+                                slot.path = srcPath;
+                                slot.customSourceKey = srcKey;
+                            }
+                            if (j.contains("presentation") && j["presentation"].is_object()) {
+                                const auto& pj = j["presentation"];
+                                slot.presentation.fill = pj.value("fill", true);
+                                slot.presentation.focusX = pj.value("focusX", 0.5f);
+                                slot.presentation.focusY = pj.value("focusY", 0.5f);
+                                slot.presentation.zoomFill = pj.value("zoomFill", 1.f);
+                                slot.presentation.zoomFit = pj.value("zoomFit", 1.f);
+                            }
+                            slot.logoOverlay = j.value("logo", false);
+                            slot.logoScale = j.value("logoScale", 0.28f);
+                            slot.logoFocusX = j.value("logoFocusX", 0.5f);
+                            slot.logoFocusY = j.value("logoFocusY", 0.5f);
+                        } catch (...) {
+                        }
+                    }
+                }
+                if (slot.customSourceKey.empty()) {
+                    const std::string k = kindKeyForPath(titleId, slot.path);
+                    if (!k.empty()) slot.customSourceKey = k;
                 }
                 pushIf(std::move(slot));
             }
@@ -1570,6 +1636,52 @@ void WiiUMenuApp::openArtworkCustomize(std::uint64_t titleId,
                 if (i >= dirty.size() || !dirty[i] || artSlots[i].path.empty())
                     continue;
                 const auto& slot = artSlots[i];
+                if (slot.customSlot && slot.cols > 0 && slot.rows > 0) {
+                    if (i >= drafts.size()) continue;
+                    steamgriddb::compose::Params cp;
+                    cp.basePath = slot.path;
+                    cp.logoPath = slot.logoOverlayPath;
+                    cp.logoEnabled = slot.logoOverlay && !slot.logoOverlayPath.empty();
+                    cp.logoScale = slot.logoScale;
+                    cp.logoFocusX = slot.logoFocusX;
+                    cp.logoFocusY = slot.logoFocusY;
+                    cp.presentation = drafts[i];
+                    cp.cols = slot.cols;
+                    cp.rows = slot.rows;
+                    const std::string baked =
+                        SteamGridDbManager::slotOverrideFilePath(titleId, slot.cols, slot.rows) + ".bake.png";
+                    bool ok = steamgriddb::compose::bakeToPng(cp, baked);
+                    if (ok) {
+                        const auto parentKind = steamgriddb::slots::parentKindForSpan(slot.cols, slot.rows);
+                        const auto res = SteamGridDbManager::applyLocalFile(
+                            titleId, baked, parentKind, slot.cols, slot.rows);
+                        ok = res.success;
+                    }
+                    std::error_code bec;
+                    std::filesystem::remove(baked, bec);
+                    if (ok) {
+                        std::string key = slot.customSourceKey;
+                        if (key.empty()) key = kindKeyForPath(titleId, slot.path);
+                        nlohmann::json j;
+                        j["source"] = key;
+                        j["logo"] = cp.logoEnabled;
+                        j["logoScale"] = cp.logoScale;
+                        j["logoFocusX"] = cp.logoFocusX;
+                        j["logoFocusY"] = cp.logoFocusY;
+                        j["presentation"] = {
+                            {"fill", drafts[i].fill}, {"focusX", drafts[i].focusX},
+                            {"focusY", drafts[i].focusY}, {"zoomFill", drafts[i].zoomFill},
+                            {"zoomFit", drafts[i].zoomFit}};
+                        std::ofstream of(composeSidecarPath(titleId, slot.cols, slot.rows), std::ios::trunc);
+                        if (of) of << j.dump(2);
+                        const std::string overrideName =
+                            "slot_" + steamgriddb::slots::spanKey(slot.cols, slot.rows) + ".img";
+                        SteamGridDbManager::clearFileDecodeCaches(titleId, overrideName.c_str());
+                        any = true;
+                        onlyPoster = false;
+                    }
+                    continue;
+                }
                 if (slot.hero) {
                     if (i < drafts.size())
                         SteamGridDbManager::saveHeroPresentation(
@@ -6945,6 +7057,13 @@ void WiiUMenuApp::openConnectPcDialog() {
     body += ftpOn ? i18n.tr("settings.steamgriddb.state_on", "ON") : i18n.tr("settings.steamgriddb.state_off", "OFF");
     if (s_ftpStartFailed && !ftpOn)
         body += " - " + i18n.tr("settings.steamgriddb.ftp_start_failed", "failed to start, port 5000 may be busy");
+    if (ftpOn) {
+        const std::string ip = switchu::remote::localIp();
+        body += "\n";
+        body += i18n.tr("settings.steamgriddb.ftp_address_label", "FTP 地址：");
+        body += ip.empty() ? i18n.tr("settings.steamgriddb.ftp_address_unknown", "未知（请先连接 Wi-Fi/网络）")
+                           : (ip + ":5000");
+    }
     body += "\nMTP: ";
     body += mtpOn ? i18n.tr("settings.steamgriddb.state_on", "ON") : i18n.tr("settings.steamgriddb.state_off", "OFF");
     body += "\n";
