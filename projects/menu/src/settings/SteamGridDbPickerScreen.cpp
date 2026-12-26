@@ -885,17 +885,21 @@ void SteamGridDbPickerScreen::schedulePreviewBatch(
                 const std::size_t end = std::min(missUrls.size(), base + kChunk);
                 std::vector<std::string> chunkUrls(missUrls.begin() + base,
                                                    missUrls.begin() + end);
-                const auto items = themeshop::http::getBytesBatch(
+                auto items = themeshop::http::getBytesBatch(
                     chunkUrls, [cancel]() { return cancel->load(); }, 3);
                 for (std::size_t k = 0; k < chunkUrls.size(); ++k) {
                     const std::size_t reqIndex = miss[base + k];
-                    if (cancel->load() || reqs[reqIndex].state->cancelled.load())
+                    if (cancel->load() || reqs[reqIndex].state->cancelled.load()) {
+                        std::vector<std::uint8_t>().swap(items[k].bytes);
                         continue;
-                    if (!items[k].ok || items[k].bytes.empty())
-                        continue;
-                    writePreviewCache(reqs[reqIndex].url, items[k].bytes);
-                    reqs[reqIndex].state->image =
-                        decodePreview(items[k].bytes, canvasW, canvasH);
+                    }
+                    if (items[k].ok && !items[k].bytes.empty()) {
+                        writePreviewCache(reqs[reqIndex].url, items[k].bytes);
+                        reqs[reqIndex].state->image =
+                            decodePreview(items[k].bytes, canvasW, canvasH);
+                    }
+                    // Drop raw encoded bytes right after decoding this thumb.
+                    std::vector<std::uint8_t>().swap(items[k].bytes);
                 }
             }
             DebugLog::log("[picker] preview batch done");

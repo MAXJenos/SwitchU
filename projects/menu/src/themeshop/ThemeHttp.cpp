@@ -937,6 +937,7 @@ std::vector<BatchItem> getBytesBatch(const std::vector<std::string>& urls,
                 if (msg->data.result == CURLE_OK && status >= 200 && status < 300) {
                     item.ok = true;
                     item.bytes.assign(it->body.begin(), it->body.end());
+                    std::string().swap(it->body); // release raw body early
                 } else {
                     DebugLog::log("[themeshop] batch item failed rc=%d http=%ld index=%zu",
                                   static_cast<int>(msg->data.result), status,
@@ -969,10 +970,18 @@ std::vector<BatchItem> getBytesBatch(const std::vector<std::string>& urls,
     active.clear();
     curl_multi_cleanup(multi);
 
+    std::vector<bool> uniqueMoved(uniqueUrls.size(), false);
     for (std::size_t i = 0; i < urls.size(); ++i) {
         const int u = uniqueForInput[i];
-        if (u >= 0)
-            results[i] = uniqueResults[static_cast<std::size_t>(u)];
+        if (u < 0)
+            continue;
+        const std::size_t ui = static_cast<std::size_t>(u);
+        if (!uniqueMoved[ui]) {
+            results[i] = std::move(uniqueResults[ui]);
+            uniqueMoved[ui] = true;
+        } else {
+            results[i] = uniqueResults[ui];
+        }
     }
     return results;
 }
