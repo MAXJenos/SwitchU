@@ -186,6 +186,7 @@ namespace {
 std::atomic<bool> g_ftpRunning{false};
 int g_ftpListen=-1;
 Thread g_ftpThreadRaw{};
+std::mutex g_ftpMu;
 bool g_ftpThreadCreated=false;
 bool g_ftpSocketHeld=false;
 std::atomic<int> g_ftpClientFd{-1};
