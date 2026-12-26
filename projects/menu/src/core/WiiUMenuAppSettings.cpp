@@ -6930,46 +6930,38 @@ void WiiUMenuApp::openArtworkGameChooser() {
 #endif
 
 #ifdef SWITCHU_MENU
-// Settings -> Connect to PC: built-in LAN editor server (Wi-Fi or dock Ethernet).
-// No ftpd / MTP sysmodule needed: the menu itself serves the editor protocol.
+// Settings -> background FTP / MTP switches for the PC manager. Both keep
+// running while you browse the HOME desktop (live reload).
 void WiiUMenuApp::openConnectPcDialog() {
     if (!m_dialog) return;
     auto& i18n = nxui::I18n::instance();
     m_dialogReturnFocus = focusManager().current();
     m_audio.playSfx(Sfx::ModalShow);
-    auto serve = [this, &i18n](bool wired) {
-        std::string info;
-        if (!switchu::remote::start(info)) {
-            if (m_dialog) {
-                m_dialog->show(i18n.tr("settings.steamgriddb.connect_pc_title", "Connect to PC"),
-                               i18n.tr("settings.steamgriddb.connect_failed", "Could not start the editor server: ") + info,
-                               {{i18n.tr("button.ok", "OK"), []() {}, true}}, 0, {});
-                focusManager().setFocus(m_dialog.get());
-            }
-            return;
-        }
-        std::string msg = i18n.tr("settings.steamgriddb.connect_started",
-            "Editor server is running on port 8787. In the PC tool enter the Switch IP (shown in System Settings > Internet) and port 8787.");
-        msg += "\n";
-        msg += wired
-            ? i18n.tr("settings.steamgriddb.connect_wired_help",
-                      "Wired: place the Switch in the dock and connect an Ethernet cable to the same router as the PC.")
-            : i18n.tr("settings.steamgriddb.connect_wifi_help",
-                      "Wireless: connect the Switch and the PC to the same Wi-Fi / router.");
-        if (m_dialog) {
-            m_dialog->show(i18n.tr("settings.steamgriddb.connect_pc_title", "Connect to PC"), msg,
-                           {{i18n.tr("button.ok", "OK"), []() {}, true}}, 0, {});
-            focusManager().setFocus(m_dialog.get());
-        }
-    };
+    const bool ftpOn = switchu::remote::ftpRunning();
+    const bool mtpOn = switchu::usb::mtpConnected();
+    std::string body = i18n.tr("settings.steamgriddb.connect_status", "Background services for the PC manager:");
+    body += "\nFTP (port 5000): ";
+    body += ftpOn ? i18n.tr("settings.steamgriddb.state_on", "ON") : i18n.tr("settings.steamgriddb.state_off", "OFF");
+    body += "\nMTP: ";
+    body += mtpOn ? i18n.tr("settings.steamgriddb.state_on", "ON") : i18n.tr("settings.steamgriddb.state_off", "OFF");
+    body += "\n";
+    body += i18n.tr("settings.steamgriddb.connect_tips",
+        "FTP: connect with the PC tool or any FTP client to this Switch IP, port 5000, anonymous. MTP works with any MTP responder (DBI, Album MTP, SwitchU-MTP).");
     m_dialog->show(
         i18n.tr("settings.steamgriddb.connect_pc_title", "Connect to PC"),
-        i18n.tr("settings.steamgriddb.connect_pc_message",
-                "Choose how the Switch connects to the PC editor (built-in, no extra plugins):"),
+        body,
         {
-            {i18n.tr("settings.steamgriddb.connect_wifi", "Wireless (Wi-Fi)"), [serve]() { serve(false); }, true},
-            {i18n.tr("settings.steamgriddb.connect_wired", "Wired (Ethernet)"), [serve]() { serve(true); }, true},
-            {i18n.tr("button.cancel", "Cancel"), []() {}, true},
+            {ftpOn ? i18n.tr("settings.steamgriddb.ftp_off", "Turn FTP OFF")
+                   : i18n.tr("settings.steamgriddb.ftp_on", "Turn FTP ON"), [this, ftpOn]() {
+                if (ftpOn) switchu::remote::stopFtp(); else switchu::remote::startFtp();
+                openConnectPcDialog();
+            }, true},
+            {mtpOn ? i18n.tr("settings.steamgriddb.mtp_off", "Turn MTP OFF")
+                   : i18n.tr("settings.steamgriddb.mtp_on", "Turn MTP ON"), [this, mtpOn]() {
+                if (mtpOn) switchu::usb::mtpStop(); else switchu::usb::mtpStart();
+                openConnectPcDialog();
+            }, true},
+            {i18n.tr("button.close", "Close"), []() {}, true},
         }, 0, {});
     focusManager().setFocus(m_dialog.get());
 }

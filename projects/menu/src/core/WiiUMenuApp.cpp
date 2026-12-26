@@ -1558,6 +1558,7 @@ void WiiUMenuApp::onDestroy() {
     if (m_steamGridDbBrowseFuture.valid()) m_steamGridDbBrowseFuture.wait();
     if (m_steamGridDbApplyFuture.valid()) m_steamGridDbApplyFuture.wait();
     if (m_steamGridDbPicker) m_steamGridDbPicker->wait();
+    switchu::remote::stopFtp();
     switchu::remote::stop();
     themeshop::http::shutdown();
 
@@ -11328,6 +11329,33 @@ void WiiUMenuApp::finalizeRefresh() {
 #endif
 
 void WiiUMenuApp::onUpdate(float dt) {
+    // RemotePoll: detect external MTP/FTP changes to layout/folders/artwork.
+    {
+        static int remotePollTick = 0;
+        static std::int64_t mtLayout = 0, mtFolders = 0, mtArt = -1;
+        static std::uint64_t mtArtTid = 0;
+        if (++remotePollTick >= 90) {
+            remotePollTick = 0;
+            std::error_code ec;
+            auto mtime = [&](const std::string& p) -> std::int64_t {
+                auto t = std::filesystem::last_write_time("sdmc:/" + p, ec);
+                return ec ? 0 : static_cast<std::int64_t>(t.time_since_epoch().count());
+            };
+            std::int64_t l = mtime("config/SwitchU/layout.json");
+            std::int64_t f2 = mtime("config/SwitchU/folders.json");
+            std::uint64_t ftid = 0;
+            if (auto* cur = focusManager().current(); cur && cur->tag() == "glossy_icon")
+                ftid = static_cast<GlossyIcon*>(cur)->titleId();
+            std::int64_t a = 0;
+            if (ftid != 0) {
+                char b[64]; std::snprintf(b, sizeof(b), "config/SwitchU/steamgriddb/%016llX", (unsigned long long)ftid);
+                a = mtime(b);
+            }
+            if (mtLayout && (l != mtLayout || f2 != mtFolders)) switchu::remote::requestReload();
+            if (ftid == mtArtTid && mtArt >= 0 && a != mtArt) switchu::remote::requestReload();
+            mtLayout = l; mtFolders = f2; mtArtTid = ftid; mtArt = a;
+        }
+    }
     if (switchu::remote::consumeReload()) {
         loadMenuLayout();
         m_folderStore.load();

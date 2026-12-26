@@ -8,4 +8,7 @@ bool running();
 bool consumeReload();
 void requestReload();
 std::string localIp();
+bool startFtp();
+void stopFtp();
+bool ftpRunning();
 }

@@ -156,4 +156,109 @@ void stop(){ std::lock_guard<std::mutex> lk(g_mu); if(!g_running.exchange(false)
 bool running(){ return g_running.load(); }
 bool consumeReload(){ return g_reload.exchange(false); }
 void requestReload(){ g_reload.store(true); }
+
+namespace {
+std::atomic<bool> g_ftpRunning{false};
+int g_ftpListen=-1;
+std::thread g_ftpThread;
+std::string ftpSd(const std::string& arg, const std::string& cwd){
+    std::string rel = arg;
+    if(rel.empty()) rel=cwd;
+    else if(rel[0]!='/') rel = (cwd=="/"?"":cwd) + "/" + rel;
+    while(rel.size()>1 && rel.back()=='/') rel.pop_back();
+    if(rel.find("..")!=std::string::npos) return "";
+    return "sdmc:" + rel;
+}
+std::string ftpDirOf(const std::string& cwd,const std::string& arg){
+    std::string rel;
+    if(arg.empty()||arg=="/") rel="/";
+    else if(arg[0]=='/') rel=arg;
+    else rel=(cwd=="/"?"":cwd)+"/"+arg;
+    // normalize . and ..
+    std::vector<std::string> parts; std::string cur; for(char c:rel){ if(c=='/'){ if(!cur.empty()){ if(cur==".."){ if(!parts.empty()) parts.pop_back(); } else if(cur!=".") parts.push_back(cur); cur.clear(); } } else cur+=c; }
+    if(!cur.empty()){ if(cur==".."){ if(!parts.empty()) parts.pop_back(); } else if(cur!=".") parts.push_back(cur); }
+    std::string out="/"; for(size_t i=0;i<parts.size();++i){ if(i) out+="/"; out+=parts[i]; } return out;
+}
+void ftpReply(int fd,const std::string& line){ std::string s=line+"\r\n"; send(fd,s.data(),s.size(),0); }
+int ftpAcceptData(int lis){ int fd=accept(lis,nullptr,nullptr); return fd; }
+void ftpSession(int c){
+    std::string cwd="/"; int pasv=-1; char buf[2048];
+    ftpReply(c,"220 SwitchU FTP ready");
+    std::string acc;
+    while(true){
+        std::string line;
+        while(line.find('\n')==std::string::npos){
+            ssize_t n=recv(c,buf,sizeof(buf),0); if(n<=0) goto done; line.append(buf,(size_t)n);
+        }
+        { size_t nl=line.find('\n'); acc+=line.substr(0,nl); line=line.substr(nl+1); }
+        while(!line.empty() && line.find('\n')!=std::string::npos){ size_t nl=line.find('\n'); buf[0]=0; line=line.substr(nl+1); }
+        while(!acc.empty() && (acc.back()=='\r'||acc.back()=='\n')) acc.pop_back();
+        std::string cmd,arg; size_t sp=acc.find(' '); if(sp==std::string::npos){cmd=acc;} else {cmd=acc.substr(0,sp); arg=acc.substr(sp+1);} acc.clear();
+        for(auto&ch:cmd) ch=(char)std::toupper((unsigned char)ch);
+        std::string full=ftpSd(arg,cwd);
+        if(cmd=="USER"||cmd=="PASS"||cmd=="ACCT"||cmd=="TYPE"||cmd=="OPTS"||cmd=="NOOP"){ ftpReply(c,"200 OK"); }
+        else if(cmd=="SYST"){ ftpReply(c,"215 UNIX Type: L8"); }
+        else if(cmd=="FEAT"){ ftpReply(c,"211-Features:"); ftpReply(c," UTF8"); ftpReply(c,"211 End"); }
+        else if(cmd=="PWD"||cmd=="XPWD"){ ftpReply(c,"257 \""+cwd+"\" is current directory"); }
+        else if(cmd=="CWD"||cmd=="XCWD"){ std::string d=ftpDirOf(cwd,arg); std::error_code ec; if(d!="/" && !std::filesystem::is_directory(std::string("sdmc:")+d,ec)){ ftpReply(c,"550 No such directory"); } else { cwd=d; ftpReply(c,"250 OK"); } }
+        else if(cmd=="CDUP"){ cwd=ftpDirOf(cwd,".."); ftpReply(c,"250 OK"); }
+        else if(cmd=="PASV"||cmd=="EPSV"){
+            if(pasv>=0){ close(pasv); pasv=-1; }
+            pasv=socket(AF_INET,SOCK_STREAM,0); int one=1; setsockopt(pasv,SOL_SOCKET,SO_REUSEADDR,&one,sizeof(one));
+            sockaddr_in a{}; a.sin_family=AF_INET; a.sin_addr.s_addr=INADDR_ANY; a.sin_port=0;
+            if(bind(pasv,(sockaddr*)&a,sizeof(a))<0 || listen(pasv,1)<0){ close(pasv); pasv=-1; ftpReply(c,"425 Cannot open passive"); }
+            else { sockaddr_in b{}; socklen_t bl=sizeof(b); getsockname(pasv,(sockaddr*)&b,&bl); int port=ntohs(b.sin_port);
+                if(cmd=="EPSV") ftpReply(c,"229 Entering Extended Passive Mode (|||"+std::to_string(port)+"|)");
+                else { char ip[32]="127,0,0,1"; sockaddr_in peer{}; socklen_t pl=sizeof(peer); if(getpeername(c,(sockaddr*)&peer,&pl)==0){ unsigned v=ntohl(peer.sin_addr.s_addr); std::snprintf(ip,sizeof(ip),"%u,%u,%u,%u",(v>>24)&255,(v>>16)&255,(v>>8)&255,v&255);} ftpReply(c,std::string("227 Entering Passive Mode (")+ip+","+(std::to_string(port/256))+","+std::to_string(port%256)+")"); }
+            }
+        }
+        else if(cmd=="SIZE"){ std::error_code ec; if(full.empty()||!std::filesystem::is_regular_file(full,ec)) ftpReply(c,"550 Not a file"); else ftpReply(c,"213 "+std::to_string(std::filesystem::file_size(full,ec))); }
+        else if(cmd=="MLSD"){ // not implemented; tell client to use LIST
+            ftpReply(c,"500 MLSD unsupported");
+        }
+        else if(cmd=="LIST"||cmd=="NLST"){
+            if(pasv<0){ ftpReply(c,"425 Use PASV first"); continue; }
+            ftpReply(c,"150 Opening data connection"); int d=ftpAcceptData(pasv); close(pasv); pasv=-1;
+            if(d>=0){ std::error_code ec; if(!full.empty()&&std::filesystem::is_directory(full,ec)){
+                    for(auto& e: std::filesystem::directory_iterator(full,ec)){ std::string nm=e.path().filename().string(); bool dir=e.is_directory(ec); if(cmd=="NLST"){ std::string l=nm+"\r\n"; send(d,l.data(),l.size(),0);} else { char line[512]; std::snprintf(line,sizeof(line),"%s 1 owner group %10llu Jan 01 00:00 %s\r\n",dir?"drwxr-xr-x":"-rw-r--r--",(unsigned long long)(dir?0:e.file_size(ec)),nm.c_str()); send(d,line,strlen(line),0); } }
+                } else { std::string l=arg+"\r\n"; send(d,l.data(),l.size(),0); }
+                close(d); }
+            ftpReply(c,"226 Transfer complete");
+        }
+        else if(cmd=="RETR"){
+            if(pasv<0){ ftpReply(c,"425 Use PASV first"); continue; }
+            std::error_code ec; if(full.empty()||!std::filesystem::is_regular_file(full,ec)){ ftpReply(c,"550 File not found"); continue; }
+            ftpReply(c,"150 Opening data connection"); int d=ftpAcceptData(pasv); close(pasv); pasv=-1;
+            if(d>=0){ std::ifstream f(full,std::ios::binary); char b[32768]; while(f){ f.read(b,sizeof(b)); std::streamsize n=f.gcount(); if(n>0){ ssize_t off=0; while(off<n){ ssize_t w=send(d,b+off,(size_t)(n-off),0); if(w<=0)break; off+=w; } } } close(d); }
+            ftpReply(c,"226 Transfer complete");
+        }
+        else if(cmd=="STOR"){
+            if(pasv<0){ ftpReply(c,"425 Use PASV first"); continue; }
+            std::error_code ec; std::filesystem::create_directories(std::filesystem::path(full).parent_path(),ec);
+            ftpReply(c,"150 Opening data connection"); int d=ftpAcceptData(pasv); close(pasv); pasv=-1;
+            if(d>=0){ std::ofstream f(full,std::ios::binary|std::ios::trunc); ssize_t n; while((n=recv(d,buf,sizeof(buf),0))>0) f.write(buf,n); f.close(); close(d); }
+            requestReload(); ftpReply(c,"226 Transfer complete");
+        }
+        else if(cmd=="DELE"){ std::error_code ec; if(full.empty()||!std::filesystem::remove(full,ec)) ftpReply(c,"550 Delete failed"); else { requestReload(); ftpReply(c,"250 Deleted"); } }
+        else if(cmd=="MKD"||cmd=="XMKD"){ std::error_code ec; std::filesystem::create_directories(full,ec); ftpReply(c,"257 \"created\""); }
+        else if(cmd=="RMD"||cmd=="XRMD"){ std::error_code ec; std::filesystem::remove(full,ec); ftpReply(c,"250 Removed"); }
+        else if(cmd=="QUIT"){ ftpReply(c,"221 Bye"); break; }
+        else { ftpReply(c,"502 Command not implemented"); }
+    }
+done:
+    if(pasv>=0) close(pasv);
+    close(c);
+}
+void ftpLoop(){ while(g_ftpRunning.load()){ int c=accept(g_ftpListen,nullptr,nullptr); if(c<0){ if(!g_ftpRunning.load()) break; svcSleepThread(20000000ULL); continue; } ftpSession(c); } }
+}
+bool startFtp(){
+    if(g_ftpRunning.load()) return true;
+    if(R_FAILED(socketInitializeDefault())) return false;
+    int s=socket(AF_INET,SOCK_STREAM,0); if(s<0) return false; int one=1; setsockopt(s,SOL_SOCKET,SO_REUSEADDR,&one,sizeof(one));
+    sockaddr_in a{}; a.sin_family=AF_INET; a.sin_addr.s_addr=INADDR_ANY; a.sin_port=htons(5000);
+    if(bind(s,(sockaddr*)&a,sizeof(a))<0 || listen(s,4)<0){ close(s); return false; }
+    g_ftpListen=s; g_ftpRunning.store(true); g_ftpThread=std::thread(ftpLoop); return true;
+}
+void stopFtp(){ if(!g_ftpRunning.exchange(false)) return; if(g_ftpListen>=0){ shutdown(g_ftpListen,SHUT_RDWR); close(g_ftpListen); g_ftpListen=-1; } if(g_ftpThread.joinable()) g_ftpThread.join(); }
+bool ftpRunning(){ return g_ftpRunning.load(); }
 }

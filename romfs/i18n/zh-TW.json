@@ -556,7 +556,15 @@
       "connect_started": "編輯服務已啟動，連接埠 8787。請在電腦端工具填寫 Switch 的 IP 位址（可在 系統設定 → 網際網路 中查看）與連接埠 8787。",
       "connect_wifi_help": "無線：讓 Switch 和電腦連接同一個 Wi-Fi / 路由器。",
       "connect_wired_help": "有線：把 Switch 放入底座並接上網路線，與電腦在同一路由器下。",
-      "connect_failed": "無法啟動編輯服務："
+      "connect_failed": "無法啟動編輯服務：",
+      "connect_status": "電腦端背景服務狀態：",
+      "state_on": "已開啟",
+      "state_off": "已關閉",
+      "ftp_on": "開啟 FTP",
+      "ftp_off": "關閉 FTP",
+      "mtp_on": "開啟 MTP",
+      "mtp_off": "關閉 MTP",
+      "connect_tips": "FTP：電腦端工具或任意 FTP 用戶端填寫本機 Switch IP、連接埠 5000、匿名登入。MTP：支援任意 MTP 回應器（DBI、相冊 MTP、SwitchU-MTP 等）。"
     },
     "controllers": {
       "test": "測試輸入裝置",

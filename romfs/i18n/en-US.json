@@ -556,7 +556,15 @@
       "connect_started": "Editor server is running on port 8787. In the PC tool enter the Switch IP (shown in System Settings > Internet) and port 8787.",
       "connect_wifi_help": "Wireless: connect the Switch and the PC to the same Wi-Fi / router.",
       "connect_wired_help": "Wired: place the Switch in the dock and connect an Ethernet cable to the same router as the PC.",
-      "connect_failed": "Could not start the editor server: "
+      "connect_failed": "Could not start the editor server: ",
+      "connect_status": "Background services for the PC manager:",
+      "state_on": "ON",
+      "state_off": "OFF",
+      "ftp_on": "Turn FTP ON",
+      "ftp_off": "Turn FTP OFF",
+      "mtp_on": "Turn MTP ON",
+      "mtp_off": "Turn MTP OFF",
+      "connect_tips": "FTP: connect with the PC tool or any FTP client to this Switch IP, port 5000, anonymous. MTP works with any MTP responder (DBI, Album MTP, SwitchU-MTP)."
     },
     "controllers": {
       "test": "Test Input Devices",

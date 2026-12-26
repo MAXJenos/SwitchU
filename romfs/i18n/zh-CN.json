@@ -556,7 +556,15 @@
       "connect_started": "编辑服务已启动，端口 8787。请在电脑端工具填写 Switch 的 IP 地址（可在 系统设置 → 互联网 中查看）和端口 8787。",
       "connect_wifi_help": "无线：让 Switch 和电脑连接同一个 Wi-Fi / 路由器。",
       "connect_wired_help": "有线：把 Switch 放入底座并接上网线，与电脑在同一路由器下。",
-      "connect_failed": "无法启动编辑服务："
+      "connect_failed": "无法启动编辑服务：",
+      "connect_status": "电脑端后台服务状态：",
+      "state_on": "已开启",
+      "state_off": "已关闭",
+      "ftp_on": "开启 FTP",
+      "ftp_off": "关闭 FTP",
+      "mtp_on": "开启 MTP",
+      "mtp_off": "关闭 MTP",
+      "connect_tips": "FTP：电脑端工具或任意 FTP 客户端填写本机 Switch IP、端口 5000、匿名登录。MTP：支持任意 MTP 响应器（DBI、相册 MTP、SwitchU-MTP 等）。"
     },
     "controllers": {
       "test": "测试输入设备",
