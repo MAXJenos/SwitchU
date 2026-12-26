@@ -112,17 +112,6 @@ void writePreviewCache(const std::string& url, const std::vector<std::uint8_t>& 
                static_cast<std::streamsize>(bytes.size()));
 }
 
-// Escape hatch: creating sdmc:/config/SwitchU/disable_preview_batch restores
-// the old two-at-a-time single-connection preview loader.
-bool previewBatchDisabledByFlag() {
-    static const bool disabled = []() {
-        std::error_code ec;
-        return std::filesystem::exists(
-            "sdmc:/config/SwitchU/disable_preview_batch", ec);
-    }();
-    return disabled;
-}
-
 bool looksLikeTransportError(const std::string& message) {
     // SteamGridDB's transport errors surface as the localized clock/HTTPS hint.
     // Match it exactly so localization does not hide the transport banner.
@@ -927,9 +916,17 @@ void SteamGridDbPickerScreen::schedulePreview(std::size_t index) {
     previewCanvasSize(canvasW, canvasH);
     slot.future = m_threadPool.submit([state, url, canvasW, canvasH]() {
         try {
-            if (!state->cancelled.load())
-                state->image = decodePreview(themeshop::http::getBytes(url),
-                                             canvasW, canvasH);
+            if (state->cancelled.load()) return;
+            std::vector<std::uint8_t> bytes;
+            if (readPreviewCache(url, bytes) && !bytes.empty()) {
+                state->image = decodePreview(bytes, canvasW, canvasH);
+                return;
+            }
+            auto fetched = themeshop::http::getBytes(url, {}, {}, {}, false);
+            if (state->cancelled.load()) return;
+            if (!fetched.empty())
+                writePreviewCache(url, fetched);
+            state->image = decodePreview(fetched, canvasW, canvasH);
         } catch (...) {
         }
     });
@@ -1070,33 +1067,20 @@ void SteamGridDbPickerScreen::onUpdate(float dt) {
             }
         }
     } else if (!m_previewBatchFuture.valid()) {
-        if (previewBatchDisabledByFlag()) {
-            // Legacy path (kill switch file present).
-            int activeJobs = 0;
-            for (const auto& slot : m_slots)
-                if (slot.future.valid()) ++activeJobs;
-            for (int offset = 0; offset < pageSize && activeJobs < 2; ++offset) {
-                const int index = pageStart + offset;
-                if (index >= count) break;
-                auto& slot = m_slots[static_cast<std::size_t>(index)];
-                if (!slot.ready && !slot.failed && !slot.future.valid() && !slot.state) {
-                    schedulePreview(static_cast<std::size_t>(index));
-                    ++activeJobs;
-                }
+        // Sequential preview loading (proven stable on console). The disk
+        // cache in schedulePreview makes revisits instant; keep the original
+        // two-at-a-time worker cap to avoid underruns / console crashes.
+        int activeJobs = 0;
+        for (const auto& slot : m_slots)
+            if (slot.future.valid()) ++activeJobs;
+        for (int offset = 0; offset < pageSize && activeJobs < 2; ++offset) {
+            const int index = pageStart + offset;
+            if (index >= count) break;
+            auto& slot = m_slots[static_cast<std::size_t>(index)];
+            if (!slot.ready && !slot.failed && !slot.future.valid() && !slot.state) {
+                schedulePreview(static_cast<std::size_t>(index));
+                ++activeJobs;
             }
-        } else {
-            // SteamGridDB gallery: fetch the visible page as small parallel
-            // batches instead of two serialized previews at a time.
-            std::vector<std::size_t> pending;
-            for (int offset = 0; offset < pageSize; ++offset) {
-                const int index = pageStart + offset;
-                if (index >= count) break;
-                auto& slot = m_slots[static_cast<std::size_t>(index)];
-                if (!slot.ready && !slot.failed && !slot.future.valid() && !slot.state)
-                    pending.push_back(static_cast<std::size_t>(index));
-            }
-            if (!pending.empty())
-                schedulePreviewBatch(pending);
         }
     }
 }
