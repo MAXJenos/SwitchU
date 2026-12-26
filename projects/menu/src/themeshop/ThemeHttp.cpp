@@ -766,6 +766,19 @@ std::uint64_t performUtcUnixTime(const themeshop::http::AbortCheck& shouldAbort)
     throw std::runtime_error(lastError);
 }
 
+struct BatchTransfer {
+    CURL* easy = nullptr;
+    std::string body;
+    std::size_t uniqueIndex = 0;
+};
+
+size_t batchWriteCb(char* ptr, size_t size, size_t nmemb, void* userdata) {
+    const size_t n = size * nmemb;
+    if (userdata)
+        static_cast<std::string*>(userdata)->append(ptr, n);
+    return n;
+}
+
 } // namespace
 
 namespace themeshop::http {
@@ -807,6 +820,154 @@ std::vector<std::uint8_t> getBytes(const std::string& url,
                                    const AbortCheck& shouldAbort,
                                    bool allowParallel) {
     return performBytes(url, headers, onProgress, shouldAbort, allowParallel);
+}
+
+std::vector<BatchItem> getBytesBatch(const std::vector<std::string>& urls,
+                                     const AbortCheck& shouldAbort,
+                                     int maxParallel) {
+    std::vector<BatchItem> results(urls.size());
+    if (urls.empty())
+        return results;
+
+    // Deduplicate identical URLs (common with shared thumbnails) while keeping
+    // an index map back to the caller's order.
+    std::vector<std::string> uniqueUrls;
+    std::vector<int> uniqueForInput(urls.size(), -1);
+    for (std::size_t i = 0; i < urls.size(); ++i) {
+        int existing = -1;
+        for (std::size_t u = 0; u < uniqueUrls.size(); ++u) {
+            if (uniqueUrls[u] == urls[i]) {
+                existing = static_cast<int>(u);
+                break;
+            }
+        }
+        if (existing < 0) {
+            existing = static_cast<int>(uniqueUrls.size());
+            uniqueUrls.push_back(urls[i]);
+        }
+        uniqueForInput[i] = existing;
+    }
+
+    std::lock_guard<std::mutex> lk(g_themeHttpMutex);
+    if (!initializeRuntimeLocked()) {
+        DebugLog::log("[themeshop] batch download skipped: HTTP runtime unavailable");
+        return results;
+    }
+    try {
+        ensureInternetConnectionReady(uniqueUrls.front());
+    } catch (...) {
+        DebugLog::log("[themeshop] batch download skipped: internet not ready");
+        return results;
+    }
+
+    maxParallel = std::clamp(maxParallel, 1, 8);
+    CURLM* multi = curl_multi_init();
+    if (!multi)
+        return results;
+    const std::string userAgent = std::string("SwitchU/") + SWITCHU_VERSION;
+    std::vector<BatchItem> uniqueResults(uniqueUrls.size());
+    // std::list keeps element addresses stable so WRITEDATA pointers stay valid
+    // while other transfers finish and are erased.
+    std::list<BatchTransfer> active;
+    std::size_t nextUrl = 0;
+
+    auto startOne = [&](std::size_t uidx) {
+        // Build in place so the WRITEDATA pointer stays valid for the whole
+        // transfer (moving the string would dangle it).
+        active.emplace_back();
+        BatchTransfer& transfer = active.back();
+        transfer.uniqueIndex = uidx;
+        transfer.easy = curl_easy_init();
+        if (!transfer.easy) {
+            active.pop_back();
+            return false;
+        }
+        transfer.body.reserve(64 * 1024);
+        CURL* easy = transfer.easy;
+        curl_easy_setopt(easy, CURLOPT_URL, uniqueUrls[uidx].c_str());
+        curl_easy_setopt(easy, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(easy, CURLOPT_MAXREDIRS, 5L);
+        curl_easy_setopt(easy, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 12L);
+        curl_easy_setopt(easy, CURLOPT_TIMEOUT, 120L);
+        curl_easy_setopt(easy, CURLOPT_LOW_SPEED_LIMIT, 512L);
+        curl_easy_setopt(easy, CURLOPT_LOW_SPEED_TIME, 25L);
+        curl_easy_setopt(easy, CURLOPT_IPRESOLVE, (long)CURL_IPRESOLVE_V4);
+        curl_easy_setopt(easy, CURLOPT_USERAGENT, userAgent.c_str());
+        curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, batchWriteCb);
+        curl_easy_setopt(easy, CURLOPT_WRITEDATA, &transfer.body);
+        applyProxyOption(easy);
+        if (curl_multi_add_handle(multi, easy) != CURLM_OK) {
+            curl_easy_cleanup(easy);
+            active.pop_back();
+            return false;
+        }
+        return true;
+    };
+
+    while (nextUrl < uniqueUrls.size()
+           && static_cast<int>(active.size()) < maxParallel) {
+        if (!startOne(nextUrl))
+            uniqueResults[nextUrl].ok = false;
+        ++nextUrl;
+    }
+
+    while (!active.empty()) {
+        if (isAbortRequested(shouldAbort))
+            break;
+        curl_multi_perform(multi, nullptr);
+        int msgsLeft = 0;
+        while (CURLMsg* msg = curl_multi_info_read(multi, &msgsLeft)) {
+            if (msg->msg != CURLMSG_DONE)
+                continue;
+            CURL* handle = msg->easy_handle;
+            for (auto it = active.begin(); it != active.end(); ++it) {
+                if (it->easy != handle)
+                    continue;
+                long status = 0;
+                curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &status);
+                BatchItem& item = uniqueResults[it->uniqueIndex];
+                if (msg->data.result == CURLE_OK && status >= 200 && status < 300) {
+                    item.ok = true;
+                    item.bytes.assign(it->body.begin(), it->body.end());
+                } else {
+                    DebugLog::log("[themeshop] batch item failed rc=%d http=%ld index=%zu",
+                                  static_cast<int>(msg->data.result), status,
+                                  it->uniqueIndex);
+                }
+                curl_multi_remove_handle(multi, handle);
+                curl_easy_cleanup(handle);
+                active.erase(it);
+                break;
+            }
+            while (nextUrl < uniqueUrls.size()
+                   && static_cast<int>(active.size()) < maxParallel) {
+                if (!startOne(nextUrl))
+                    uniqueResults[nextUrl].ok = false;
+                ++nextUrl;
+            }
+        }
+        if (!active.empty()) {
+            int numfds = 0;
+            curl_multi_wait(multi, nullptr, 0, 100, &numfds);
+        }
+    }
+
+    for (auto& transfer : active) {
+        if (transfer.easy) {
+            curl_multi_remove_handle(multi, transfer.easy);
+            curl_easy_cleanup(transfer.easy);
+        }
+    }
+    active.clear();
+    curl_multi_cleanup(multi);
+
+    for (std::size_t i = 0; i < urls.size(); ++i) {
+        const int u = uniqueForInput[i];
+        if (u >= 0)
+            results[i] = uniqueResults[static_cast<std::size_t>(u)];
+    }
+    return results;
 }
 
 std::string getText(const std::string& url,

@@ -132,6 +132,7 @@ private:
     void refreshLocalFiles();
     bool canCycleKind() const;
     void schedulePreview(std::size_t index);
+    void schedulePreviewBatch(const std::vector<std::size_t>& indices);
     void moveSelection(int dx, int dy);
     void activateSelection();
     void goBack();
@@ -179,6 +180,12 @@ private:
     int m_slotRows = 0;
     SteamGridDbManager::ArtworkKind m_destKind = SteamGridDbManager::ArtworkKind::None;
     std::vector<std::future<void>> m_retiredFutures;
+    // Batched gallery preview downloads: one worker fetches the visible page's
+    // thumbnails in parallel (curl_multi) and decodes them into slot states.
+    std::future<void> m_previewBatchFuture;
+    std::vector<std::size_t> m_previewBatchSlots;
+    std::shared_ptr<std::atomic<bool>> m_previewBatchCancel;
+    std::uint64_t m_previewBatchGeneration = 0;
     std::array<nxui::Rect, 18> m_visibleRects{};
     // Square destinations (Icon row, Current 2x2) show Icon | 1x1 | Files.
     std::array<nxui::Rect, 3> m_tabRects{};

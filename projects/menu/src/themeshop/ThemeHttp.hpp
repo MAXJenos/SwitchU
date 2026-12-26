@@ -25,6 +25,17 @@ std::vector<std::uint8_t> getBytes(const std::string& url,
                                    const AbortCheck& shouldAbort = {},
                                    bool allowParallel = false);
 
+struct BatchItem {
+    bool ok = false;
+    std::vector<std::uint8_t> bytes;
+};
+
+/// Download several URLs concurrently (curl_multi, one thread). Order matches
+/// `urls`. Failed items keep ok=false. Never throws.
+std::vector<BatchItem> getBytesBatch(const std::vector<std::string>& urls,
+                                     const AbortCheck& shouldAbort = {},
+                                     int maxParallel = 6);
+
 std::string getText(const std::string& url,
                     const std::list<std::string>& headers = {},
                     const AbortCheck& shouldAbort = {});

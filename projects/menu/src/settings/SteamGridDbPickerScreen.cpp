@@ -15,8 +15,10 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <initializer_list>
 #include <utility>
 #include <vector>
@@ -65,6 +67,48 @@ std::vector<std::string> wrapLines(nxui::Font* font, const std::string& text,
     if (!line.empty() || lines.empty())
         lines.push_back(line);
     return lines;
+}
+
+// Raw preview-thumbnail cache so revisiting a title/kind is instant and
+// offline-friendly. Keyed by URL hash; safe to delete the folder anytime.
+constexpr const char* kPreviewCacheDir = "sdmc:/config/SwitchU/cache/sgdb_previews";
+
+std::string previewCachePath(const std::string& url) {
+    std::uint64_t hash = 1469598103934665603ull;
+    for (unsigned char c : url) {
+        hash ^= static_cast<std::uint64_t>(c);
+        hash *= 1099511628211ull;
+    }
+    char name[64]{};
+    std::snprintf(name, sizeof(name), "%s/%016llX.bin", kPreviewCacheDir,
+                  static_cast<unsigned long long>(hash));
+    return name;
+}
+
+bool readPreviewCache(const std::string& url, std::vector<std::uint8_t>& out) {
+    std::ifstream file(previewCachePath(url), std::ios::binary);
+    if (!file.is_open())
+        return false;
+    file.seekg(0, std::ios::end);
+    const std::streamoff size = file.tellg();
+    if (size <= 0 || size > 8 * 1024 * 1024)
+        return false;
+    file.seekg(0, std::ios::beg);
+    out.resize(static_cast<std::size_t>(size));
+    file.read(reinterpret_cast<char*>(out.data()), size);
+    return file.gcount() == size;
+}
+
+void writePreviewCache(const std::string& url, const std::vector<std::uint8_t>& bytes) {
+    if (bytes.empty())
+        return;
+    std::error_code ec;
+    std::filesystem::create_directories(kPreviewCacheDir, ec);
+    std::ofstream file(previewCachePath(url), std::ios::binary | std::ios::trunc);
+    if (!file.is_open())
+        return;
+    file.write(reinterpret_cast<const char*>(bytes.data()),
+               static_cast<std::streamsize>(bytes.size()));
 }
 
 bool looksLikeTransportError(const std::string& message) {
@@ -660,6 +704,8 @@ void SteamGridDbPickerScreen::hide() {
     m_gameMatches.clear();
     m_searchQuery.clear();
     setVisible(false);
+    if (m_previewBatchCancel)
+        m_previewBatchCancel->store(true);
     for (auto& slot : m_slots)
         if (slot.state) slot.state->cancelled.store(true);
     for (auto& slot : m_localSlots)
@@ -689,6 +735,8 @@ void SteamGridDbPickerScreen::goBack() {
 }
 
 void SteamGridDbPickerScreen::wait() {
+    if (m_previewBatchCancel)
+        m_previewBatchCancel->store(true);
     for (auto& slot : m_slots) {
         if (slot.state) slot.state->cancelled.store(true);
         if (slot.future.valid()) slot.future.wait();
@@ -696,6 +744,12 @@ void SteamGridDbPickerScreen::wait() {
     for (auto& slot : m_localSlots) {
         if (slot.state) slot.state->cancelled.store(true);
         if (slot.future.valid()) slot.future.wait();
+    }
+    if (m_previewBatchFuture.valid()) {
+        m_previewBatchFuture.wait();
+        m_previewBatchFuture = std::future<void>();
+        m_previewBatchSlots.clear();
+        m_previewBatchCancel.reset();
     }
     for (auto& future : m_retiredFutures)
         if (future.valid()) future.wait();
@@ -745,6 +799,12 @@ SteamGridDbPickerScreen::DecodedImage SteamGridDbPickerScreen::decodePreview(
 }
 
 void SteamGridDbPickerScreen::schedulePreviews() {
+    if (m_previewBatchCancel)
+        m_previewBatchCancel->store(true);
+    if (m_previewBatchFuture.valid())
+        m_retiredFutures.push_back(std::move(m_previewBatchFuture));
+    m_previewBatchSlots.clear();
+    m_previewBatchCancel.reset();
     const std::size_t count = std::min(m_result.candidates.size(), m_slots.size());
     for (std::size_t i = 0; i < m_slots.size(); ++i) {
         auto& slot = m_slots[i];
@@ -752,11 +812,69 @@ void SteamGridDbPickerScreen::schedulePreviews() {
         if (slot.future.valid())
             m_retiredFutures.push_back(std::move(slot.future));
         slot.state.reset();
+        slot.future = std::future<void>();
         slot.ready = false;
         slot.failed = i >= count;
         if (i >= count) continue;
         slot.candidate = m_result.candidates[i];
     }
+}
+
+void SteamGridDbPickerScreen::schedulePreviewBatch(
+        const std::vector<std::size_t>& indices) {
+    if (indices.empty()) return;
+    struct Req {
+        std::string url;
+        std::shared_ptr<DecodeState> state;
+    };
+    int canvasW = 240, canvasH = 112;
+    previewCanvasSize(canvasW, canvasH);
+    auto cancel = std::make_shared<std::atomic<bool>>(false);
+    std::vector<Req> reqs;
+    reqs.reserve(indices.size());
+    for (const std::size_t idx : indices) {
+        if (idx >= m_slots.size()) continue;
+        auto& slot = m_slots[idx];
+        slot.generation = m_generation;
+        slot.state = std::make_shared<DecodeState>();
+        // Always prefer SGDB thumbs for the gallery — full art is only fetched on Apply.
+        const std::string url = slot.candidate.thumbnailUrl.empty()
+            ? slot.candidate.url
+            : slot.candidate.thumbnailUrl;
+        reqs.push_back({url, slot.state});
+    }
+    if (reqs.empty()) return;
+    m_previewBatchCancel = cancel;
+    m_previewBatchSlots = indices;
+    m_previewBatchGeneration = m_generation;
+    m_previewBatchFuture = m_threadPool.submit([reqs, cancel, canvasW, canvasH]() {
+        // Disk cache first (SD read); only misses go to the network.
+        std::vector<std::size_t> miss;
+        std::vector<std::string> missUrls;
+        for (std::size_t i = 0; i < reqs.size(); ++i) {
+            if (cancel->load() || reqs[i].state->cancelled.load())
+                continue;
+            std::vector<std::uint8_t> cached;
+            if (readPreviewCache(reqs[i].url, cached) && !cached.empty()) {
+                reqs[i].state->image = decodePreview(cached, canvasW, canvasH);
+                continue;
+            }
+            miss.push_back(i);
+            missUrls.push_back(reqs[i].url);
+        }
+        if (missUrls.empty())
+            return;
+        const auto items = themeshop::http::getBytesBatch(
+            missUrls, [cancel]() { return cancel->load(); }, 6);
+        for (std::size_t k = 0; k < miss.size(); ++k) {
+            if (cancel->load() || reqs[miss[k]].state->cancelled.load())
+                continue;
+            if (!items[k].ok || items[k].bytes.empty())
+                continue;
+            writePreviewCache(reqs[miss[k]].url, items[k].bytes);
+            reqs[miss[k]].state->image = decodePreview(items[k].bytes, canvasW, canvasH);
+        }
+    });
 }
 
 void SteamGridDbPickerScreen::schedulePreview(std::size_t index) {
@@ -855,6 +973,27 @@ void SteamGridDbPickerScreen::onUpdate(float dt) {
         m_retiredFutures.pop_back();
     }
 
+    // Batch preview download finished: hand each decoded slot a ready future
+    // so the existing one-upload-per-frame loop picks them up smoothly.
+    if (m_previewBatchFuture.valid()
+        && m_previewBatchFuture.wait_for(std::chrono::seconds(0))
+            == std::future_status::ready) {
+        try { m_previewBatchFuture.get(); } catch (...) {}
+        m_previewBatchFuture = std::future<void>();
+        if (m_previewBatchGeneration == m_generation) {
+            for (const std::size_t idx : m_previewBatchSlots) {
+                if (idx >= m_slots.size()) continue;
+                auto& slot = m_slots[idx];
+                if (!slot.state) continue;
+                std::promise<void> ready;
+                ready.set_value();
+                slot.future = ready.get_future();
+            }
+        }
+        m_previewBatchSlots.clear();
+        m_previewBatchCancel.reset();
+    }
+
     const bool local = m_source == Source::Files;
     if (local) syncLocalPage();
     auto& slotArray = local ? m_localSlots : m_slots;
@@ -877,25 +1016,37 @@ void SteamGridDbPickerScreen::onUpdate(float dt) {
         ++uploads;
     }
 
-    // Network/decode work is intentionally limited. Launching all eighteen
-    // previews at once saturated the shared worker pool and caused audible
-    // underruns while navigating the gallery.
-    int activeJobs = 0;
-    for (const auto& slot : slotArray)
-        if (slot.future.valid()) ++activeJobs;
     const int count = artworkCount();
     const int pageSize = perPage();
     const int pageStart = count > 0 ? (m_selected / pageSize) * pageSize : 0;
-    for (int offset = 0; offset < pageSize && activeJobs < 2; ++offset) {
-        const int index = pageStart + offset;
-        if (index >= count) break;
-        const std::size_t slotIndex = local ? (std::size_t)offset : (std::size_t)index;
-        auto& slot = slotArray[slotIndex];
-        if (!slot.ready && !slot.failed && !slot.future.valid() && !slot.state) {
-            if (local) scheduleLocalThumb(slotIndex);
-            else schedulePreview(slotIndex);
-            ++activeJobs;
+    if (local) {
+        // Local SD thumbnails: keep the old two-at-a-time cap.
+        int activeJobs = 0;
+        for (const auto& slot : slotArray)
+            if (slot.future.valid()) ++activeJobs;
+        for (int offset = 0; offset < pageSize && activeJobs < 2; ++offset) {
+            const int index = pageStart + offset;
+            if (index >= count) break;
+            const std::size_t slotIndex = static_cast<std::size_t>(offset);
+            auto& slot = slotArray[slotIndex];
+            if (!slot.ready && !slot.failed && !slot.future.valid() && !slot.state) {
+                scheduleLocalThumb(slotIndex);
+                ++activeJobs;
+            }
         }
+    } else if (!m_previewBatchFuture.valid()) {
+        // SteamGridDB gallery: fetch the whole visible page as one parallel
+        // batch (6 connections) instead of two serialized previews at a time.
+        std::vector<std::size_t> pending;
+        for (int offset = 0; offset < pageSize; ++offset) {
+            const int index = pageStart + offset;
+            if (index >= count) break;
+            auto& slot = m_slots[static_cast<std::size_t>(index)];
+            if (!slot.ready && !slot.failed && !slot.future.valid() && !slot.state)
+                pending.push_back(static_cast<std::size_t>(index));
+        }
+        if (!pending.empty())
+            schedulePreviewBatch(pending);
     }
 }
 

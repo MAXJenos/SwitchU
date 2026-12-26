@@ -15,6 +15,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -696,6 +697,139 @@ bool probeGameHasArtwork(const std::string& apiKey, long long gameId,
 
 } // namespace
 
+// ---------------------------------------------------------------------------
+// Browse / search result cache (memory + SD). Searching one title used to cost
+// a dozen sequential HTTPS round trips; results for the same query/kind (or
+// game id/kind) barely change, so remember them for a week.
+// ---------------------------------------------------------------------------
+namespace {
+
+constexpr const char* kBrowseCacheDir = "sdmc:/config/SwitchU/cache/sgdb_browse";
+constexpr std::int64_t kBrowseCacheTtlSec = 7 * 24 * 3600;
+
+std::string browseCacheKey(const std::string& raw) {
+    std::uint64_t hash = 1469598103934665603ull;
+    for (unsigned char c : raw) {
+        hash ^= static_cast<std::uint64_t>(c);
+        hash *= 1099511628211ull;
+    }
+    char name[64]{};
+    std::snprintf(name, sizeof(name), "%s/%016llX.json", kBrowseCacheDir,
+                  static_cast<unsigned long long>(hash));
+    return name;
+}
+
+std::string makeBrowseCacheKey(SteamGridDbManager::ArtworkKind kind,
+                               const std::string& query) {
+    std::string q;
+    q.reserve(query.size());
+    for (unsigned char c : query) {
+        if (!std::isspace(c))
+            q.push_back(static_cast<char>(std::tolower(c)));
+    }
+    return "b|" + std::to_string(static_cast<int>(kind)) + "|" + q;
+}
+
+std::string makeGameCacheKey(SteamGridDbManager::ArtworkKind kind, long long gameId) {
+    return "g|" + std::to_string(static_cast<int>(kind)) + "|" + std::to_string(gameId);
+}
+
+nlohmann::json browseResultToJson(const SteamGridDbManager::BrowseResult& result) {
+    nlohmann::json root;
+    root["savedAt"] = static_cast<long long>(std::time(nullptr));
+    root["success"] = result.success;
+    root["kind"] = static_cast<int>(result.kind);
+    root["gameId"] = result.gameId;
+    root["gameName"] = result.gameName;
+    root["matchScore"] = result.matchScore;
+    nlohmann::json matches = nlohmann::json::array();
+    for (const auto& m : result.gameMatches) {
+        matches.push_back({{"id", m.id}, {"name", m.name}, {"score", m.score}});
+    }
+    root["gameMatches"] = std::move(matches);
+    nlohmann::json candidates = nlohmann::json::array();
+    for (const auto& c : result.candidates) {
+        candidates.push_back({{"id", c.id},
+                              {"url", c.url},
+                              {"thumb", c.thumbnailUrl},
+                              {"width", c.width},
+                              {"height", c.height}});
+    }
+    root["candidates"] = std::move(candidates);
+    return root;
+}
+
+void browseResultFromJson(const nlohmann::json& json,
+                          SteamGridDbManager::BrowseResult& out) {
+    out.success = json.value("success", false);
+    out.gameId = json.value("gameId", 0LL);
+    out.gameName = json.value("gameName", std::string());
+    out.matchScore = json.value("matchScore", 0.f);
+    out.gameMatches.clear();
+    if (json.contains("gameMatches") && json["gameMatches"].is_array()) {
+        for (const auto& m : json["gameMatches"]) {
+            if (!m.is_object()) continue;
+            SteamGridDbManager::GameMatch match;
+            match.id = m.value("id", 0LL);
+            match.name = m.value("name", std::string());
+            match.score = m.value("score", 0.f);
+            if (match.id != 0 && !match.name.empty())
+                out.gameMatches.push_back(std::move(match));
+        }
+    }
+    out.candidates.clear();
+    if (json.contains("candidates") && json["candidates"].is_array()) {
+        for (const auto& c : json["candidates"]) {
+            if (!c.is_object()) continue;
+            SteamGridDbManager::Candidate candidate;
+            candidate.id = c.value("id", 0LL);
+            candidate.url = c.value("url", std::string());
+            candidate.thumbnailUrl = c.value("thumb", candidate.url);
+            candidate.width = c.value("width", 0);
+            candidate.height = c.value("height", 0);
+            if (!candidate.url.empty())
+                out.candidates.push_back(std::move(candidate));
+        }
+    }
+}
+
+bool loadBrowseCache(const std::string& key, SteamGridDbManager::BrowseResult& out) {
+    std::ifstream file(browseCacheKey(key), std::ios::binary);
+    if (!file.is_open())
+        return false;
+    try {
+        nlohmann::json json;
+        file >> json;
+        const long long savedAt = json.value("savedAt", 0LL);
+        const long long now = static_cast<long long>(std::time(nullptr));
+        if (savedAt <= 0 || now - savedAt > kBrowseCacheTtlSec)
+            return false;
+        if (!json.value("success", false))
+            return false;
+        browseResultFromJson(json, out);
+        return out.success && (!out.candidates.empty() || !out.gameMatches.empty());
+    } catch (...) {
+        return false;
+    }
+}
+
+void saveBrowseCache(const std::string& key,
+                     const SteamGridDbManager::BrowseResult& result) {
+    if (!result.success || (result.candidates.empty() && result.gameMatches.empty()))
+        return;
+    try {
+        std::error_code ec;
+        std::filesystem::create_directories(kBrowseCacheDir, ec);
+        std::ofstream file(browseCacheKey(key), std::ios::binary | std::ios::trunc);
+        if (!file.is_open())
+            return;
+        file << browseResultToJson(result).dump();
+    } catch (...) {
+    }
+}
+
+} // namespace
+
 SteamGridDbManager::~SteamGridDbManager() {
     cancelAndWait();
 }
@@ -712,6 +846,20 @@ SteamGridDbManager::BrowseResult SteamGridDbManager::browse(
         result.error = nxui::I18n::instance().tr(
             "settings.steamgriddb.error_invalid_search", "Invalid SteamGridDB search");
         return result;
+    }
+    const std::string cacheKey = makeBrowseCacheKey(kind, result.query);
+    {
+        BrowseResult cached;
+        if (loadBrowseCache(cacheKey, cached)) {
+            cached.titleId = titleId;
+            cached.title = title;
+            cached.query = result.query;
+            cached.kind = kind;
+            cached.error.clear();
+            DebugLog::log("[steamgriddb] browse cache hit '%s' kind=%d",
+                          result.query.c_str(), static_cast<int>(kind));
+            return cached;
+        }
     }
 
     const std::list<std::string> headers = {
@@ -755,23 +903,42 @@ SteamGridDbManager::BrowseResult SteamGridDbManager::browse(
                 "No sufficiently close game match for '{query}'",
                 {{"{query}", result.query}}));
 
-        // Probe ranked games for the requested artwork kind so empty SteamGridDB
-        // entries never reach the picker. Sequential — Theme HTTP is mutexed and
-        // Switch curl + many std::async workers was returning empty bodies.
-        {
-            std::vector<GameMatch> withArt;
-            withArt.reserve(ranked.size());
-            for (const auto& match : ranked) {
-                bool keep = true;
-                try {
-                    keep = probeGameHasArtwork(apiKey, match.id, kind);
-                } catch (...) {
-                    keep = true;
-                }
-                if (keep)
-                    withArt.push_back(match);
+        // Do NOT probe every ranked game for the requested artwork kind: that
+        // was up to twelve sequential HTTPS round trips and made search feel
+        // stuck on slow links. Only a clear auto-open winner is verified;
+        // ambiguous searches return the ranked list immediately so the user can
+        // pick a game (browseGame then loads its artwork in one request).
+        const std::string noArtworkText = nxui::I18n::instance().tr(
+            "settings.steamgriddb.error_no_artwork", "No artwork available");
+        int attempts = 0;
+        while (!ranked.empty()) {
+            const bool clearWinner = ranked.size() == 1
+                || (ranked.front().score >= 0.92f
+                    && ranked.front().score >= ranked[1].score + 0.08f);
+            if (!clearWinner || attempts >= 3)
+                break;
+            ++attempts;
+            result.gameMatches = ranked;
+            result.matchScore = ranked.front().score;
+            // browseGame fetches exactly the artwork list the old probe used, so
+            // one request both verifies and loads the candidates.
+            auto artwork = browseGame(apiKey, titleId, title, result.query, kind,
+                                      ranked.front().id, ranked.front().name);
+            if (artwork.success) {
+                // Keep the list available for B→games when search was ambiguous-but-clear.
+                if (ranked.size() > 1)
+                    artwork.gameMatches = ranked;
+                artwork.matchScore = ranked.front().score;
+                saveBrowseCache(cacheKey, artwork);
+                return artwork;
             }
-            ranked = std::move(withArt);
+            if (artwork.error != noArtworkText) {
+                // Transport / API failure — surface it instead of pretending the
+                // game simply has no artwork.
+                return artwork;
+            }
+            // Clear winner has no art for this kind — try the next candidate.
+            ranked.erase(ranked.begin());
         }
         if (ranked.empty())
             throw std::runtime_error(trFormat(
@@ -781,25 +948,10 @@ SteamGridDbManager::BrowseResult SteamGridDbManager::browse(
 
         result.gameMatches = ranked;
         result.matchScore = ranked.front().score;
-
-        // Only auto-open artwork when one game clearly wins. Otherwise the
-        // picker shows the ranked game list so the user can drill down.
-        const bool clearWinner = ranked.size() == 1
-            || (ranked.front().score >= 0.92f
-                && ranked.front().score >= ranked[1].score + 0.08f);
-        if (!clearWinner) {
-            result.success = true;
-            result.error.clear();
-            return result;
-        }
-
-        auto artwork = browseGame(apiKey, titleId, title, result.query, kind,
-                                  ranked.front().id, ranked.front().name);
-        // Keep the list available for B→games when search was ambiguous-but-clear.
-        if (ranked.size() > 1)
-            artwork.gameMatches = ranked;
-        artwork.matchScore = ranked.front().score;
-        return artwork;
+        result.success = true;
+        result.error.clear();
+        saveBrowseCache(cacheKey, result);
+        return result;
     } catch (const std::exception& ex) {
         result.error = friendlySteamGridDbTransportError(ex.what() ? ex.what() : "");
         DebugLog::log("[steamgriddb] browse '%s' failed: %s",
@@ -823,6 +975,23 @@ SteamGridDbManager::BrowseResult SteamGridDbManager::browseGame(
         result.error = nxui::I18n::instance().tr(
             "settings.steamgriddb.error_invalid_game", "Invalid SteamGridDB game");
         return result;
+    }
+    const std::string cacheKey = makeGameCacheKey(kind, gameId);
+    {
+        BrowseResult cached;
+        if (loadBrowseCache(cacheKey, cached)) {
+            cached.titleId = titleId;
+            cached.title = title;
+            cached.query = result.query;
+            cached.kind = kind;
+            cached.gameId = gameId;
+            if (!result.gameName.empty())
+                cached.gameName = result.gameName;
+            cached.error.clear();
+            DebugLog::log("[steamgriddb] browseGame cache hit gameId=%lld kind=%d",
+                          gameId, static_cast<int>(kind));
+            return cached;
+        }
     }
 
     const std::list<std::string> headers = {
@@ -852,6 +1021,7 @@ SteamGridDbManager::BrowseResult SteamGridDbManager::browseGame(
             throw std::runtime_error(nxui::I18n::instance().tr(
                 "settings.steamgriddb.error_no_artwork", "No artwork available"));
         result.success = true;
+        saveBrowseCache(cacheKey, result);
     } catch (const std::exception& ex) {
         result.error = friendlySteamGridDbTransportError(ex.what() ? ex.what() : "");
         DebugLog::log("[steamgriddb] browseGame id=%lld failed: %s",
