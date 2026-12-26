@@ -187,6 +187,29 @@ public class FtpClient implements Closeable {
         if (!fin.startsWith("226") && !fin.startsWith("250")) throw new IOException(fin);
     }
 
+    public void stor(String path, InputStream in) throws IOException {
+        int idx = path.lastIndexOf('/');
+        if (idx > 0) ensureDirs(path.substring(0, idx));
+        Socket d = openData();
+        String r = cmd("STOR " + pFor(path));
+        if (!r.startsWith("150") && !r.startsWith("125")) {
+            try { d.close(); } catch (Exception ignored) {}
+            throw new IOException(r);
+        }
+        try {
+            OutputStream os = d.getOutputStream();
+            byte[] buf = new byte[32768];
+            int n;
+            while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+            os.flush();
+            try { os.close(); } catch (Exception ignored) {}
+        } finally {
+            try { d.close(); } catch (Exception ignored) {}
+        }
+        String fin = resp();
+        if (!fin.startsWith("226") && !fin.startsWith("250")) throw new IOException(fin);
+    }
+
     public void dele(String path) throws IOException {
         String r = cmd("DELE " + pFor(path));
         if (!r.startsWith("250") && !r.startsWith("200")) throw new IOException(r);

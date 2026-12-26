@@ -1,5 +1,7 @@
 package com.switchu.pcmanager;
 
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 
@@ -13,6 +15,11 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 public class Bridge {
     private FtpClient ftp;
@@ -159,10 +166,21 @@ public class Bridge {
             if (ftp == null) return "ERR:not connected";
             String[] fk = fileFor(kind);
             if (fk == null) return "ERR:unknown kind";
-            byte[] data = httpBytes(url, apiKey);
-            if (data.length == 0) return "ERR:下载失败";
-            return writeArt(tid, title, kind, fk, data, gid, gname, cid, query);
-        } catch (Exception e) {
+            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(120000);
+            c.setRequestProperty("User-Agent", "SwitchU-Android/1");
+            int code = c.getResponseCode();
+            if (code < 200 || code >= 300) { c.disconnect(); throw new Exception("HTTP " + code); }
+            try {
+                ftp.stor(BASE + tid + "/" + fk[0], c.getInputStream());
+            } finally {
+                c.disconnect();
+            }
+            return writeMeta(tid, title, kind, fk, gid, gname, cid, query);
+        } catch (Throwable e) {
+            try { if (ftp != null) { ftp.close(); } } catch (Throwable ignored) {}
+            ftp = null;
             return "ERR:" + (e.getMessage() == null ? e.toString() : e.getMessage());
         }
     }
@@ -175,16 +193,78 @@ public class Bridge {
             if (fk == null) return "ERR:unknown kind";
             byte[] data = Base64.decode(b64, Base64.DEFAULT);
             if (data.length == 0) return "ERR:图片为空";
-            return writeArt(tid, title, kind, fk, data, "", "", "", query);
-        } catch (Exception e) {
+            ftp.stor(BASE + tid + "/" + fk[0], data);
+            return writeMeta(tid, title, kind, fk, "", "", "", query);
+        } catch (Throwable e) {
+            try { if (ftp != null) { ftp.close(); } } catch (Throwable ignored) {}
+            ftp = null;
             return "ERR:" + (e.getMessage() == null ? e.toString() : e.getMessage());
         }
     }
 
-    private String writeArt(String tid, String title, String kind, String[] fk, byte[] data,
-                            String gid, String gname, String cid, String query) throws Exception {
+    private static boolean isDmca(byte[] b) {
+        try {
+            BitmapFactory.Options opt = new BitmapFactory.Options();
+            opt.inSampleSize = 8;
+            Bitmap bm = BitmapFactory.decodeByteArray(b, 0, b.length, opt);
+            if (bm == null) return true;
+            int w = Math.min(96, bm.getWidth());
+            int h = Math.min(96, bm.getHeight());
+            Bitmap sm = Bitmap.createScaledBitmap(bm, w, h, false);
+            int[] px = new int[w * h];
+            sm.getPixels(px, 0, w, 0, 0, w, h);
+            int n = px.length, dark = 0, colored = 0, pink = 0;
+            for (int p : px) {
+                int r = (p >> 16) & 255, g = (p >> 8) & 255, bl = p & 255;
+                int mx = Math.max(r, Math.max(g, bl));
+                if (mx < 45) dark++;
+                else { colored++; if (r > 90 && bl > 40 && g < r * 0.7) pink++; }
+            }
+            boolean dmca = n > 0 && dark * 100 / n > 75 && colored > 0
+                    && colored * 100 / n < 35 && pink * 100 / Math.max(1, colored) > 55;
+            bm.recycle();
+            if (sm != bm) sm.recycle();
+            return dmca;
+        } catch (Throwable e) {
+            return true;
+        }
+    }
+
+    @JavascriptInterface
+    public String fetchThumbs(String urlsJson) {
+        try {
+            JSONArray arr = new JSONArray(urlsJson);
+            final Map<String, String> out = new ConcurrentHashMap<>();
+            ExecutorService pool = Executors.newFixedThreadPool(8);
+            for (int i = 0; i < arr.length(); i++) {
+                final String u = arr.optString(i, "");
+                if (u.isEmpty()) continue;
+                pool.submit(new Runnable() {
+                    @Override public void run() {
+                        String val = "";
+                        try {
+                            byte[] b = httpBytes(u, "");
+                            if (b.length > 0 && !isDmca(b))
+                                val = Base64.encodeToString(b, Base64.NO_WRAP);
+                        } catch (Throwable ignored) {
+                        }
+                        out.put(u, val);
+                    }
+                });
+            }
+            pool.shutdown();
+            pool.awaitTermination(90, TimeUnit.SECONDS);
+            JSONObject o = new JSONObject();
+            for (Map.Entry<String, String> e : out.entrySet()) o.put(e.getKey(), e.getValue());
+            return o.toString();
+        } catch (Throwable e) {
+            return "ERR:" + e;
+        }
+    }
+
+    private String writeMeta(String tid, String title, String kind, String[] fk,
+                             String gid, String gname, String cid, String query) throws Exception {
         String dir = BASE + tid;
-        ftp.stor(dir + "/" + fk[0], data);
         JSONObject meta = new JSONObject();
         try {
             byte[] prev = ftp.retr(dir + "/metadata.json");

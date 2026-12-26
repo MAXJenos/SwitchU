@@ -174,7 +174,7 @@ const FILES = {icon:"icon.img", poster:"poster.img", gridWide:"gridwide.img", he
 const FLAGS = {icon:["icon","selectedIconId"], poster:["poster","selectedPosterId"], gridWide:["gridWide","selectedGridWideId"], hero:["hero","selectedHeroId"], logo:["logo","selectedLogoId"]};
 const BASE = "config/SwitchU/steamgriddb/";
 const state = { m:false, apps:[], existing:{}, visible:[], sel:null, selname:"", kind:"icon", gid:0, gname:"", artTid:null,
-  cands:[], selcand:null, candsCache:{}, matches:[], thumbCache:{}, thumbPending:{}, thumbQueue:[], thumbRunning:false,
+  cands:[], selcand:null, candsCache:{}, matches:[], thumbCache:{}, thumbPending:{}, thumbQueue:[], thumbRunning:false, thumbData:{},
   appGen:0, artGen:0, searchGen:0, stripGen:0, scanGen:0, progToken:0, view:"games" };
 const $ = id => document.getElementById(id);
 
@@ -274,7 +274,7 @@ function connect(){
       const b64=jcall(SU.ftpReadBase64("config/SwitchU/applist.bin"));
       const apps=parseApps(b64bytes(b64));
       state.m=true; state.apps=apps; state.existing={}; state.sel=null; state.selname=""; state.artTid=null; state.gid=0; state.gname="";
-      state.cands=[]; state.selcand=null; state.candsCache={}; state.thumbCache={}; state.thumbPending={}; state.thumbQueue=[];
+      state.cands=[]; state.selcand=null; state.candsCache={}; state.thumbCache={}; state.thumbPending={}; state.thumbQueue=[]; state.thumbData={};
       $("connChip").textContent="已连接"; $("connChip").classList.add("on");
       showGames(); renderRows();
       if(!apps.length){ err("已连接，但没有读取到游戏列表"); progIdle(); return; }
@@ -488,15 +488,17 @@ function startSearch(tid, gen){
 function pickMatch(){
   const ms=$("match"); if(ms.selectedIndex<0 || ms.selectedIndex>=state.matches.length) return;
   const m=state.matches[ms.selectedIndex];
+  $("grid").innerHTML=""; state.cands=[]; state.selcand=null; progBusy("加载图片");
   loadArt(m[1], m[0], keyVal(), state.sel, state.appGen);
 }
 
 function loadArt(gid,gname,key,tid,gen){
   if(!key){ err("请先填写 SteamGridDB API Key"); return; }
   if(!tid) return;
-  const kind=state.kind; const ck=tid+"_"+kind;
+  const kind=state.kind; const ck=tid+"_"+kind+"_"+gid;
   state.gid=gid; state.gname=gname; state.artTid=tid;
-  if(state.candsCache[ck]){ renderArt(state.candsCache[ck]); return; }
+  if(state.candsCache[ck]){ state.cands=state.candsCache[ck]; renderArt(state.candsCache[ck]); return; }
+  $("grid").innerHTML=""; state.cands=[]; state.selcand=null;
   state.artGen++; const ag=state.artGen; progBusy("获取图片列表");
   setTimeout(async()=>{
     try{
@@ -543,25 +545,46 @@ function loadArt(gid,gname,key,tid,gen){
   },10);
 }
 
-function renderArt(cands){
+async function renderArt(cands){
   state.cands=cands; state.selcand=null;
   const grid=$("grid"); grid.innerHTML="";
   $("gridWrap").scrollTop=0;
   if(!cands.length){ progIdle(); msg("没有图片"); return; }
-  msg(cands.length+" 张图片（无上限）");
-  let done=0; const total=cands.length; progDet(0,total,"加载预览");
+  const urls=[]; const seen={};
+  cands.forEach(c=>{ const u=c.thumb||c.url; if(!seen[u] && !(u in state.thumbData)){ seen[u]=1; urls.push(u); } });
+  let fetched=0;
+  if(urls.length){ progDet(0,urls.length,"下载预览"); }
+  for(let i=0;i<urls.length;i+=24){
+    const batch=urls.slice(i,i+24);
+    try{
+      const mp=JSON.parse(jcall(SU.fetchThumbs(JSON.stringify(batch))));
+      batch.forEach(u=>{ const b64=mp[u]||""; state.thumbData[u] = b64 ? b64ToDataUrl(b64) : null; });
+    }catch(e){ batch.forEach(u=>{ state.thumbData[u]=null; }); }
+    fetched+=batch.length;
+    if(urls.length) progDet(fetched,urls.length,"下载预览");
+    await sleep0();
+  }
+  const valid=cands.filter(c=>state.thumbData[c.thumb||c.url]);
+  state.cands=valid;
+  renderTiles(valid);
+}
+function renderTiles(cands){
+  const grid=$("grid"); grid.innerHTML="";
+  if(!cands.length){ progIdle(); msg("图片均已下架或无法加载"); return; }
+  msg(cands.length+" 张可用图片（无上限）");
+  let done=0; const total=cands.length; progDet(0,total,"图片预览");
   cands.forEach((c,i)=>{
     const tile=document.createElement("div"); tile.className="tile"; tile.dataset.idx=i;
     let finished=false;
-    const finish=(ok)=>{ if(finished) return; finished=true; done++; progDet(done,total,"加载预览"); if(done>=total) progDone(ok?"预览加载完成":"预览部分失败"); };
+    const finish=(ok)=>{ if(finished) return; finished=true; done++; progDet(done,total,"图片预览"); if(done>=total) progDone(ok?"预览加载完成":"预览部分失败"); };
     const img=new Image();
     img.onload=()=>finish(true);
     img.onerror=()=>{ tile.innerHTML='<div class="err">加载失败</div>'; const cp=document.createElement("div"); cp.className="cap"; cp.textContent=c.w+"×"+c.h; tile.appendChild(cp); finish(false); };
-    img.src=c.thumb; tile.appendChild(img);
+    img.src=state.thumbData[c.thumb||c.url]; tile.appendChild(img);
     const cap=document.createElement("div"); cap.className="cap"; cap.textContent=c.w+"×"+c.h; tile.appendChild(cap);
     tile.onclick=()=>{
       state.selcand=c; document.querySelectorAll(".tile.sel").forEach(t=>t.classList.remove("sel"));
-      tile.classList.add("sel"); msg("已选第 "+(i+1)+" 张 · 点右下角“应用选中”");
+      tile.classList.add("sel"); msg("已选第 "+(i+1)+" 张 · 点底部“应用选中”");
     };
     grid.appendChild(tile);
   });
@@ -584,7 +607,9 @@ function applyKind(target){
   msg("正在应用为 "+lbl+"..."); progBusy("应用为 "+lbl);
   setTimeout(()=>{
     try{ jcall(SU.applyArt(tid,title,target,c.url,String(gid||0),gname,String(c.cid||0),query,key)); }
-    catch(e){ err("应用失败: "+e.message); progIdle(); return; }
+    catch(e){ err("应用失败: "+e.message); progIdle(); try{ alert("应用失败: "+e.message); }catch(_){}
+      setTimeout(()=>{ try{ jcall(SU.ftpConnect($("host").value.trim(), $("port").value.trim())); state.m=true; }catch(_){ } },20);
+      return; }
     const ks=state.existing[tid]||[];
     if(ks.indexOf(target)<0) state.existing[tid]=KIND_ORDER.filter(k=>k===target||ks.indexOf(k)>=0);
     delete state.thumbCache[tid+"_"+target];
@@ -609,7 +634,9 @@ function onLocalFile(ev){
     const tid=state.sel, title=state.selname, query=$("query").value.trim();
     setTimeout(()=>{
       try{ jcall(SU.applyLocal(tid,title,target,b64,query)); }
-      catch(e){ err("应用失败: "+e.message); progIdle(); return; }
+      catch(e){ err("应用失败: "+e.message); progIdle(); try{ alert("应用失败: "+e.message); }catch(_){}
+        setTimeout(()=>{ try{ jcall(SU.ftpConnect($("host").value.trim(), $("port").value.trim())); state.m=true; }catch(_){ } },20);
+        return; }
       const ks=state.existing[tid]||[];
       if(ks.indexOf(target)<0) state.existing[tid]=KIND_ORDER.filter(k=>k===target||ks.indexOf(k)>=0);
       delete state.thumbCache[tid+"_"+target]; delete state.thumbPending[tid+"_"+target];
