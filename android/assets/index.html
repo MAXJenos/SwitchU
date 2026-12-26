@@ -583,8 +583,8 @@ async function renderArt(cands){
   flush();
   let fetched=0;
   if(urls.length) progDet(0,urls.length,"下载预览");
-  for(let i=0;i<urls.length;i+=24){
-    const batch=urls.slice(i,i+24);
+  for(let i=0;i<urls.length;i+=48){
+    const batch=urls.slice(i,i+48);
     try{
       const mp=JSON.parse(jcall(SU.fetchThumbs(JSON.stringify(batch))));
       batch.forEach(u=>{ const b64=mp[u]||""; state.thumbData[u] = b64 ? b64ToDataUrl(b64) : null; });

@@ -235,7 +235,7 @@ public class Bridge {
         try {
             JSONArray arr = new JSONArray(urlsJson);
             final Map<String, String> out = new ConcurrentHashMap<>();
-            ExecutorService pool = Executors.newFixedThreadPool(8);
+            ExecutorService pool = Executors.newFixedThreadPool(24);
             for (int i = 0; i < arr.length(); i++) {
                 final String u = arr.optString(i, "");
                 if (u.isEmpty()) continue;
@@ -253,7 +253,7 @@ public class Bridge {
                 });
             }
             pool.shutdown();
-            pool.awaitTermination(90, TimeUnit.SECONDS);
+            pool.awaitTermination(120, TimeUnit.SECONDS);
             JSONObject o = new JSONObject();
             for (Map.Entry<String, String> e : out.entrySet()) o.put(e.getKey(), e.getValue());
             return o.toString();
