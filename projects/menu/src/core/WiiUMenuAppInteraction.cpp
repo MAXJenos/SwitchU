@@ -4633,26 +4633,13 @@ void WiiUMenuApp::wireGlobalActions() {
         if (cur)
             cur->activate();
     });
-#ifdef SWITCHU_DEBUG_UI
-    root.addAction(static_cast<uint64_t>(nxui::Button::Minus), [this]() {
-        if (m_navigator.route() == switchu::navigation::Route::ControllerTest)
-            return;
-        if (handleAccessibilityToggleCombo())
-            return;
-        // Solo Minus still arms ChangeView from onUpdateAwake; debug overlay
-        // stays an immediate chord-safe toggle for developers.
-        if (homeChordHasCompanions(app().input(), nxui::Button::Minus))
-            return;
-        m_showDebugOverlay = !m_showDebugOverlay;
-        DebugLog::log("[debug] ImGui overlay toggled: %d", m_showDebugOverlay ? 1 : 0);
-    });
-#else
+    // Debug overlay stays disabled: Minus is for ChangeView (and delete-page hold),
+    // never a developer ImGui window.
     root.addAction(static_cast<uint64_t>(nxui::Button::Minus), [this]() {
         if (m_navigator.route() == switchu::navigation::Route::ControllerTest)
             return;
         handleAccessibilityToggleCombo();
     });
-#endif
 #ifdef SWITCHU_HOMEBREW
     root.addAction(static_cast<uint64_t>(nxui::Button::Plus), [this]() {
         if (m_navigator.route() == switchu::navigation::Route::ControllerTest)
