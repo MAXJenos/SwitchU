@@ -428,6 +428,7 @@ void Renderer::flush() {
     if (m_curShader == ShaderProgram::Basic) {
         FsUniforms fs = {};
         fs.useTexture = m_texturing ? 1 : 0;
+        fs.param1 = m_basicGrayscale;
         auto fsUboAddr = m_gpu.nextFsUboGpuAddr(slot);
         cmd.pushConstants(fsUboAddr, GpuDevice::FS_UBO_SIZE,
                           0, sizeof(int32_t) * 4, &fs);
@@ -1020,6 +1021,46 @@ void Renderer::drawTextureSubRounded(const Texture* tex, const Rect& src,
                       std::min(radius, std::min(dest.width, dest.height) * 0.5f),
                       tint,
                       Rect{src.x / tw, src.y / th, src.width / tw, src.height / th});
+}
+
+void Renderer::drawTextureGrayscale(const Texture* tex, const Rect& dest, const Color& tint) {
+    if (!tex) return;
+    flush();
+    m_basicGrayscale = 1.f;
+    drawTexture(tex, dest, tint);
+    flush();
+    m_basicGrayscale = 0.f;
+}
+
+void Renderer::drawTextureSubGrayscale(const Texture* tex, const Rect& src,
+                                       const Rect& dest, const Color& tint) {
+    if (!tex) return;
+    flush();
+    m_basicGrayscale = 1.f;
+    drawTextureSub(tex, src, dest, tint);
+    flush();
+    m_basicGrayscale = 0.f;
+}
+
+void Renderer::drawTextureRoundedGrayscale(const Texture* tex, const Rect& dest,
+                                           float radius, const Color& tint) {
+    if (!tex) return;
+    flush();
+    m_basicGrayscale = 1.f;
+    drawTextureRounded(tex, dest, radius, tint);
+    flush();
+    m_basicGrayscale = 0.f;
+}
+
+void Renderer::drawTextureSubRoundedGrayscale(const Texture* tex, const Rect& src,
+                                              const Rect& dest, float radius,
+                                              const Color& tint) {
+    if (!tex) return;
+    flush();
+    m_basicGrayscale = 1.f;
+    drawTextureSubRounded(tex, src, dest, radius, tint);
+    flush();
+    m_basicGrayscale = 0.f;
 }
 
 void Renderer::drawText(const std::string& text, const Vec2& pos, Font* font,

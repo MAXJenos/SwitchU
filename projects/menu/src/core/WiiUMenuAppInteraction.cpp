@@ -3543,11 +3543,10 @@ void WiiUMenuApp::bindGameOptionsFolderControls(std::uint64_t titleId, bool rail
                 pushFolderState();
                 return;
             }
-            if (!member && m_folderStore.membershipCount(
-                    titleId, m_config.separatePortraitLayout) <= 1) {
-                pushFolderState();
-                return;
-            }
+            // Removing the title's ONLY location (it is not on HOME) is now
+            // allowed: it returns to HOME by default instead of being blocked.
+            const bool onlyLocation = !member && m_folderStore.membershipCount(
+                titleId, m_config.separatePortraitLayout) <= 1;
             // Keep Landscape/Portrait HOME checkboxes independent of folder count.
             const bool wasOnLand = m_folderStore.isOnHome(titleId, land);
             const bool wasOnPort = m_folderStore.isOnHome(titleId, port);
@@ -3568,6 +3567,9 @@ void WiiUMenuApp::bindGameOptionsFolderControls(std::uint64_t titleId, bool rail
                         m_folderStore.setOnHome(titleId, land, pinnedLand);
                         m_folderStore.setOnHome(titleId, port, pinnedPort);
                     }
+                } else if (onlyLocation) {
+                    m_folderStore.setOnHome(titleId, land, true);
+                    m_folderStore.setOnHome(titleId, port, true);
                 } else {
                     m_folderStore.setOnHome(titleId, land, wasOnLand);
                     m_folderStore.setOnHome(titleId, port, wasOnPort);

@@ -917,8 +917,9 @@ void GlossyIcon::onRender(nxui::Renderer& ren) {
     }
     setScale(1.f);
     float savedShade = liquidGlassShade();
-    // Gift art should stay bright — skip the dimmed "not launchable" glass shade.
-    setLiquidGlassShade((m_notLaunchable && !m_gifted) ? 0.58f : 0.0f);
+    // Gift art should stay bright; non-launchable tiles are rendered grayscale
+    // at the texture draw instead of dimming the glass shade.
+    setLiquidGlassShade(0.f);
 
     float savedOp = m_opacity;
     m_opacity = a * savedOp;
@@ -1084,53 +1085,6 @@ void GlossyIcon::onRender(nxui::Renderer& ren) {
         nxui::Vec2 p3 = { badgeCenter.x + triW * 0.65f, badgeCenter.y };
         ren.drawTriangle(p1, p2, p3, glow.withAlpha(0.98f * a));
     }
-
-    if (m_notLaunchable && !m_gifted && s > 0.5f) {
-        // Prominent "unavailable" treatment: dark scrim + amber rim + labelled
-        // warning pill, so an uninstalled / missing game card tile is obvious
-        // at a glance instead of a barely-visible grey tint.
-        const nxui::Rect inner = r.shrunk(2.f * s);
-        const float rr = std::max(6.f, rad - 2.f * s);
-        ren.drawRoundedRect(inner, nxui::Color(0.02f, 0.03f, 0.05f, 0.56f * a), rr);
-        ren.drawRoundedRectOutline(inner, nxui::Color(1.f, 0.72f, 0.20f, 0.92f * a),
-                                   rr, std::max(2.f, 2.4f * s));
-        if (m_font && !m_unavailableBadge.empty()) {
-            const nxui::Vec2 measured = m_font->measure(m_unavailableBadge);
-            const float padX = 9.f * s;
-            const float gap = 5.f * s;
-            const float triW = std::max(10.f, 13.f * s);
-            const float maxTextW = std::max(16.f, r.width - (padX * 2.f + triW + gap) - 10.f * s);
-            float textScale = 0.62f * s;
-            if (measured.x > 0.f)
-                textScale = std::min(textScale, maxTextW / measured.x);
-            const float textW = measured.x * textScale;
-            const float textH = measured.y * textScale;
-            float pillW = textW + triW + gap + padX * 2.f;
-            const float pillH = std::max(26.f * s, textH + 10.f * s);
-            pillW = std::min(pillW, r.width - 8.f * s);
-            const nxui::Rect pill{r.x + (r.width - pillW) * 0.5f,
-                                  r.y + r.height - pillH - 7.f * s, pillW, pillH};
-            const float pr = pill.height * 0.5f;
-            ren.drawRoundedRect(pill, nxui::Color(0.07f, 0.07f, 0.09f, 0.95f * a), pr);
-            ren.drawRoundedRectOutline(pill, nxui::Color(1.f, 0.72f, 0.20f, 0.98f * a),
-                                       pr, std::max(1.5f, 1.8f * s));
-            const float triH = std::max(10.f, 12.f * s);
-            const nxui::Vec2 triC{pill.x + padX + triW * 0.5f, pill.y + pill.height * 0.5f};
-            ren.drawTriangle({triC.x, triC.y - triH * 0.55f},
-                             {triC.x - triW * 0.55f, triC.y + triH * 0.45f},
-                             {triC.x + triW * 0.55f, triC.y + triH * 0.45f},
-                             nxui::Color(1.f, 0.76f, 0.22f, 0.98f * a));
-            ren.drawRect({triC.x - std::max(1.f, 1.1f * s), triC.y - triH * 0.20f,
-                          std::max(2.f, 2.2f * s), triH * 0.36f},
-                         nxui::Color(0.07f, 0.07f, 0.09f, 0.95f * a));
-            ren.drawCircle({triC.x, triC.y + triH * 0.28f}, std::max(1.f, 1.1f * s),
-                           nxui::Color(0.07f, 0.07f, 0.09f, 0.95f * a), 8);
-            ren.drawText(m_unavailableBadge,
-                         {pill.x + padX + triW + gap,
-                          pill.y + (pill.height - textH) * 0.5f},
-                         m_font, nxui::Color(1.f, 0.93f, 0.78f, 0.98f * a), textScale);
-        }
-    }
 }
 
 void GlossyIcon::onContentRender(nxui::Renderer& ren) {
@@ -1146,6 +1100,8 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
         r.width  = w;
         r.height = h;
     }
+    // Uninstalled / missing / blocked titles: black & white artwork only.
+    const bool bw = m_notLaunchable && !m_gifted;
 
     if (m_gifted && m_entryKind == GridEntryKind::Application && !m_giftUnwrapRevealed) {
         const float a = m_opacity;
@@ -1634,9 +1590,14 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
             : nullptr;
         if (face) {
             // Cover-fit so poster/icon aspect is never stretched into the cell.
-            ren.drawTextureSubRounded(
-                face, centeredCoverSource(*face, card), card,
-                contentRadius, nxui::Color::white().withAlpha(m_opacity));
+            if (bw)
+                ren.drawTextureSubRoundedGrayscale(
+                    face, centeredCoverSource(*face, card), card,
+                    contentRadius, nxui::Color::white().withAlpha(m_opacity));
+            else
+                ren.drawTextureSubRounded(
+                    face, centeredCoverSource(*face, card), card,
+                    contentRadius, nxui::Color::white().withAlpha(m_opacity));
         } else {
             ren.drawRoundedRect(card,
                 m_loadingColor.withAlpha(0.18f * m_opacity), contentRadius);
@@ -1650,9 +1611,14 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
         const nxui::Rect card = r.shrunk(std::max(8.f, 10.f * s));
         const float contentRadius = std::max(8.f, rad - 5.f);
         if (m_wideGameHero && m_wideGameHero->valid()) {
-            ren.drawTextureSubRounded(
-                m_wideGameHero, centeredCoverSource(*m_wideGameHero, card), card,
-                contentRadius, nxui::Color::white().withAlpha(m_opacity));
+            if (bw)
+                ren.drawTextureSubRoundedGrayscale(
+                    m_wideGameHero, centeredCoverSource(*m_wideGameHero, card), card,
+                    contentRadius, nxui::Color::white().withAlpha(m_opacity));
+            else
+                ren.drawTextureSubRounded(
+                    m_wideGameHero, centeredCoverSource(*m_wideGameHero, card), card,
+                    contentRadius, nxui::Color::white().withAlpha(m_opacity));
         } else {
             // Never fall back to m_tex here — IconStreamer often holds the tall
             // Poster (or square icon) which cover-fits as a wrong flash while
@@ -1674,8 +1640,12 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
             } else {
                 logoRect.width = logoArea.height * aspect;
             }
-            ren.drawTexture(m_wideGameLogo, logoRect,
-                            nxui::Color::white().withAlpha(0.98f * m_opacity));
+            if (bw)
+                ren.drawTextureGrayscale(m_wideGameLogo, logoRect,
+                                         nxui::Color::white().withAlpha(0.98f * m_opacity));
+            else
+                ren.drawTexture(m_wideGameLogo, logoRect,
+                                nxui::Color::white().withAlpha(0.98f * m_opacity));
         } else if (m_font && !m_title.empty()
                    && !(m_wideGameHero && m_wideGameHero->valid())
                    && !(m_tex && m_tex->valid())) {
@@ -1726,9 +1696,14 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
         && m_tex && m_tex->valid()) {
         const nxui::Rect card = r.shrunk(std::max(8.f, 10.f * s));
         const float contentRadius = std::max(8.f, rad - 5.f);
-        ren.drawTextureSubRounded(
-            m_tex, centeredCoverSource(*m_tex, card), card,
-            contentRadius, nxui::Color::white().withAlpha(m_opacity));
+        if (bw)
+            ren.drawTextureSubRoundedGrayscale(
+                m_tex, centeredCoverSource(*m_tex, card), card,
+                contentRadius, nxui::Color::white().withAlpha(m_opacity));
+        else
+            ren.drawTextureSubRounded(
+                m_tex, centeredCoverSource(*m_tex, card), card,
+                contentRadius, nxui::Color::white().withAlpha(m_opacity));
         return;
     }
 
@@ -1750,11 +1725,9 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
             texRect.width = w;
         }
     }
-    nxui::Color iconTint = nxui::Color::white().withAlpha(m_opacity);
-    if (m_notLaunchable) {
-        iconTint.r = 0.80f;
-        iconTint.g = 0.80f;
-        iconTint.b = 0.80f;
-    }
-    ren.drawTextureRounded(m_tex, texRect, rad - 3.f, iconTint);
+    const nxui::Color iconTint = nxui::Color::white().withAlpha(m_opacity);
+    if (bw)
+        ren.drawTextureRoundedGrayscale(m_tex, texRect, rad - 3.f, iconTint);
+    else
+        ren.drawTextureRounded(m_tex, texRect, rad - 3.f, iconTint);
 }
