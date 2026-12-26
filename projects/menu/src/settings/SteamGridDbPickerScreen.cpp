@@ -848,31 +848,50 @@ void SteamGridDbPickerScreen::schedulePreviewBatch(
     m_previewBatchSlots = indices;
     m_previewBatchGeneration = m_generation;
     m_previewBatchFuture = m_threadPool.submit([reqs, cancel, canvasW, canvasH]() {
-        // Disk cache first (SD read); only misses go to the network.
-        std::vector<std::size_t> miss;
-        std::vector<std::string> missUrls;
-        for (std::size_t i = 0; i < reqs.size(); ++i) {
-            if (cancel->load() || reqs[i].state->cancelled.load())
-                continue;
-            std::vector<std::uint8_t> cached;
-            if (readPreviewCache(reqs[i].url, cached) && !cached.empty()) {
-                reqs[i].state->image = decodePreview(cached, canvasW, canvasH);
-                continue;
+        try {
+            // Disk cache first (SD read); only misses go to the network.
+            std::vector<std::size_t> miss;
+            std::vector<std::string> missUrls;
+            for (std::size_t i = 0; i < reqs.size(); ++i) {
+                if (cancel->load() || reqs[i].state->cancelled.load())
+                    continue;
+                std::vector<std::uint8_t> cached;
+                if (readPreviewCache(reqs[i].url, cached) && !cached.empty()) {
+                    reqs[i].state->image = decodePreview(cached, canvasW, canvasH);
+                    continue;
+                }
+                miss.push_back(i);
+                missUrls.push_back(reqs[i].url);
             }
-            miss.push_back(i);
-            missUrls.push_back(reqs[i].url);
-        }
-        if (missUrls.empty())
-            return;
-        const auto items = themeshop::http::getBytesBatch(
-            missUrls, [cancel]() { return cancel->load(); }, 6);
-        for (std::size_t k = 0; k < miss.size(); ++k) {
-            if (cancel->load() || reqs[miss[k]].state->cancelled.load())
-                continue;
-            if (!items[k].ok || items[k].bytes.empty())
-                continue;
-            writePreviewCache(reqs[miss[k]].url, items[k].bytes);
-            reqs[miss[k]].state->image = decodePreview(items[k].bytes, canvasW, canvasH);
+            DebugLog::log("[picker] preview batch start total=%zu cached=%zu net=%zu",
+                          reqs.size(), reqs.size() - miss.size(), miss.size());
+            // Download in small chunks with conservative concurrency so socket
+            // and memory pressure stay low on the console.
+            constexpr std::size_t kChunk = 6;
+            for (std::size_t base = 0; base < missUrls.size(); base += kChunk) {
+                if (cancel->load())
+                    break;
+                const std::size_t end = std::min(missUrls.size(), base + kChunk);
+                std::vector<std::string> chunkUrls(missUrls.begin() + base,
+                                                   missUrls.begin() + end);
+                const auto items = themeshop::http::getBytesBatch(
+                    chunkUrls, [cancel]() { return cancel->load(); }, 3);
+                for (std::size_t k = 0; k < chunkUrls.size(); ++k) {
+                    const std::size_t reqIndex = miss[base + k];
+                    if (cancel->load() || reqs[reqIndex].state->cancelled.load())
+                        continue;
+                    if (!items[k].ok || items[k].bytes.empty())
+                        continue;
+                    writePreviewCache(reqs[reqIndex].url, items[k].bytes);
+                    reqs[reqIndex].state->image =
+                        decodePreview(items[k].bytes, canvasW, canvasH);
+                }
+            }
+            DebugLog::log("[picker] preview batch done");
+        } catch (const std::exception& ex) {
+            DebugLog::log("[picker] preview batch failed: %s", ex.what());
+        } catch (...) {
+            DebugLog::log("[picker] preview batch failed: unknown");
         }
     });
 }
