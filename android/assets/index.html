@@ -174,7 +174,7 @@ const FILES = {icon:"icon.img", poster:"poster.img", gridWide:"gridwide.img", he
 const FLAGS = {icon:["icon","selectedIconId"], poster:["poster","selectedPosterId"], gridWide:["gridWide","selectedGridWideId"], hero:["hero","selectedHeroId"], logo:["logo","selectedLogoId"]};
 const BASE = "config/SwitchU/steamgriddb/";
 const state = { m:false, apps:[], existing:{}, visible:[], sel:null, selname:"", kind:"icon", gid:0, gname:"", artTid:null,
-  cands:[], selcand:null, candsCache:{}, matches:[], thumbCache:{}, thumbPending:{}, thumbQueue:[], thumbRunning:false, thumbData:{},
+  cands:[], selcand:null, candsCache:{}, matches:[], thumbCache:{}, thumbPending:{}, thumbQueue:[], thumbRunning:false, thumbData:{}, thumbJobSeq:0, thumbMap:{}, activeThumbToken:"",
   appGen:0, artGen:0, searchGen:0, stripGen:0, scanGen:0, progToken:0, view:"games" };
 const $ = id => document.getElementById(id);
 
@@ -558,46 +558,66 @@ function makeTile(c, displayIndex){
   return tile;
 }
 
-async function renderArt(cands){
+window.onThumbResult = function(token, url, b64){
+  const val = b64 ? b64ToDataUrl(b64) : null;
+  state.thumbData[url] = val;
+  if(token !== state.activeThumbToken) return;
+  const job = state.thumbMap[token];
+  if(!job) return;
+  const list = job.byUrl[url] || [];
+  job.done++;
+  list.forEach(c=>{
+    if(!val) return;
+    job.shown++;
+    const tile=makeTile(c, job.shown-1);
+    job.grid.appendChild(tile);
+    state.cands.push(c);
+  });
+  if(job.shown>0) msg(job.shown+" 张可用图片（加载中…）");
+  if(job.total>0) progDet(job.done, job.total, "下载预览");
+};
+window.onThumbsDone = function(token){
+  if(token !== state.activeThumbToken) return;
+  const job = state.thumbMap[token];
+  if(!job) return;
+  if(job.shown>0){ msg(job.shown+" 张可用图片（无上限）"); progDone("预览加载完成"); }
+  else { progIdle(); msg("图片均已下架或无法加载"); }
+  delete state.thumbMap[token];
+};
+
+function renderArt(cands){
   state.selcand=null;
   const grid=$("grid"); grid.innerHTML="";
   $("gridWrap").scrollTop=0;
-  if(!cands.length){ state.cands=[]; progIdle(); msg("没有图片"); return; }
-  const urls=[]; const seen={};
-  cands.forEach(c=>{ const u=c.thumb||c.url; if(!seen[u] && !(u in state.thumbData)){ seen[u]=1; urls.push(u); } });
-  let next=0, shown=0;
-  const flush=()=>{
-    // Render in original order as soon as each thumbnail result is known.
-    while(next<cands.length){
-      const c=cands[next]; const u=c.thumb||c.url;
-      if(!(u in state.thumbData)) break;
-      next++;
-      if(state.thumbData[u]){
-        grid.appendChild(makeTile(c, shown));
-        state.cands[shown]=c; shown++;
-      }
-    }
-    if(shown>0){ msg(shown+" 张可用图片（加载中…）"); }
-  };
   state.cands=[];
-  flush();
-  let fetched=0;
-  if(urls.length) progDet(0,urls.length,"下载预览");
-  for(let i=0;i<urls.length;i+=48){
-    const batch=urls.slice(i,i+48);
-    try{
-      const mp=JSON.parse(jcall(SU.fetchThumbs(JSON.stringify(batch))));
-      batch.forEach(u=>{ const b64=mp[u]||""; state.thumbData[u] = b64 ? b64ToDataUrl(b64) : null; });
-    }catch(e){ batch.forEach(u=>{ state.thumbData[u]=null; }); }
-    fetched+=batch.length;
-    flush();
-    if(urls.length) progDet(fetched,urls.length,"下载预览");
-    await sleep0();
+  if(!cands.length){ progIdle(); msg("没有图片"); return; }
+  state.thumbJobSeq++; const token="t"+state.thumbJobSeq+Date.now();
+  state.activeThumbToken=token;
+  const byUrl={}; const urls=[];
+  cands.forEach(c=>{ const u=c.thumb||c.url; if(!byUrl[u]){ byUrl[u]=[]; urls.push(u); } byUrl[u].push(c); });
+  const job={byUrl:byUrl, grid:grid, total:0, done:0, shown:0};
+  state.thumbMap[token]=job;
+  // Render already-cached thumbnails immediately.
+  const pending=[];
+  urls.forEach(u=>{
+    if(u in state.thumbData){
+      const val=state.thumbData[u];
+      if(val){ byUrl[u].forEach(c=>{ job.shown++; grid.appendChild(makeTile(c, job.shown-1)); state.cands.push(c); }); }
+    } else { pending.push(u); job.total++; }
+  });
+  if(job.shown>0) msg(job.shown+" 张可用图片（加载中…）");
+  if(!pending.length){
+    if(job.shown>0){ msg(job.shown+" 张可用图片（无上限）"); progDone("预览加载完成"); }
+    else { progIdle(); msg("图片均已下架或无法加载"); }
+    delete state.thumbMap[token];
+    return;
   }
-  state.cands.length=shown;
-  if(!shown){ progIdle(); msg("图片均已下架或无法加载"); return; }
-  msg(shown+" 张可用图片（无上限）");
-  progDone("预览加载完成");
+  progDet(0, pending.length, "下载预览");
+  try { SU.fetchThumbsAsync(JSON.stringify(pending), token); }
+  catch(e){
+    pending.forEach(u=>{ state.thumbData[u]=null; });
+    onThumbsDone(token);
+  }
 }
 
 function applySelected(){

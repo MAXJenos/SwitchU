@@ -4,6 +4,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -15,6 +16,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -22,7 +25,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 public class Bridge {
+    private final WebView web;
     private FtpClient ftp;
+    public Bridge(WebView web) { this.web = web; }
     private static final String BASE = "config/SwitchU/steamgriddb/";
 
     private static String[] fileFor(String kind) {
@@ -227,6 +232,62 @@ public class Bridge {
             return dmca;
         } catch (Throwable e) {
             return true;
+        }
+    }
+
+    private void sendThumb(final String token, final String url, final String val) {
+        try {
+            web.post(new Runnable() {
+                @Override public void run() {
+                    String js = "window.onThumbResult&&window.onThumbResult("
+                            + JSONObject.quote(token) + "," + JSONObject.quote(url) + ","
+                            + JSONObject.quote(val) + ")";
+                    web.evaluateJavascript(js, null);
+                }
+            });
+        } catch (Throwable ignored) {}
+    }
+
+    private void sendThumbsDone(final String token) {
+        try {
+            web.post(new Runnable() {
+                @Override public void run() {
+                    web.evaluateJavascript("window.onThumbsDone&&window.onThumbsDone("
+                            + JSONObject.quote(token) + ")", null);
+                }
+            });
+        } catch (Throwable ignored) {}
+    }
+
+    @JavascriptInterface
+    public void fetchThumbsAsync(final String urlsJson, final String token) {
+        try {
+            JSONArray arr = new JSONArray(urlsJson);
+            final List<String> urls = new ArrayList<>();
+            for (int i = 0; i < arr.length(); i++) {
+                String u = arr.optString(i, "");
+                if (!u.isEmpty()) urls.add(u);
+            }
+            if (urls.isEmpty()) { sendThumbsDone(token); return; }
+            final ExecutorService pool = Executors.newFixedThreadPool(32);
+            final AtomicInteger left = new AtomicInteger(urls.size());
+            for (final String u : urls) {
+                pool.submit(new Runnable() {
+                    @Override public void run() {
+                        String val = "";
+                        try {
+                            byte[] b = httpBytes(u, "");
+                            if (b.length > 0 && !isDmca(b))
+                                val = Base64.encodeToString(b, Base64.NO_WRAP);
+                        } catch (Throwable ignored) {}
+                        sendThumb(token, u, val);
+                        if (left.decrementAndGet() == 0) sendThumbsDone(token);
+                    }
+                });
+            }
+            pool.shutdown();
+        } catch (Throwable e) {
+            sendThumbsDone(token);
         }
     }
 

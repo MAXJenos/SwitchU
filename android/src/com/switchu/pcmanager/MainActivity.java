@@ -32,7 +32,7 @@ public class MainActivity extends Activity {
         s.setLoadWithOverviewMode(false);
         s.setUseWideViewPort(false);
         s.setTextZoom(100);
-        web.addJavascriptInterface(new Bridge(), "SU");
+        web.addJavascriptInterface(new Bridge(web), "SU");
         web.setWebViewClient(new WebViewClient());
         web.setWebChromeClient(new WebChromeClient() {
             @Override
