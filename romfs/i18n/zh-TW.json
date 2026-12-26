@@ -564,7 +564,10 @@
       "ftp_off": "關閉 FTP",
       "mtp_on": "開啟 MTP",
       "mtp_off": "關閉 MTP",
-      "connect_tips": "FTP：電腦端工具或任意 FTP 用戶端填寫本機 Switch IP、連接埠 5000、匿名登入。MTP：支援任意 MTP 回應器（DBI、相冊 MTP、SwitchU-MTP 等）。"
+      "connect_tips": "FTP：電腦端工具或任意 FTP 用戶端填寫本機 Switch IP、連接埠 5000、匿名登入。MTP：支援任意 MTP 回應器（DBI、相冊 MTP、SwitchU-MTP 等）。",
+      "ftp_start_failed": "啟動失敗，連接埠 5000 可能被佔用",
+      "mtp_module_installed": "SwitchU-MTP 模組：已安裝",
+      "mtp_module_missing": "SwitchU-MTP 模組：未安裝（請把韌體包裡的 atmosphere/contents/01000000000008FE 複製到 SD 卡後重啟）"
     },
     "controllers": {
       "test": "測試輸入裝置",

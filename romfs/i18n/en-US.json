@@ -564,7 +564,10 @@
       "ftp_off": "Turn FTP OFF",
       "mtp_on": "Turn MTP ON",
       "mtp_off": "Turn MTP OFF",
-      "connect_tips": "FTP: connect with the PC tool or any FTP client to this Switch IP, port 5000, anonymous. MTP works with any MTP responder (DBI, Album MTP, SwitchU-MTP)."
+      "connect_tips": "FTP: connect with the PC tool or any FTP client to this Switch IP, port 5000, anonymous. MTP works with any MTP responder (DBI, Album MTP, SwitchU-MTP).",
+      "ftp_start_failed": "failed to start, port 5000 may be busy",
+      "mtp_module_installed": "SwitchU-MTP module: installed",
+      "mtp_module_missing": "SwitchU-MTP module: not installed (copy atmosphere/contents/01000000000008FE from the firmware package to the SD card, then reboot)"
     },
     "controllers": {
       "test": "Test Input Devices",

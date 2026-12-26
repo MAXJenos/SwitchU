@@ -6937,13 +6937,20 @@ void WiiUMenuApp::openConnectPcDialog() {
     auto& i18n = nxui::I18n::instance();
     m_dialogReturnFocus = focusManager().current();
     m_audio.playSfx(Sfx::ModalShow);
+    static bool s_ftpStartFailed = false;
     const bool ftpOn = switchu::remote::ftpRunning();
     const bool mtpOn = switchu::usb::mtpConnected();
+    const bool mtpModule = switchu::usb::mtpModuleInstalled();
     std::string body = i18n.tr("settings.steamgriddb.connect_status", "Background services for the PC manager:");
     body += "\nFTP (port 5000): ";
     body += ftpOn ? i18n.tr("settings.steamgriddb.state_on", "ON") : i18n.tr("settings.steamgriddb.state_off", "OFF");
+    if (s_ftpStartFailed && !ftpOn)
+        body += " - " + i18n.tr("settings.steamgriddb.ftp_start_failed", "failed to start, port 5000 may be busy");
     body += "\nMTP: ";
     body += mtpOn ? i18n.tr("settings.steamgriddb.state_on", "ON") : i18n.tr("settings.steamgriddb.state_off", "OFF");
+    body += "\n";
+    body += mtpModule ? i18n.tr("settings.steamgriddb.mtp_module_installed", "SwitchU-MTP module: installed")
+                      : i18n.tr("settings.steamgriddb.mtp_module_missing", "SwitchU-MTP module: not installed (copy atmosphere/contents/01000000000008FE from the firmware package to the SD card and reboot)");
     body += "\n";
     body += i18n.tr("settings.steamgriddb.connect_tips",
         "FTP: connect with the PC tool or any FTP client to this Switch IP, port 5000, anonymous. MTP works with any MTP responder (DBI, Album MTP, SwitchU-MTP).");
@@ -6953,7 +6960,8 @@ void WiiUMenuApp::openConnectPcDialog() {
         {
             {ftpOn ? i18n.tr("settings.steamgriddb.ftp_off", "Turn FTP OFF")
                    : i18n.tr("settings.steamgriddb.ftp_on", "Turn FTP ON"), [this, ftpOn]() {
-                if (ftpOn) switchu::remote::stopFtp(); else switchu::remote::startFtp();
+                if (ftpOn) { switchu::remote::stopFtp(); s_ftpStartFailed = false; }
+                else { s_ftpStartFailed = !switchu::remote::startFtp(); }
                 openConnectPcDialog();
             }, true},
             {mtpOn ? i18n.tr("settings.steamgriddb.mtp_off", "Turn MTP OFF")

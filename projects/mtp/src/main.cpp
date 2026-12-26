@@ -37,6 +37,7 @@ StopConsumer g_stop;
 UEvent g_stop_event{};
 Thread g_thread{};
 std::atomic<bool> g_threadLive{false};
+std::atomic<bool> g_threadActive{false};
 std::atomic<bool> g_serving{false};
 
 bool flagPresent() {
@@ -48,27 +49,32 @@ bool flagPresent() {
 }
 
 void mtpThread(void*) {
-    if (R_FAILED(haze::LoadDeviceProperties()))
-        return;
-
-    if (R_FAILED(g_responder.Initialize(&g_reactor, &g_heap))) {
-        g_responder.Finalize();
-        return;
+    if (R_SUCCEEDED(haze::LoadDeviceProperties())) {
+        if (R_SUCCEEDED(g_responder.Initialize(&g_reactor, &g_heap))) {
+            g_stop.reactor = &g_reactor;
+            if (g_reactor.AddConsumer(&g_stop, waiterForUEvent(&g_stop_event))) {
+                g_serving.store(true, std::memory_order_release);
+                (void)g_responder.LoopProcess();
+                g_serving.store(false, std::memory_order_release);
+                g_reactor.RemoveConsumer(&g_stop);
+            }
+            g_responder.Finalize();
+        }
     }
-
-    g_stop.reactor = &g_reactor;
-    if (g_reactor.AddConsumer(&g_stop, waiterForUEvent(&g_stop_event))) {
-        g_serving.store(true, std::memory_order_release);
-        (void)g_responder.LoopProcess();
-        g_serving.store(false, std::memory_order_release);
-        g_reactor.RemoveConsumer(&g_stop);
-    }
-    g_responder.Finalize();
+    g_threadActive.store(false, std::memory_order_release);
 }
 
 void ensureStarted() {
-    if (g_threadLive.load(std::memory_order_acquire))
-        return;
+    if (g_threadLive.load(std::memory_order_acquire)) {
+        // Previous attempt (e.g. usb:ds busy because DBI/Album MTP is running)
+        // exited on its own: reap it and retry.
+        if (g_threadActive.load(std::memory_order_acquire))
+            return;
+        threadWaitForExit(&g_thread);
+        threadClose(&g_thread);
+        g_threadLive.store(false, std::memory_order_release);
+        g_serving.store(false, std::memory_order_release);
+    }
 
     ueventCreate(&g_stop_event, false);
     g_reactor.SetResult(haze::ResultSuccess());
@@ -78,8 +84,9 @@ void ensureStarted() {
         return;
     }
 
-    threadStart(&g_thread);
+    g_threadActive.store(true, std::memory_order_release);
     g_threadLive.store(true, std::memory_order_release);
+    threadStart(&g_thread);
 }
 
 void ensureStopped() {
