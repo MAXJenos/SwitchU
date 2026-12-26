@@ -165,7 +165,7 @@ SteamGridDbPickerScreen::SteamGridDbPickerScreen(nxui::GpuDevice& gpu,
     addDirection(nxui::Button::LStickD, 0, 1);
     addAction(static_cast<std::uint64_t>(nxui::Button::A), [this]() { activateSelection(); });
     addAction(static_cast<std::uint64_t>(nxui::Button::X), [this]() {
-        if (m_source == Source::SteamGridDb && m_searchCb) m_searchCb();
+        if (!m_appChooserMode && m_source == Source::SteamGridDb && m_searchCb) m_searchCb();
     });
     addAction(static_cast<std::uint64_t>(nxui::Button::B), [this]() { goBack(); });
     addAction(static_cast<std::uint64_t>(nxui::Button::L), [this]() {
@@ -174,7 +174,9 @@ SteamGridDbPickerScreen::SteamGridDbPickerScreen(nxui::GpuDevice& gpu,
     addAction(static_cast<std::uint64_t>(nxui::Button::R), [this]() {
         selectTab(activeTab() + 1);
     });
-    addAction(static_cast<std::uint64_t>(nxui::Button::Y), [this]() { cycleKind(); });
+    addAction(static_cast<std::uint64_t>(nxui::Button::Y), [this]() {
+        if (!m_appChooserMode) cycleKind();
+    });
     addAction(static_cast<std::uint64_t>(nxui::Button::ZL), [this]() { adjustZoom(-1); });
     addAction(static_cast<std::uint64_t>(nxui::Button::ZR), [this]() { adjustZoom(+1); });
 }
@@ -530,6 +532,7 @@ int SteamGridDbPickerScreen::activeTab() const {
 }
 
 void SteamGridDbPickerScreen::selectTab(int index) {
+    if (m_appChooserMode) return;
     index = std::clamp(index, 0, tabCount() - 1);
     // Files tab escapes an in-flight SGDB search; other tabs wait for it.
     const bool toFiles = (index == tabCount() - 1);
@@ -625,6 +628,32 @@ void SteamGridDbPickerScreen::switchSource(Source source) {
     schedulePreviews();
 }
 
+void SteamGridDbPickerScreen::showAppChooser(
+        std::vector<std::pair<std::uint64_t, std::string>> apps,
+        const std::string& heading, AppPickCb cb) {
+    m_source = Source::SteamGridDb;
+    m_appChooserMode = true;
+    m_appPickCb = std::move(cb);
+    m_searchQuery.clear();
+    m_message = heading;
+    m_loading = false;
+    m_pickingGame = true;
+    m_selected = 0;
+    m_chromeFocus = ChromeFocus::Gallery;
+    m_result = {};
+    m_result.success = !apps.empty();
+    m_gameMatches.clear();
+    m_gameMatches.reserve(apps.size());
+    for (auto& entry : apps) {
+        GameMatch match;
+        match.id = static_cast<long long>(entry.first);
+        match.name = std::move(entry.second);
+        m_gameMatches.push_back(std::move(match));
+    }
+    m_active = true;
+    setVisible(true);
+}
+
 void SteamGridDbPickerScreen::showGameList(const std::vector<GameMatch>& matches) {
     m_gameMatches = matches;
     m_pickingGame = true;
@@ -701,6 +730,8 @@ void SteamGridDbPickerScreen::setMessage(const std::string& message, bool loadin
 void SteamGridDbPickerScreen::hide() {
     if (!m_active) return;
     m_active = false;
+    m_appChooserMode = false;
+    m_appPickCb = {};
     m_pickingGame = false;
     m_gameMatches.clear();
     m_searchQuery.clear();
@@ -720,6 +751,10 @@ void SteamGridDbPickerScreen::hide() {
 }
 
 void SteamGridDbPickerScreen::goBack() {
+    if (m_appChooserMode) {
+        hide();
+        return;
+    }
     if (m_source == Source::Files && !localDirIsRoot()) {
         leaveLocalDirectory();
         return;
@@ -1556,6 +1591,13 @@ void SteamGridDbPickerScreen::moveSelection(int dx, int dy) {
     // Allow gallery / chrome movement while thumbs decode. Only block during a
     // full-panel search/apply wait (spinner covers the grid anyway).
     if (m_loading && m_source != Source::Files) return;
+    if (m_appChooserMode) {
+        const int count = gameListCount();
+        if (count <= 0) return;
+        const int target = m_selected + (dy != 0 ? dy : dx);
+        if (target >= 0 && target < count) m_selected = target;
+        return;
+    }
 
     if (m_chromeFocus == ChromeFocus::Tabs) {
         if (dy > 0) {
@@ -1635,6 +1677,13 @@ void SteamGridDbPickerScreen::activateSelection() {
         const int count = gameListCount();
         if (m_selected < 0 || m_selected >= count) return;
         const GameMatch match = m_gameMatches[(size_t)m_selected];
+        if (m_appChooserMode) {
+            const std::uint64_t chosen = static_cast<std::uint64_t>(match.id);
+            AppPickCb cb = std::move(m_appPickCb);
+            hide();
+            if (cb) cb(chosen);
+            return;
+        }
         m_loading = true;
         m_message = formatTr("picker.loading_artwork_for", "Loading artwork for {name}...",
                              {{"{name}", match.name}});
@@ -1666,20 +1715,22 @@ void SteamGridDbPickerScreen::handleTouch(nxui::Input& input) {
     // Files stays interactive while thumbs decode; SGDB search still blocks.
     if (m_loading && m_source != Source::Files) return;
 
-    for (int i = 0; i < tabCount(); ++i) {
-        if (m_tabRects[(size_t)i].contains(input.touchX(), input.touchY())) {
-            m_chromeFocus = ChromeFocus::Tabs;
-            selectTab(i);
-            m_tabFocusIndex = activeTab();
+    if (!m_appChooserMode) {
+        for (int i = 0; i < tabCount(); ++i) {
+            if (m_tabRects[(size_t)i].contains(input.touchX(), input.touchY())) {
+                m_chromeFocus = ChromeFocus::Tabs;
+                selectTab(i);
+                m_tabFocusIndex = activeTab();
+                return;
+            }
+        }
+        if (m_searchFieldRect.width > 1.f
+            && m_searchFieldRect.contains(input.touchX(), input.touchY())) {
+            m_chromeFocus = ChromeFocus::Search;
+            if (m_source == Source::SteamGridDb && m_searchCb)
+                m_searchCb();
             return;
         }
-    }
-    if (m_searchFieldRect.width > 1.f
-        && m_searchFieldRect.contains(input.touchX(), input.touchY())) {
-        m_chromeFocus = ChromeFocus::Search;
-        if (m_source == Source::SteamGridDb && m_searchCb)
-            m_searchCb();
-        return;
     }
 
     if (m_pickingGame) {

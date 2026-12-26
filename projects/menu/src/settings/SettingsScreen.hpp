@@ -81,6 +81,7 @@ public:
     void onAccessibilitySpeechRateChange(IntCb cb) { m_accessibilitySpeechRateCb = std::move(cb); }
     void onNetConnect(VoidCb cb)        { m_netConnectCb = std::move(cb); }
     void onSteamGridDbEnabledChange(BoolCb cb) { m_steamGridDbEnabledCb = std::move(cb); }
+    void onEditGameArtwork(VoidCb cb) { m_editGameArtworkCb = std::move(cb); }
     void onSteamGridDbViewFlagsChange(std::function<void(bool, bool, bool)> cb) {
         m_steamGridDbViewFlagsCb = std::move(cb);
     }
@@ -250,6 +251,7 @@ private:
     IntCb m_accessibilitySpeechRateCb;
     VoidCb m_netConnectCb;
     BoolCb m_steamGridDbEnabledCb;
+    VoidCb m_editGameArtworkCb;
     std::function<void(bool, bool, bool)> m_steamGridDbViewFlagsCb;
     BoolCb m_steamGridDbPosterInLineCb;
     BoolCb m_steamGridDbLogoInLineCb;

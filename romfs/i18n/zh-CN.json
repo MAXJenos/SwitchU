@@ -539,7 +539,11 @@
       "scan_complete": "SteamGridDB 扫描完成",
       "scan_summary": "找到 {matched} 组图片，缺少 {failed} 组。",
       "search_name": "搜索名称",
-      "downloading_wallpaper": "正在下载壁纸..."
+      "downloading_wallpaper": "正在下载壁纸...",
+      "edit_artwork": "修改游戏图标与图片",
+      "edit_artwork_button": "选择游戏",
+      "edit_artwork_desc": "选择一个已安装的游戏，修改它的图标、头图、标志、海报等。",
+      "edit_artwork_choose": "选择要修改图片的游戏"
     },
     "controllers": {
       "test": "测试输入设备",

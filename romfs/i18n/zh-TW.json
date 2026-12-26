@@ -539,7 +539,11 @@
       "scan_complete": "SteamGridDB 掃描完成",
       "scan_summary": "找到 {matched} 組圖片，缺少 {failed} 組。",
       "search_name": "搜尋名稱",
-      "downloading_wallpaper": "正在下載桌布..."
+      "downloading_wallpaper": "正在下載桌布...",
+      "edit_artwork": "修改遊戲圖示與圖片",
+      "edit_artwork_button": "選擇遊戲",
+      "edit_artwork_desc": "選擇一個已安裝的遊戲，修改它的圖示、頭圖、標誌、海報等。",
+      "edit_artwork_choose": "選擇要修改圖片的遊戲"
     },
     "controllers": {
       "test": "測試輸入裝置",

@@ -4729,7 +4729,7 @@ void WiiUMenuApp::wireGlobalActions() {
 }
 
 #ifdef SWITCHU_MENU
-void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
+void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon, bool preferArtworkTab) {
     if (!icon || !m_gameOptions || icon->titleId() == 0)
         return;
 
@@ -4930,8 +4930,9 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
     m_audio.playSfx(Sfx::ModalShow);
     m_gameOptionsTitleId = titleId;
     m_navigator.navigate(switchu::navigation::Route::GameOptions);
-    m_gameOptions->setPreferredTabIndex(
-        m_config.rememberMenuPosition ? m_config.rememberedGameOptionsTab : -1);
+    m_gameOptions->setPreferredTabIndex(preferArtworkTab
+        ? m_gameOptions->artworkTabIndex()
+        : (m_config.rememberMenuPosition ? m_config.rememberedGameOptionsTab : -1));
     m_gameOptions->show();
     focusManager().setFocus(m_gameOptions.get());
 }

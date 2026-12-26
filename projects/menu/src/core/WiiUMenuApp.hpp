@@ -790,7 +790,8 @@ private:
     void refreshAppList();
     void finalizeRefresh();
     void handleSystemAction(SysAction a);
-    void showGameContextMenu(GlossyIcon* icon);
+    void showGameContextMenu(GlossyIcon* icon, bool preferArtworkTab = false);
+    void openArtworkGameChooser();
 #endif
 
     nxui::Font  m_fontNormal;

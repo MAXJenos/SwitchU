@@ -17,6 +17,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class SteamGridDbPickerScreen final : public nxui::GlassWidget {
@@ -50,6 +51,12 @@ public:
     bool canChangeType() const { return false; }
     int slotCols() const { return m_slotCols; }
     int slotRows() const { return m_slotRows; }
+    /// Reuse the scrollable game-list view as a local app chooser (Settings ->
+    /// Edit game icons & artwork). Calls `cb` with the chosen title id.
+    using AppPickCb = std::function<void(std::uint64_t titleId)>;
+    void showAppChooser(std::vector<std::pair<std::uint64_t, std::string>> apps,
+                        const std::string& heading, AppPickCb cb);
+    bool appChooserActive() const { return m_appChooserMode; }
     void setResult(BrowseResult result);
     void setMessage(const std::string& message, bool loading = false);
     void hide();
@@ -195,6 +202,8 @@ private:
     int m_zoomLevel = 2; // 0..4 (ZL/ZR); default mid
     bool m_active = false;
     bool m_loading = false;
+    bool m_appChooserMode = false;
+    AppPickCb m_appPickCb;
     bool m_pickingGame = false;
     std::string m_message;
     float m_spinner = 0.f;

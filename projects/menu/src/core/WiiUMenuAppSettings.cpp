@@ -620,6 +620,9 @@ void WiiUMenuApp::createSettings() {
         m_settings->hide();
         m_navigator.resetToHome();
     });
+#ifdef SWITCHU_MENU
+    m_settings->onEditGameArtwork([this]() { openArtworkGameChooser(); });
+#endif
     m_settings->onSteamGridDbEnabledChange([this](bool enabled) {
         m_config.steamGridDbEnabled = enabled;
         if (m_steamGridDbBackdrop) {
@@ -6883,3 +6886,43 @@ void WiiUMenuApp::syncColourIconContrast() {
             m_orientationBtn->setColourIconContrast(adaptColour);
     }
 }
+
+#ifdef SWITCHU_MENU
+// Settings -> Edit game icons & artwork: pick an installed game from a
+// scrollable list, then open its Game Options on the Artwork tab so every
+// kind (Hero / Logo / Icon / Poster / wide / square / Side rail) can be edited.
+void WiiUMenuApp::openArtworkGameChooser() {
+    if (!m_steamGridDbPicker)
+        return;
+    if (m_overlayLayer && m_steamGridDbPicker) {
+        m_overlayLayer->removeChild(m_steamGridDbPicker.get());
+        m_overlayLayer->addChild(m_steamGridDbPicker);
+    }
+    std::vector<std::pair<std::uint64_t, std::string>> apps;
+    apps.reserve(m_allApps.size());
+    for (const auto& app : m_allApps) {
+        if (app.isApplication() && app.titleId != 0 && !app.title.empty())
+            apps.emplace_back(app.titleId, app.title);
+    }
+    std::sort(apps.begin(), apps.end(), [](const auto& a, const auto& b) {
+        return a.second < b.second;
+    });
+    m_steamGridDbPicker->setSteamGridDbAvailable(true);
+    m_steamGridDbPicker->setCanvasSize(m_homeLayout.logicalW(), m_homeLayout.logicalH());
+    m_steamGridDbPicker->showAppChooser(
+        std::move(apps),
+        nxui::I18n::instance().tr("settings.steamgriddb.edit_artwork_choose",
+                                  "Choose a game to edit its artwork"),
+        [this](std::uint64_t tid) {
+            if (!m_grid)
+                return;
+            for (auto& icon : m_grid->allIcons()) {
+                if (icon && icon->titleId() == tid) {
+                    showGameContextMenu(icon.get(), /*preferArtworkTab=*/true);
+                    return;
+                }
+            }
+        });
+    focusManager().setFocus(m_steamGridDbPicker.get());
+}
+#endif

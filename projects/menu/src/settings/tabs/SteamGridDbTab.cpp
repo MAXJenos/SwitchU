@@ -13,6 +13,21 @@ SettingsScreen::Tab settings::tabs::SteamGridDbTab::build(SettingsScreen& screen
     SettingsScreen::Tab tab;
     tab.name = i18n.tr("settings.tabs.steamgriddb", "SteamGridDB");
 
+    // Entry point to the per-game artwork editor (pick a game -> all kinds).
+    SettingItem editArtwork;
+    editArtwork.type = ItemType::Action;
+    editArtwork.label = i18n.tr("settings.steamgriddb.edit_artwork",
+                                "Edit game icons & artwork");
+    editArtwork.buttonLabel = i18n.tr("settings.steamgriddb.edit_artwork_button",
+                                      "Choose game");
+    editArtwork.description = i18n.tr("settings.steamgriddb.edit_artwork_desc",
+        "Pick an installed game to change its icon, hero, logo, posters and more.");
+    editArtwork.onChange = [&screen](SettingItem&) {
+        if (screen.m_editGameArtworkCb)
+            screen.m_editGameArtworkCb();
+    };
+    tab.items.push_back(std::move(editArtwork));
+
     SettingItem section;
     section.type = ItemType::Section;
     section.label = i18n.tr("settings.steamgriddb.section", "Game artwork");

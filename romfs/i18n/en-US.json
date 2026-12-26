@@ -539,7 +539,11 @@
       "scan_complete": "SteamGridDB scan complete",
       "scan_summary": "{matched} artwork sets found, {failed} missing.",
       "search_name": "Search name",
-      "downloading_wallpaper": "Downloading wallpaper..."
+      "downloading_wallpaper": "Downloading wallpaper...",
+      "edit_artwork": "Edit game icons & artwork",
+      "edit_artwork_button": "Choose game",
+      "edit_artwork_desc": "Pick an installed game to change its icon, hero, logo, posters and more.",
+      "edit_artwork_choose": "Choose a game to edit its artwork"
     },
     "controllers": {
       "test": "Test Input Devices",

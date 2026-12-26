@@ -75,6 +75,8 @@ public:
                                  std::vector<FolderEntry> folders);
     void onMove(VoidCb cb) { m_moveCb = std::move(cb); }
     void onResize(IntCb cb) { m_resizeCb = std::move(cb); }
+    /// Tab index of the Artwork tab (data=0, optional tile size, then artwork).
+    int artworkTabIndex() const { return 1 + (m_game.canResize ? 1 : 0); }
     void setTileSizePreviewState(bool enabled) { m_tileSizePreview = enabled; }
     void setGridLayoutState(int columns, int rows) {
         m_gridColumns = std::max(1, columns);
