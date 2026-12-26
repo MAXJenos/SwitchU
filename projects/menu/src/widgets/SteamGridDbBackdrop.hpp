@@ -143,7 +143,7 @@ private:
     bool m_waitForGpuBeforeUpload = false;
     // Cruise neighbour warm (~0.9 MiB hero reads). 0 = as soon as free (too
     // aggressive on SD while browsing single-row with heroes).
-    float m_preloadMinInterval = 0.35f;
+    float m_preloadMinInterval = 0.18f;
     float m_preloadGapSec = 0.f;
     // The opposite-orientation warm check reads two metadata.json files from
     // SD. Its answer only changes with a new request, so remember it per
@@ -167,6 +167,10 @@ private:
     nxui::AnimatedFloat m_fade{1.f};
     nxui::AnimatedFloat m_artworkOpacity{1.f};
     // Room for opposite-orientation warm of the focused title + a neighbour.
-    static constexpr std::size_t kDecodedCacheLimit = 3;
+    // Decoded hero+logo RAM cache. Each entry is ~1.2 MiB and the menu heap is
+    // ~300 MiB, so keeping the focused title's neighbours decoded makes fast
+    // swiping instant instead of re-reading the SD raw cache (20 ms) + decode
+    // (35 ms) on every focus change.
+    static constexpr std::size_t kDecodedCacheLimit = 10;
     static constexpr std::size_t kMissingCacheLimit = 64;
 };

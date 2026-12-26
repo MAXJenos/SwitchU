@@ -8101,7 +8101,7 @@ void WiiUMenuApp::paceShelfAfterOverlayClose() {
         m_iconStreamer.startSoftLanding(2.0f, 2, 1.75f, 3);
     }
     if (m_steamGridDbBackdrop)
-        m_steamGridDbBackdrop->setPreloadMinInterval(m_heavyAppExitReturn ? 0.70f : 0.45f);
+        m_steamGridDbBackdrop->setPreloadMinInterval(m_heavyAppExitReturn ? 0.70f : 0.25f);
 }
 
 void WiiUMenuApp::finishCloseFolder(std::uint32_t oldId, bool preserveEditMode) {
@@ -13037,7 +13037,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     if (m_returnPreloadPaceSec > 0.f) {
         m_returnPreloadPaceSec = std::max(0.f, m_returnPreloadPaceSec - dt);
         if (m_returnPreloadPaceSec <= 0.f && m_steamGridDbBackdrop)
-            m_steamGridDbBackdrop->setPreloadMinInterval(0.35f);
+            m_steamGridDbBackdrop->setPreloadMinInterval(0.18f);
     }
     if (m_steamGridDbBackdrop) {
         // Pause neighbour hero warm while the user is navigating; focused art
