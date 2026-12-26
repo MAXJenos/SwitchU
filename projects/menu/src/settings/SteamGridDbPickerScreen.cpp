@@ -1082,6 +1082,30 @@ void SteamGridDbPickerScreen::onUpdate(float dt) {
                 ++activeJobs;
             }
         }
+        // Idle prefetch: once the visible page is fully loaded/in flight, warm
+        // one missing off-page thumbnail through the same sequential loader
+        // (never more than one) so flipping to the next page is instant.
+        if (activeJobs == 0) {
+            bool visiblePending = false;
+            for (int offset = 0; offset < pageSize; ++offset) {
+                const int index = pageStart + offset;
+                if (index >= count) break;
+                auto& slot = m_slots[static_cast<std::size_t>(index)];
+                if (!slot.ready && !slot.failed && !slot.future.valid() && !slot.state) {
+                    visiblePending = true;
+                    break;
+                }
+            }
+            if (!visiblePending) {
+                for (int index = 0; index < count; ++index) {
+                    auto& slot = m_slots[static_cast<std::size_t>(index)];
+                    if (!slot.ready && !slot.failed && !slot.future.valid() && !slot.state) {
+                        schedulePreview(static_cast<std::size_t>(index));
+                        break;
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -198,6 +198,8 @@ void configureRequest(curlpp::Easy& request,
     request.setOpt<curlpp::options::Timeout>(300L);
     curl_easy_setopt(request.getHandle(), CURLOPT_LOW_SPEED_LIMIT, 512L);
     curl_easy_setopt(request.getHandle(), CURLOPT_LOW_SPEED_TIME, 30L);
+    curl_easy_setopt(request.getHandle(), CURLOPT_TCP_KEEPALIVE, 1L);
+    curl_easy_setopt(request.getHandle(), CURLOPT_TCP_NODELAY, 1L);
     applyProxyOption(request.getHandle());
     request.setOpt<curlpp::options::IpResolve>((long)CURL_IPRESOLVE_V4);
     request.setOpt<curlpp::options::UserAgent>(std::string("SwitchU/") + SWITCHU_VERSION);
@@ -333,6 +335,8 @@ RangeProbe probeRangeSupport(const std::string& url,
         curl_easy_setopt(easy, CURLOPT_HTTPHEADER, curlHeaders);
     curl_easy_setopt(easy, CURLOPT_HEADERFUNCTION, collectHeaderCb);
     curl_easy_setopt(easy, CURLOPT_HEADERDATA, &headerBuf);
+    curl_easy_setopt(easy, CURLOPT_TCP_KEEPALIVE, 1L);
+    curl_easy_setopt(easy, CURLOPT_TCP_NODELAY, 1L);
     applyProxyOption(easy);
 
     const CURLcode rc = curl_easy_perform(easy);
@@ -474,6 +478,8 @@ bool performRangedBytes(const std::string& url,
             curl_easy_setopt(chunk.easy, CURLOPT_HTTPHEADER, curlHeaders);
         curl_easy_setopt(chunk.easy, CURLOPT_WRITEFUNCTION, rangeWriteCb);
         curl_easy_setopt(chunk.easy, CURLOPT_WRITEDATA, &chunk);
+        curl_easy_setopt(chunk.easy, CURLOPT_TCP_KEEPALIVE, 1L);
+        curl_easy_setopt(chunk.easy, CURLOPT_TCP_NODELAY, 1L);
         applyProxyOption(chunk.easy);
         if (curl_multi_add_handle(multi, chunk.easy) != CURLM_OK)
             setupOk = false;
@@ -903,6 +909,8 @@ std::vector<BatchItem> getBytesBatch(const std::vector<std::string>& urls,
         curl_easy_setopt(easy, CURLOPT_USERAGENT, userAgent.c_str());
         curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, batchWriteCb);
         curl_easy_setopt(easy, CURLOPT_WRITEDATA, &transfer.body);
+        curl_easy_setopt(easy, CURLOPT_TCP_KEEPALIVE, 1L);
+        curl_easy_setopt(easy, CURLOPT_TCP_NODELAY, 1L);
         applyProxyOption(easy);
         if (curl_multi_add_handle(multi, easy) != CURLM_OK) {
             curl_easy_cleanup(easy);
