@@ -1,0 +1,46 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build APK
+        shell: bash
+        run: |
+          set -e
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then SDK=/usr/local/lib/android/sdk; fi
+          BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
+          PLAT=$(ls -d "$SDK"/platforms/android-* | sort -V | tail -1)
+          echo "build-tools: $BT"
+          echo "platform: $PLAT"
+          rm -rf build_apk
+          mkdir -p build_apk/gen build_apk/classes build_apk/dex
+          "$BT/aapt2" link -o build_apk/unsigned.apk -I "$PLAT/android.jar" \
+            --manifest android/AndroidManifest.xml -A android/assets --java build_apk/gen
+          javac -source 8 -target 8 -encoding UTF-8 -classpath "$PLAT/android.jar" \
+            -d build_apk/classes $(find build_apk/gen android/src -name '*.java')
+          "$BT/d8" --lib "$PLAT/android.jar" --min-api 24 \
+            --output build_apk/dex $(find build_apk/classes -name '*.class')
+          cp build_apk/unsigned.apk build_apk/unaligned.apk
+          (cd build_apk/dex && zip -q ../unaligned.apk classes.dex)
+          "$BT/zipalign" -f 4 build_apk/unaligned.apk build_apk/aligned.apk
+          keytool -genkeypair -keystore build_apk/debug.keystore -storepass android \
+            -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+          "$BT/apksigner" sign --ks build_apk/debug.keystore --ks-pass pass:android \
+            --key-pass pass:android --out SwitchU-PC-Android.apk build_apk/aligned.apk
+          ls -la SwitchU-PC-Android.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SwitchU-PC-Android
+          path: SwitchU-PC-Android.apk
+          if-no-files-found: error
