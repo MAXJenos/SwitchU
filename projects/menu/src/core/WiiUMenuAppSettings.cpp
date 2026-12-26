@@ -6940,7 +6940,6 @@ void WiiUMenuApp::openConnectPcDialog() {
     static bool s_ftpStartFailed = false;
     const bool ftpOn = switchu::remote::ftpRunning();
     const bool mtpOn = switchu::usb::mtpConnected();
-    const bool mtpModule = switchu::usb::mtpModuleInstalled();
     std::string body = i18n.tr("settings.steamgriddb.connect_status", "Background services for the PC manager:");
     body += "\nFTP (port 5000): ";
     body += ftpOn ? i18n.tr("settings.steamgriddb.state_on", "ON") : i18n.tr("settings.steamgriddb.state_off", "OFF");
@@ -6949,8 +6948,8 @@ void WiiUMenuApp::openConnectPcDialog() {
     body += "\nMTP: ";
     body += mtpOn ? i18n.tr("settings.steamgriddb.state_on", "ON") : i18n.tr("settings.steamgriddb.state_off", "OFF");
     body += "\n";
-    body += mtpModule ? i18n.tr("settings.steamgriddb.mtp_module_installed", "SwitchU-MTP module: installed")
-                      : i18n.tr("settings.steamgriddb.mtp_module_missing", "SwitchU-MTP module: not installed (copy atmosphere/contents/01000000000008FE from the firmware package to the SD card and reboot)");
+    body += i18n.tr("settings.steamgriddb.mtp_builtin_note",
+        "MTP is built into SwitchU — no extra plugin or sysmodule is needed.");
     body += "\n";
     body += i18n.tr("settings.steamgriddb.connect_tips",
         "FTP: connect with the PC tool or any FTP client to this Switch IP, port 5000, anonymous. MTP works with any MTP responder (DBI, Album MTP, SwitchU-MTP).");

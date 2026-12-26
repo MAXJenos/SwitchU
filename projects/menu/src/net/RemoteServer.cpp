@@ -1,4 +1,5 @@
 #include "net/RemoteServer.hpp"
+#include "net/SocketRuntime.hpp"
 #include <switch.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -146,15 +147,15 @@ std::string localIp(){
 bool start(std::string& outInfo){
     std::lock_guard<std::mutex> lk(g_mu);
     if(g_running.load()){ outInfo="8787"; return true; }
-    if (R_FAILED(socketInitializeDefault())) { outInfo="socket init failed"; return false; }
-    int s=socket(AF_INET,SOCK_STREAM,0); if(s<0){ outInfo="socket failed"; return false; }
+    if (!switchu::net::ensureSockets()) { outInfo="socket init failed"; return false; }
+    int s=socket(AF_INET,SOCK_STREAM,0); if(s<0){ switchu::net::releaseSockets(); outInfo="socket failed"; return false; }
     int one=1; setsockopt(s,SOL_SOCKET,SO_REUSEADDR,&one,sizeof(one));
     sockaddr_in a{}; a.sin_family=AF_INET; a.sin_port=htons(kPort); a.sin_addr.s_addr=INADDR_ANY;
-    if(bind(s,(sockaddr*)&a,sizeof(a))<0 || listen(s,4)<0){ close(s); outInfo="bind failed"; return false; }
+    if(bind(s,(sockaddr*)&a,sizeof(a))<0 || listen(s,4)<0){ close(s); switchu::net::releaseSockets(); outInfo="bind failed"; return false; }
     g_listen=s; g_running.store(true); g_thread=std::thread(loop);
     outInfo="8787"; return true;
 }
-void stop(){ std::lock_guard<std::mutex> lk(g_mu); if(!g_running.exchange(false)) return; if(g_listen>=0){ shutdown(g_listen,SHUT_RDWR); close(g_listen); g_listen=-1; } if(g_thread.joinable()) g_thread.join(); }
+void stop(){ std::lock_guard<std::mutex> lk(g_mu); if(!g_running.exchange(false)) return; if(g_listen>=0){ shutdown(g_listen,SHUT_RDWR); close(g_listen); g_listen=-1; } if(g_thread.joinable()) g_thread.join(); switchu::net::releaseSockets(); }
 bool running(){ return g_running.load(); }
 bool consumeReload(){ return g_reload.exchange(false); }
 void requestReload(){ g_reload.store(true); }
@@ -164,6 +165,7 @@ std::atomic<bool> g_ftpRunning{false};
 int g_ftpListen=-1;
 std::thread g_ftpThread;
 std::mutex g_ftpMu;
+bool g_ftpSocketHeld=false;
 std::mutex g_ftpClientsMu;
 std::vector<int> g_ftpClients;
 
@@ -202,6 +204,7 @@ std::string ftpDirOf(const std::string& cwd,const std::string& arg){
 void ftpReply(int fd,const std::string& line){ std::string s=line+"\r\n"; send(fd,s.data(),s.size(),0); }
 void ftpSession(int c){
     std::string cwd="/"; int pasv=-1; char buf[2048]; std::string pending;
+    DebugLog::log("[ftp] client connected fd=%d", c);
     ftpReply(c,"220 SwitchU FTP ready");
     while(true){
         std::string acc;
@@ -218,7 +221,8 @@ void ftpSession(int c){
             std::string cmd,arg; size_t sp=acc.find(' '); if(sp==std::string::npos){cmd=acc;} else {cmd=acc.substr(0,sp); arg=acc.substr(sp+1);} acc.clear();
             for(auto&ch:cmd) ch=(char)std::toupper((unsigned char)ch);
             std::string full=ftpSd(arg,cwd);
-            if(cmd=="USER"||cmd=="PASS"||cmd=="ACCT"||cmd=="TYPE"||cmd=="OPTS"||cmd=="NOOP"){ ftpReply(c,"200 OK"); }
+            if(cmd=="USER"||cmd=="ACCT"||cmd=="TYPE"||cmd=="OPTS"||cmd=="NOOP"){ ftpReply(c,"200 OK"); }
+            else if(cmd=="PASS"){ ftpReply(c,"230 Login successful"); }
             else if(cmd=="SYST"){ ftpReply(c,"215 UNIX Type: L8"); }
             else if(cmd=="FEAT"){ ftpReply(c,"211-Features:"); ftpReply(c," UTF8"); ftpReply(c,"211 End"); }
             else if(cmd=="PWD"||cmd=="XPWD"){ ftpReply(c,"257 \""+cwd+"\" is current directory"); }
@@ -233,6 +237,7 @@ void ftpSession(int c){
                     sockaddr_in b{}; socklen_t bl=sizeof(b); getsockname(pasv,(sockaddr*)&b,&bl); int port=ntohs(b.sin_port);
                     if(cmd=="EPSV") ftpReply(c,"229 Entering Extended Passive Mode (|||"+std::to_string(port)+"|)");
                     else { char ip[32]="127,0,0,1"; sockaddr_in peer{}; socklen_t pl=sizeof(peer); if(getpeername(c,(sockaddr*)&peer,&pl)==0){ unsigned v=ntohl(peer.sin_addr.s_addr); std::snprintf(ip,sizeof(ip),"%u,%u,%u,%u",(v>>24)&255,(v>>16)&255,(v>>8)&255,v&255);} ftpReply(c,std::string("227 Entering Passive Mode (")+ip+","+(std::to_string(port/256))+","+std::to_string(port%256)+")"); }
+                    DebugLog::log("[ftp] PASV port=%d", port);
                 }
             }
             else if(cmd=="SIZE"){ std::error_code ec; if(full.empty()||!std::filesystem::is_regular_file(full,ec)) ftpReply(c,"550 Not a file"); else ftpReply(c,"213 "+std::to_string(std::filesystem::file_size(full,ec))); }
@@ -242,6 +247,7 @@ void ftpSession(int c){
             else if(cmd=="LIST"||cmd=="NLST"){
                 if(pasv<0){ ftpReply(c,"425 Use PASV first"); continue; }
                 ftpReply(c,"150 Opening data connection"); int d=accept(pasv,nullptr,nullptr); ftpUntrack(pasv); close(pasv); pasv=-1;
+                if(d<0) DebugLog::log("[ftp] LIST accept failed");
                 if(d>=0){ ftpSetTimeout(d, 60); std::error_code ec; if(!full.empty()&&std::filesystem::is_directory(full,ec)){
                         std::error_code dec;
                         for(auto& e: std::filesystem::directory_iterator(full,dec)){ std::string nm=e.path().filename().string(); bool dir=e.is_directory(ec); if(cmd=="NLST"){ std::string l=nm+"\r\n"; send(d,l.data(),l.size(),0);} else { char line[512]; std::snprintf(line,sizeof(line),"%s 1 owner group %10llu Jan 01 00:00 %s\r\n",dir?"drwxr-xr-x":"-rw-r--r--",(unsigned long long)(dir?0:e.file_size(ec)),nm.c_str()); send(d,line,strlen(line),0); } }
@@ -251,8 +257,9 @@ void ftpSession(int c){
             }
             else if(cmd=="RETR"){
                 if(pasv<0){ ftpReply(c,"425 Use PASV first"); continue; }
-                std::error_code ec; if(full.empty()||!std::filesystem::is_regular_file(full,ec)){ ftpReply(c,"550 File not found"); continue; }
+                std::error_code ec; if(full.empty()||!std::filesystem::is_regular_file(full,ec)){ DebugLog::log("[ftp] RETR not found: %s", full.c_str()); ftpReply(c,"550 File not found"); continue; }
                 ftpReply(c,"150 Opening data connection"); int d=accept(pasv,nullptr,nullptr); ftpUntrack(pasv); close(pasv); pasv=-1;
+                if(d<0) DebugLog::log("[ftp] RETR accept failed");
                 if(d>=0){ ftpSetTimeout(d, 60); std::ifstream f(full,std::ios::binary); char b[32768]; while(f){ f.read(b,sizeof(b)); std::streamsize n=f.gcount(); if(n>0){ ssize_t off=0; while(off<n){ ssize_t w=send(d,b+off,(size_t)(n-off),0); if(w<=0)break; off+=w; } } } close(d); }
                 ftpReply(c,"226 Transfer complete");
             }
@@ -273,6 +280,7 @@ void ftpSession(int c){
 done:
     if(pasv>=0){ ftpUntrack(pasv); close(pasv); }
     close(c);
+    DebugLog::log("[ftp] client closed fd=%d", c);
 }
 void ftpClientThread(int fd){
     ftpSession(fd);
@@ -284,7 +292,8 @@ void ftpLoop(){
         if(c<0){ if(!g_ftpRunning.load()) break; svcSleepThread(20000000ULL); continue; }
         ftpSetTimeout(c, 600);
         ftpTrack(c);
-        std::thread(ftpClientThread,c).detach();
+        try { std::thread(ftpClientThread,c).detach(); }
+        catch(...) { DebugLog::log("[ftp] client thread create failed, handling inline"); ftpClientThread(c); }
     }
 }
 }
@@ -292,12 +301,16 @@ bool startFtp(){
     std::lock_guard<std::mutex> lk(g_ftpMu);
     if(g_ftpRunning.load()) return true;
     // libnx ref-counts socketInitialize; ignore "already initialized".
-    (void)socketInitializeDefault();
-    int s=socket(AF_INET,SOCK_STREAM,0); if(s<0) return false;
+    if (!switchu::net::ensureSockets()) { DebugLog::log("[ftp] start failed: socket init"); return false; }
+    g_ftpSocketHeld = true;
+    int s=socket(AF_INET,SOCK_STREAM,0);
+    if(s<0){ DebugLog::log("[ftp] start failed: socket()<0"); switchu::net::releaseSockets(); g_ftpSocketHeld=false; return false; }
     int one=1; setsockopt(s,SOL_SOCKET,SO_REUSEADDR,&one,sizeof(one));
     sockaddr_in a{}; a.sin_family=AF_INET; a.sin_addr.s_addr=INADDR_ANY; a.sin_port=htons(5000);
-    if(bind(s,(sockaddr*)&a,sizeof(a))<0 || listen(s,4)<0){ close(s); return false; }
-    g_ftpListen=s; g_ftpRunning.store(true); g_ftpThread=std::thread(ftpLoop); return true;
+    if(bind(s,(sockaddr*)&a,sizeof(a))<0 || listen(s,4)<0){ DebugLog::log("[ftp] start failed: bind/listen port 5000"); close(s); switchu::net::releaseSockets(); g_ftpSocketHeld=false; return false; }
+    g_ftpListen=s; g_ftpRunning.store(true); g_ftpThread=std::thread(ftpLoop);
+    DebugLog::log("[ftp] listening on port 5000 (fd=%d)", s);
+    return true;
 }
 void stopFtp(){
     {
@@ -308,6 +321,7 @@ void stopFtp(){
     }
     if(g_ftpThread.joinable()) g_ftpThread.join();
     svcSleepThread(30000000ULL);
+    if (g_ftpSocketHeld) { g_ftpSocketHeld = false; switchu::net::releaseSockets(); }
 }
 bool ftpRunning(){ return g_ftpRunning.load(); }
 

@@ -564,10 +564,11 @@
       "ftp_off": "关闭 FTP",
       "mtp_on": "开启 MTP",
       "mtp_off": "关闭 MTP",
-      "connect_tips": "FTP：电脑端工具或任意 FTP 客户端填写本机 Switch IP、端口 5000、匿名登录。MTP：支持任意 MTP 响应器（DBI、相册 MTP、SwitchU-MTP 等）。",
+            "connect_tips": "FTP：电脑端工具或任意 FTP 客户端填写本机 Switch IP、端口 5000、匿名登录。MTP：SwitchU 内置，无需额外插件（也可使用 DBI、相册 MTP 等）。",
       "ftp_start_failed": "启动失败，端口 5000 可能被占用",
       "mtp_module_installed": "SwitchU-MTP 模块：已安装",
-      "mtp_module_missing": "SwitchU-MTP 模块：未安装（请把固件包里的 atmosphere/contents/01000000000008FE 复制到 SD 卡后重启）"
+      "mtp_module_missing": "SwitchU-MTP 模块：未安装（请把固件包里的 atmosphere/contents/01000000000008FE 复制到 SD 卡后重启）",
+      "mtp_builtin_note": "MTP 由 SwitchU 内置提供，无需安装任何插件或额外模块。"
     },
     "controllers": {
       "test": "测试输入设备",

@@ -1,6 +1,7 @@
 #include "ThemeHttp.hpp"
 
 #include "core/DebugLog.hpp"
+#include "net/SocketRuntime.hpp"
 
 #include <nxui/core/I18n.hpp>
 
@@ -71,7 +72,7 @@ void shutdownRuntimeLocked() {
         g_curlInitialized = false;
     }
     if (g_socketInitialized) {
-        socketExit();
+        switchu::net::releaseSockets();
         g_socketInitialized = false;
     }
     if (g_nifmInitialized) {
@@ -95,9 +96,8 @@ bool initializeRuntimeLocked() {
     }
 
     if (!g_socketInitialized) {
-        Result rc = socketInitializeDefault();
-        if (R_FAILED(rc)) {
-            DebugLog::log("[themeshop] socketInitializeDefault failed: %s", resultToString(rc).c_str());
+        if (!switchu::net::ensureSockets()) {
+            DebugLog::log("[themeshop] socket init failed");
             shutdownRuntimeLocked();
             return false;
         }

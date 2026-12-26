@@ -274,6 +274,8 @@ target("SwitchU")
         set_values("switch.format",  "nro")
     else
         add_deps("switchu-daemon")
+        -- Built-in USB MTP responder (vendored haze) compiled straight into the menu.
+        add_deps("haze")
 
         add_defines("SWITCHU_MENU")
         set_values("switch.name",    "switchu-menu")

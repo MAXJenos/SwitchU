@@ -93,10 +93,6 @@ jobs:
       - name: Build SwitchU
         run: xmake -vD --root
 
-      - name: Build SwitchU-MTP sysmodule
-        if: matrix.variant == 'sysmodule'
-        run: xmake build -vD --root switchu-mtp
-
       - name: Save Atmosphere-libs cache
         if: matrix.variant == 'sysmodule' && github.ref == 'refs/heads/master' && steps.atmo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
@@ -108,22 +104,6 @@ jobs:
 
       - name: Package install layout
         run: xmake install -o "dist/${{ matrix.variant }}/${{ matrix.mode }}" --root
-
-      - name: Include SwitchU-MTP sysmodule in package
-        if: matrix.variant == 'sysmodule'
-        shell: bash
-        run: |
-          package_root="dist/sysmodule/${{ matrix.mode }}"
-          mtp_src="build/cross/aarch64/${{ matrix.mode }}/switchu-mtp.nsp"
-          if [ ! -f "$mtp_src" ]; then
-            echo "switchu-mtp.nsp not found at $mtp_src" >&2
-            exit 1
-          fi
-          mtp_dst="$package_root/atmosphere/contents/01000000000008FE"
-          mkdir -p "$mtp_dst/flags"
-          cp "$mtp_src" "$mtp_dst/exefs.nsp"
-          : > "$mtp_dst/flags/boot2.flag"
-          ls -la "$mtp_dst" "$mtp_dst/flags"
 
       - name: Create sysmodule zip
         if: matrix.variant == 'sysmodule'
