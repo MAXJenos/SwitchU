@@ -3551,12 +3551,27 @@ void WiiUMenuApp::bindGameOptionsFolderControls(std::uint64_t titleId, bool rail
             // Keep Landscape/Portrait HOME checkboxes independent of folder count.
             const bool wasOnLand = m_folderStore.isOnHome(titleId, land);
             const bool wasOnPort = m_folderStore.isOnHome(titleId, port);
+            // Explicit HOME pins survive adding to a folder; a title that was
+            // only on HOME by default moves off HOME into the folder.
+            const bool foldersBefore = m_folderStore.folderCountForTitle(titleId) > 0;
+            const bool pinnedLand = wasOnLand && foldersBefore;
+            const bool pinnedPort = wasOnPort && foldersBefore;
             const bool ok = member
                 ? m_folderStore.addTitle(folderId, titleId)
                 : m_folderStore.removeTitle(folderId, titleId);
             if (ok) {
-                m_folderStore.setOnHome(titleId, land, wasOnLand);
-                m_folderStore.setOnHome(titleId, port, wasOnPort);
+                if (member) {
+                    if (!m_config.separatePortraitLayout) {
+                        m_folderStore.setOnHome(titleId, land, pinnedLand);
+                        m_folderStore.setOnHome(titleId, port, pinnedLand);
+                    } else {
+                        m_folderStore.setOnHome(titleId, land, pinnedLand);
+                        m_folderStore.setOnHome(titleId, port, pinnedPort);
+                    }
+                } else {
+                    m_folderStore.setOnHome(titleId, land, wasOnLand);
+                    m_folderStore.setOnHome(titleId, port, wasOnPort);
+                }
                 if (saveFoldersOrReport("folder_membership")) {
                     refreshFolderPeekComposite(folderId);
                     m_layoutDirty = true;
