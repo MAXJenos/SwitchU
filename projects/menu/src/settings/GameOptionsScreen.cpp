@@ -592,7 +592,9 @@ void GameOptionsScreen::buildTabs() {
             });
 
             for (const auto& entry : sorted) {
-                const bool locked = entry.member && activeMemberships <= 1;
+                // Removing the only folder is allowed: the title returns to
+                // HOME automatically, so folder rows are never locked.
+                const bool locked = false;
                 const bool fullBlocked = !entry.member && entry.full;
                 SettingItem item;
                 item.label = entry.name;
