@@ -195,6 +195,10 @@ private:
     nxui::Rect m_logoArea{370.f, 149.f, 540.f, 150.f};
     bool m_showLogo = true;
     bool m_showPreviousDuringCrossfade = false;
+    // True once focus moved to a selection without artwork (or cleared): the
+    // GPU set still holding the last hero is stale and must not be used as
+    // the outgoing frame of the next transition.
+    bool m_currentDisplayedStale = false;
     // After Flip-Grip / canvas aspect change: keep the last hero on screen
     // until the new-size decode uploads (avoids a theme-background hole).
     bool m_holdDisplayedHero = false;

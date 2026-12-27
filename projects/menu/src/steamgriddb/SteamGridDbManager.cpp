@@ -56,9 +56,9 @@ ArtworkKindInfo kindInfo(SteamGridDbManager::ArtworkKind kind) {
     // (animated images, all sizes). Orientation filters stay local.
     switch (kind) {
     case Kind::Hero:
-        return {"/heroes", "Hero", "hero", "selectedHeroId", "selectedHeroIndex", "", false, true, false, true, 640, 360};
+        return {"/heroes", "Hero", "hero", "selectedHeroId", "selectedHeroIndex", "", false, false, false, true, 640, 360};
     case Kind::WideHero:
-        return {"/heroes", "Wide Hero", "wideHero", "selectedWideHeroId", "selectedWideHeroIndex", "", false, true, false, true, 640, 360};
+        return {"/heroes", "Wide Hero", "wideHero", "selectedWideHeroId", "selectedWideHeroIndex", "", false, false, false, true, 640, 360};
     case Kind::Logo:
         return {"/logos", "Logo", "logo", "selectedLogoId", "selectedLogoIndex", "", false, false, false, true, 384, 192};
     case Kind::Poster:
@@ -228,7 +228,8 @@ float titleSimilarity(const std::string& requested, const std::string& candidate
 }
 
 nlohmann::json apiData(const std::string& url, const std::list<std::string>& headers,
-                       const themeshop::http::AbortCheck& shouldAbort = {}) {
+                       const themeshop::http::AbortCheck& shouldAbort = {},
+                       int* outTotal = nullptr, int* outLimit = nullptr) {
     auto body = themeshop::http::getText(url, headers, shouldAbort);
     // Trim BOM / leading whitespace so we can tell empty vs junk.
     std::size_t start = 0;
@@ -270,6 +271,10 @@ nlohmann::json apiData(const std::string& url, const std::list<std::string>& hea
             error = json["errors"].front().get<std::string>();
         throw std::runtime_error(error);
     }
+    if (outTotal)
+        *outTotal = json.value("total", 0);
+    if (outLimit)
+        *outLimit = json.value("limit", 0);
     return json.value("data", nlohmann::json::array());
 }
 
@@ -390,9 +395,11 @@ std::vector<const nlohmann::json*> rankedImages(const nlohmann::json& images,
             continue;
         const int w = image.value("width", 0);
         const int h = image.value("height", 0);
-        if (requireLandscape && w < h)
+        // Match the APK's local category filters: width/height of 0 are
+        // unsized and pass through; landscape is strictly wider than tall.
+        if (requireLandscape && w > 0 && h > 0 && w <= h)
             continue;
-        if (requirePortrait && h <= w)
+        if (requirePortrait && w > 0 && h > 0 && h <= w)
             continue;
         ranked.push_back(&image);
     }
@@ -662,7 +669,7 @@ bool probeGameHasArtwork(const std::string& apiKey, long long gameId,
         const auto info = kindInfo(kind);
         std::string url = std::string(kApiBase) + info.endpoint + "/game/"
                         + std::to_string(gameId) + "?nsfw=false&humor=false";
-        if (info.useStaticTypes) url += "&types=static";
+        url += "&types=static,animated";
         url += info.querySuffix;
         const auto images = apiData(url, headers);
         const auto ranked = rankedImages(images, info.requireLandscape,
@@ -709,11 +716,13 @@ std::string makeBrowseCacheKey(SteamGridDbManager::ArtworkKind kind,
         if (!std::isspace(c))
             q.push_back(static_cast<char>(std::tolower(c)));
     }
-    return "b|" + std::to_string(static_cast<int>(kind)) + "|" + q;
+    // v2: APK-parity per-category endpoint/dimension filters. Old cached
+    // lists (from the previous filter mapping) must not be reused.
+    return "b2|" + std::to_string(static_cast<int>(kind)) + "|" + q;
 }
 
 std::string makeGameCacheKey(SteamGridDbManager::ArtworkKind kind, long long gameId) {
-    return "g|" + std::to_string(static_cast<int>(kind)) + "|" + std::to_string(gameId);
+    return "g2|" + std::to_string(static_cast<int>(kind)) + "|" + std::to_string(gameId);
 }
 
 nlohmann::json browseResultToJson(const SteamGridDbManager::BrowseResult& result) {
@@ -982,43 +991,66 @@ SteamGridDbManager::BrowseResult SteamGridDbManager::browseGame(
     };
     try {
         const auto info = kindInfo(kind);
-        std::string url = std::string(kApiBase) + info.endpoint + "/game/"
-                        + std::to_string(gameId) + "?nsfw=false&humor=false";
-        if (info.useStaticTypes) url += "&types=static";
-        url += info.querySuffix;
-        const auto images = apiData(url, headers);
+        // Fetch every API page (static + animated) like the PC/APK manager so
+        // the gallery matches the SteamGridDB website instead of page 1 only.
+        auto fetchAllPages = [&](const char* endpoint) {
+            nlohmann::json merged = nlohmann::json::array();
+            for (int page = 0; page < 40; ++page) {
+                const std::string url = std::string(kApiBase) + endpoint + "/game/"
+                    + std::to_string(gameId)
+                    + "?nsfw=false&humor=false&types=static,animated&page="
+                    + std::to_string(page);
+                int total = 0, limit = 0;
+                auto data = apiData(url, headers, {}, &total, &limit);
+                if (!data.is_array() || data.empty())
+                    break;
+                const std::size_t count = data.size();
+                for (auto& img : data)
+                    merged.push_back(std::move(img));
+                if ((total > 0 && static_cast<int>(merged.size()) >= total)
+                    || static_cast<int>(count) < (limit > 0 ? limit : 50))
+                    break;
+            }
+            return merged;
+        };
+
+        nlohmann::json images;
+        if (kind == ArtworkKind::Icon) {
+            // APK parity: Icons = every 1:1 image from icon + grid endpoints.
+            images = fetchAllPages("/icons");
+            try {
+                auto grids = fetchAllPages("/grids");
+                if (grids.is_array()) {
+                    for (auto& img : grids)
+                        images.push_back(std::move(img));
+                }
+            } catch (...) {
+            }
+        } else {
+            images = fetchAllPages(info.endpoint);
+        }
+
         const auto ranked = rankedImages(images, info.requireLandscape,
                                          info.requirePortrait);
-        constexpr std::size_t kMaxCandidates = 36;
-        for (std::size_t i = 0; i < ranked.size() && i < kMaxCandidates; ++i) {
+        std::unordered_set<std::string> seenUrls;
+        for (const auto* image : ranked) {
+            if (!image) continue;
+            const int w = image->value("width", 0);
+            const int h = image->value("height", 0);
+            // Per-category dimension filter matching the APK:
+            // icon 1:1, poster tall, wide poster wide; hero/wide hero/logo
+            // keep every image (wide hero uses the same /heroes endpoint).
+            if (kind == ArtworkKind::Icon && w > 0 && h > 0 && w != h)
+                continue;
             Candidate candidate;
-            candidate.id = ranked[i]->value("id", 0LL);
-            candidate.url = ranked[i]->value("url", std::string());
-            candidate.thumbnailUrl = ranked[i]->value("thumb", candidate.url);
-            candidate.width = ranked[i]->value("width", 0);
-            candidate.height = ranked[i]->value("height", 0);
-            if (!candidate.url.empty()) result.candidates.push_back(std::move(candidate));
-        }
-        if (kind == ArtworkKind::Icon) {
-            // Icons: gather every 1:1 image across tags (icon + square grid).
-            try {
-                const auto extra = apiData(std::string(kApiBase) + "/grids/game/"
-                    + std::to_string(gameId) + "?nsfw=false&humor=false", headers);
-                const auto grids = rankedImages(extra, false, false);
-                for (const auto* img : grids) {
-                    if (!img) continue;
-                    const int w = img->value("width", 0);
-                    const int h = img->value("height", 0);
-                    if (w <= 0 || h <= 0 || w != h) continue;
-                    if (result.candidates.size() >= 120) break;
-                    Candidate candidate;
-                    candidate.id = img->value("id", 0LL);
-                    candidate.url = img->value("url", std::string());
-                    candidate.thumbnailUrl = img->value("thumb", candidate.url);
-                    candidate.width = w; candidate.height = h;
-                    if (!candidate.url.empty()) result.candidates.push_back(std::move(candidate));
-                }
-            } catch (...) {}
+            candidate.id = image->value("id", 0LL);
+            candidate.url = image->value("url", std::string());
+            candidate.thumbnailUrl = image->value("thumb", candidate.url);
+            candidate.width = w;
+            candidate.height = h;
+            if (candidate.url.empty() || !seenUrls.insert(candidate.url).second)
+                continue;
+            result.candidates.push_back(std::move(candidate));
         }
         if (result.candidates.empty())
             throw std::runtime_error(nxui::I18n::instance().tr(
@@ -2209,8 +2241,7 @@ void SteamGridDbManager::selectNext(std::string apiKey, std::uint64_t titleId,
         const std::string destination = pathForKind(kind, titleId);
         std::string url = std::string(kApiBase) + info.endpoint + "/game/"
                         + std::to_string(gameId) + "?nsfw=false&humor=false";
-        if (info.useStaticTypes)
-            url += "&types=static";
+        url += "&types=static,animated";
         url += info.querySuffix;
         const auto images = apiData(url, headers);
         const auto ranked = rankedImages(images, info.requireLandscape,
@@ -2344,7 +2375,7 @@ void SteamGridDbManager::scrape(std::string apiKey, std::vector<AppEntry> apps,
                         const std::string url = std::string(kApiBase) + info.endpoint
                             + "/game/" + std::to_string(gameId)
                             + "?nsfw=false&humor=false"
-                            + (info.useStaticTypes ? "&types=static" : "")
+                            + std::string("&types=static,animated")
                             + info.querySuffix;
                         const auto images = apiData(url, headers, shouldAbort);
                         const bool ok = fetchImage(images, portrait, destination,
@@ -2436,7 +2467,7 @@ void SteamGridDbManager::scrape(std::string apiKey, std::vector<AppEntry> apps,
                 try {
                     const std::string url = std::string(kApiBase) + info.endpoint + gamePath
                                           + "?nsfw=false&humor=false"
-                                          + (info.useStaticTypes ? "&types=static" : "")
+                                          + std::string("&types=static,animated")
                                           + info.querySuffix;
                     const auto images = apiData(url, headers, shouldAbort);
                     if (m_cancelRequested.load())

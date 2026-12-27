@@ -3011,10 +3011,11 @@ void WiiUMenuApp::updateHeroSwitchDirectionFromFocus(nxui::Widget* focused) {
     if (m_hasLastHeroFocus && isGameIcon && tid != 0
         && tid != m_lastHeroFocusTitleId) {
         int dirX = 0, dirY = 0;
-        const bool fromChrome = m_lastHeroFocusTitleId == 0;
-        if (fromChrome) {
-            // Returning from top buttons / side rails: follow the actual
-            // navigation direction the cursor is moving this frame.
+        // Prefer the actual navigation direction while the cursor is moving.
+        // Dynamic-line tiles move horizontally, and their widget rects can lag
+        // the animated carousel position, so input direction is the reliable
+        // cursor-linked source there.
+        {
             const auto& input = app().input();
             auto down = [&input](nxui::Button a, nxui::Button b) {
                 return input.isDown(a) || input.isDown(b)
@@ -3024,18 +3025,19 @@ void WiiUMenuApp::updateHeroSwitchDirectionFromFocus(nxui::Widget* focused) {
             else if (down(nxui::Button::DUp, nxui::Button::LStickU)) dirY = -1;
             else if (down(nxui::Button::DLeft, nxui::Button::LStickL)) dirX = -1;
             else if (down(nxui::Button::DRight, nxui::Button::LStickR)) dirX = 1;
-            if (dirX == 0 && dirY == 0 && m_grid) {
-                // Chained focus moves can change without a fresh isDown frame.
-                const nxui::Rect gr = m_grid->rect();
-                const bool above = m_lastHeroFocusY < gr.y;
-                const bool below = m_lastHeroFocusY > gr.y + gr.height;
-                const bool left = m_lastHeroFocusX < gr.x;
-                const bool right = m_lastHeroFocusX > gr.x + gr.width;
-                if (above) dirY = 1;          // top bar -> grid: slide down
-                else if (below) dirY = -1;
-                else if (left) dirX = 1;      // side rail -> grid: slide right
-                else if (right) dirX = -1;
-            }
+        }
+        const bool fromChrome = m_lastHeroFocusTitleId == 0;
+        if (dirX == 0 && dirY == 0 && fromChrome && m_grid) {
+            // Chained focus moves can change without a fresh isDown frame.
+            const nxui::Rect gr = m_grid->rect();
+            const bool above = m_lastHeroFocusY < gr.y;
+            const bool below = m_lastHeroFocusY > gr.y + gr.height;
+            const bool left = m_lastHeroFocusX < gr.x;
+            const bool right = m_lastHeroFocusX > gr.x + gr.width;
+            if (above) dirY = 1;          // top bar -> grid: slide down
+            else if (below) dirY = -1;
+            else if (left) dirX = 1;      // side rail -> grid: slide right
+            else if (right) dirX = -1;
         }
         if (dirX == 0 && dirY == 0) {
             const float dx = cx - m_lastHeroFocusX;
@@ -3062,7 +3064,21 @@ void WiiUMenuApp::updateHeroSwitchDirectionFromFocus(nxui::Widget* focused) {
 
 void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
     if (!m_steamGridDbBackdrop) return;
-    updateHeroSwitchDirectionFromFocus(focusManager().current());
+    // Dynamic-line navigation keeps its focused tile in the grid's own focus
+    // manager; the global focus can lag behind (or point at the grid widget)
+    // while stepping through the single-row carousel.
+    nxui::Widget* focusedNow = focusManager().current();
+    if (m_appLayoutMode == AppLayoutMode::DynamicLine && m_grid) {
+        const bool globalIsChrome = focusedNow != nullptr
+            && focusedNow->tag() != "glossy_icon"
+            && focusedNow != m_grid.get();
+        if (!globalIsChrome) {
+            if (auto* lineCur = m_grid->focusManager().current();
+                lineCur && lineCur->tag() == "glossy_icon")
+                focusedNow = lineCur;
+        }
+    }
+    updateHeroSwitchDirectionFromFocus(focusedNow);
     // Battery Saver / Frame Tap memory request: heroes (~8 MiB) stay down.
     // All call sites (splash handoff, morph, focus) hit this. A viewer that
     // only watches HOME keeps the focused hero.
@@ -3098,7 +3114,6 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
     // Cursor on any non-grid chrome (side rail, avatar, clock, switch-view,
     // quick-settings, etc.): force no game hero backdrop. Without this the
     // grid's last focused index kept the previous game's hero visible.
-    nxui::Widget* focusedNow = focusManager().current();
     const bool focusSuppressesHero = !m_editMode && focusedNow != nullptr
         && focusedNow->tag() != "glossy_icon";
 

@@ -157,6 +157,7 @@ void SteamGridDbBackdrop::releaseGpuArtwork() {
     m_waitForGpuBeforeUpload = false;
     m_holdDisplayedHero = false;
     m_showPreviousDuringCrossfade = false;
+    m_currentDisplayedStale = false;
 }
 
 bool SteamGridDbBackdrop::hasGpuArtwork(std::uint64_t titleId) const {
@@ -195,6 +196,7 @@ bool SteamGridDbBackdrop::tryApplyOrientationCaches(std::uint64_t titleId) {
             m_showPreviousDuringCrossfade = true;
             beginCrossfade(i, titleId);
         } else {
+            m_currentDisplayedStale = false;
             m_fade.setImmediate(1.f);
             m_artworkOpacity.setImmediate(1.f);
         }
@@ -333,6 +335,7 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
                 m_uploadStage = 0;
                 m_appliedGeneration = m_requestGeneration;
                 m_showPreviousDuringCrossfade = false;
+                m_currentDisplayedStale = false;
                 m_holdDisplayedHero = false;
                 m_fade.setImmediate(1.f);
                 m_artworkOpacity.setImmediate(1.f);
@@ -372,8 +375,7 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
     m_showPreviousDuringCrossfade = heroTitleId != 0
         && (m_sets[m_current].hasHero || m_sets[m_current].hasLogo)
         && m_artworkOpacity.value() > 0.002f
-        && (m_holdDisplayedHero
-            || m_sets[m_current].titleId == m_requestedTitleId);
+        && (m_holdDisplayedHero || !m_currentDisplayedStale);
 
     if (heroTitleId == 0) {
         if (m_pendingDecode && m_pendingDecode->state)
@@ -385,6 +387,7 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
         ++m_requestGeneration;
         m_appliedGeneration = m_requestGeneration;
         m_showPreviousDuringCrossfade = false;
+        m_currentDisplayedStale = true;
         if (forceReload) {
             // Instant wipe (folder close) — no fade of the previous hero.
             for (auto& set : m_sets) {
@@ -461,6 +464,7 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
         ++m_requestGeneration;
         m_appliedGeneration = m_requestGeneration;
         m_showPreviousDuringCrossfade = false;
+        m_currentDisplayedStale = true;
         m_artworkOpacity.set(0.f, 0.22f, nxui::Easing::outCubic);
         DebugLog::log("[steamgriddb-ui] artwork cleared: title=%016llX has no assets",
                       static_cast<unsigned long long>(heroTitleId));
@@ -487,6 +491,7 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
                 m_missingArtworkTitleIds.erase(m_missingArtworkTitleIds.begin());
         }
         m_showPreviousDuringCrossfade = false;
+        m_currentDisplayedStale = true;
         m_artworkOpacity.set(0.f, 0.22f, nxui::Easing::outCubic);
         DebugLog::log("[steamgriddb-ui] artwork fading out: title=%016llX has no files",
                       static_cast<unsigned long long>(heroTitleId));
@@ -516,9 +521,10 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
             // Even when the cached texture is in the current slot (e.g. returning
             // from a no-hero game after the previous fade-out), restart the
             // transition animation when the title actually changed.
-            if (i != m_current || titleChanged)
+            if (i != m_current || titleChanged) {
                 beginCrossfade(i, heroTitleId);
-            else {
+            } else {
+                m_currentDisplayedStale = false;
                 m_fade.setImmediate(1.f);
                 m_artworkOpacity.set(1.f, 0.18f, nxui::Easing::outCubic);
             }
@@ -840,6 +846,7 @@ void SteamGridDbBackdrop::beginCrossfade(int nextSet, std::uint64_t titleId) {
     m_sets[nextSet].titleId = titleId;
     m_sets[nextSet].logoTitleId = m_requestedLogoTitleId;
     m_current = nextSet;
+    m_currentDisplayedStale = false;
     m_holdDisplayedHero = false;
     if (m_activeSwitchEffect == 2) {
         // Instant switch: discard the previous hero immediately.
@@ -1031,6 +1038,7 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
             // Never touch m_fade / m_artworkOpacity — that is what made override
             // scrubbing flash the shared folder hero.
             auto& target = m_sets[m_current];
+            m_currentDisplayedStale = false;
             if (m_uploadStage == 0) {
                 if (!decoded.logo.rgba.empty()) {
                     target.hasLogo = target.logo.loadFromPixels(
