@@ -176,7 +176,7 @@ input:focus, select:focus { border-color: #3b82f6; }
 <script>
 const API = "https://www.steamgriddb.com/api/v2";
 const KINDS = [["图标","icon"],["海报","poster"],["头图","hero"],["宽幅海报","gridWide"],["宽幅头图","wideHero"],["标志","logo"]];
-const THEME_SLOTS = [["壁纸 · 横屏","home_land"],["壁纸 · 竖屏","home_port"],["锁屏 · 横屏","lock_land"],["锁屏 · 竖屏","lock_port"]];
+const THEME_SLOTS = [["壁纸","home_land"],["锁屏","lock_land"],["竖屏壁纸","home_port"],["竖屏锁屏","lock_port"]];
 const THEME_KEYS = THEME_SLOTS.map(x=>x[1]);
 const SEARCH_KINDS = KINDS.concat([["自定义","custom"]]);
 const KIND_ORDER = KINDS.map(x=>x[1]);

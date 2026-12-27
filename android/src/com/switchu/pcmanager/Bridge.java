@@ -253,6 +253,7 @@ public class Bridge {
                 ent.put("zoomFill", 1.0); ent.put("zoomFit", 1.0);
                 slotsJ.put(slot, ent);
                 meta.put("slots", slotsJ);
+                meta.put("override", true);
                 ftp.stor(dir + "/wallpaper.json", meta.toString().getBytes(StandardCharsets.UTF_8));
             } catch (Throwable ignored) {}
             return "OK";
