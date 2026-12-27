@@ -1422,6 +1422,8 @@ private:
     // startup can paint the matching frame instead of a blank plate.
     float m_lockFrameCaptureDelay = 0.f;
     bool m_lockFrameCapturePending = false;
+    // Smoothed 1→0 fade of the custom wallpaper while a game hero is shown.
+    float m_wallpaperHeroFade = 1.f;
     std::uint64_t m_lastHeroFocusTitleId = 0;
     float m_lastHeroFocusX = 0.f;
     float m_lastHeroFocusY = 0.f;

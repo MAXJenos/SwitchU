@@ -13409,6 +13409,19 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     if (m_folderCaptureReady)
         openCapturedFolder();
 
+    // Wallpaper is the non-hero backdrop: fade it out smoothly while a game
+    // hero is visible and back in naturally when moving to a no-hero area.
+    if (m_background) {
+        float wallpaperTarget = 1.f;
+        if (!m_lockViewActive && m_steamGridDbBackdrop)
+            wallpaperTarget = 1.f - m_steamGridDbBackdrop->displayedHeroOpacity();
+        const float blend = std::min(1.f, std::max(0.f, dt) * 8.f);
+        m_wallpaperHeroFade += (wallpaperTarget - m_wallpaperHeroFade) * blend;
+        if (std::abs(wallpaperTarget - m_wallpaperHeroFade) < 0.002f)
+            m_wallpaperHeroFade = wallpaperTarget;
+        m_background->setWallpaperFade(m_wallpaperHeroFade);
+    }
+
     // Periodically re-check whether the automatic day/night theme should switch.
     // Cheap: ClockService::refresh() is cached and shared with the clock widget.
     if (m_autoTheme.mode() != switchu::services::AutoThemeMode::Off) {

@@ -66,6 +66,9 @@ public:
     bool portraitBackdrop() const { return m_portraitBackdrop; }
     // True when a hero texture is on-screen at meaningful opacity.
     bool hasDisplayedHero() const;
+    // 0..1 opacity of the hero currently covering the wallpaper (used to fade
+    // the custom wallpaper out/in naturally as heroes appear/disappear).
+    float displayedHeroOpacity() const;
     // Average relative luminance of the current hero [0..1], or <0 if none.
     float displayedHeroLuminance() const;
     // Screen-space band the logo is centred in (single-row mode only).

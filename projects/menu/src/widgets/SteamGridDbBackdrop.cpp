@@ -768,6 +768,15 @@ bool SteamGridDbBackdrop::hasDisplayedHero() const {
     return set.hasHero && set.hero.valid();
 }
 
+float SteamGridDbBackdrop::displayedHeroOpacity() const {
+    if (!m_enabled || !isVisible())
+        return 0.f;
+    const auto& set = m_sets[m_current];
+    if (!set.hasHero || !set.hero.valid())
+        return 0.f;
+    return std::clamp(m_artworkOpacity.value(), 0.f, 1.f);
+}
+
 float SteamGridDbBackdrop::displayedHeroLuminance() const {
     if (!hasDisplayedHero())
         return -1.f;

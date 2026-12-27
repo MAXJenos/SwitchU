@@ -69,6 +69,10 @@ public:
     bool motionPaused() const { return m_motionPaused; }
 
     // Lite / Frame Tap: drop animated shapes only; theme wallpaper stays.
+    // Multiplier (0..1) animated while a game hero covers the area.
+    void setWallpaperFade(float alpha) {
+        m_wallpaperFade = std::clamp(alpha, 0.f, 1.f);
+    }
     void setLiteSuppressed(bool suppressed);
     bool liteSuppressed() const { return m_liteSuppressed; }
 
@@ -113,6 +117,7 @@ private:
     Config m_config;
     std::vector<Shape> m_shapes;
     nxui::Texture m_backgroundImage;
+    float m_wallpaperFade = 1.f;
     float m_time = 0.f;
     bool m_motionPaused = false;
     bool m_liteSuppressed = false;

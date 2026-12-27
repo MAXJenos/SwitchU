@@ -317,7 +317,7 @@ void WaraWaraBackground::onRender(nxui::Renderer& ren) {
     if (m_backgroundImage.valid() && m_config.imageOpacity > 0.f) {
         ren.drawTexture(&m_backgroundImage,
                         backgroundImageRect(),
-                        nxui::Color::white().withAlpha(m_config.imageOpacity * m_opacity));
+                        nxui::Color::white().withAlpha(m_config.imageOpacity * m_wallpaperFade * m_opacity));
     }
 
     // Lite / user toggle keep wallpaper; only the floating/grid glass shapes skip.
@@ -336,7 +336,7 @@ void WaraWaraBackground::renderLetterboxOverlay(nxui::Renderer& ren, float opaci
     if (m_backgroundImage.valid() && m_config.imageOpacity > 0.f) {
         ren.drawTexture(&m_backgroundImage,
                         backgroundImageRect(),
-                        nxui::Color::white().withAlpha(m_config.imageOpacity * m_opacity * 0.55f));
+                        nxui::Color::white().withAlpha(m_config.imageOpacity * m_wallpaperFade * m_opacity * 0.55f));
     }
     if (!m_liteSuppressed && m_config.shapesEnabled) {
         for (const auto& s : m_shapes)
@@ -380,7 +380,7 @@ void WaraWaraBackground::renderShifted(nxui::Renderer& ren, float dy, float opac
     if (m_backgroundImage.valid() && m_config.imageOpacity > 0.f) {
         ren.drawTexture(&m_backgroundImage,
                         backgroundImageRect(),
-                        nxui::Color::white().withAlpha(m_config.imageOpacity * m_opacity));
+                        nxui::Color::white().withAlpha(m_config.imageOpacity * m_wallpaperFade * m_opacity));
     }
     if (!m_liteSuppressed && m_config.shapesEnabled) {
         for (const auto& sh : m_shapes)
