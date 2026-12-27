@@ -19,9 +19,12 @@ void AutoThemeScreen::configure(const State& state, std::vector<PresetOption> pr
     m_state.nightStartHour = std::clamp(m_state.nightStartHour, 0, 23);
     m_presets = std::move(presets);
 
+    // Do not build here: show() runs warmup() once with the final state
+    // (including any geo display pushed right after configure). Building in
+    // configure AND rebuilding on show/geo made opening this page hitch.
     m_tabs.clear();
     m_cachedTabContentWidgets.clear();
-    warmup();
+    m_pendingRebuild = false;
 }
 
 int AutoThemeScreen::presetIndexOf(const std::string& id) const {
@@ -296,7 +299,9 @@ void AutoThemeScreen::updateGeoDisplay(bool resolved, std::string city,
     m_state.geoCity = std::move(city);
     m_state.geoSunrise = std::move(sunrise);
     m_state.geoSunset = std::move(sunset);
-    if (m_state.mode == 2)
+    // Before show() the initial warmup will pick up this state; only request a
+    // deferred rebuild when the page is already visible.
+    if (m_state.mode == 2 && isActive())
         requestRebuild();
 }
 
