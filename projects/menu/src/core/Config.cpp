@@ -175,6 +175,8 @@ bool AppConfig::load() {
     steamGridDbHeroGridMask = std::clamp(steamGridDbHeroGridMask, 0, 100);
     readJsonOpt(j, "heroSwitchEffect", heroSwitchEffect);
     heroSwitchEffect = std::clamp(heroSwitchEffect, 0, 9);
+    readJsonOpt(j, "heroViewSwitchEffect", heroViewSwitchEffect);
+    heroViewSwitchEffect = std::clamp(heroViewSwitchEffect, 0, 9);
     readJsonOpt(j, "steamGridDbScanHeroes", steamGridDbScanHeroes);
     readJsonOpt(j, "steamGridDbScanLogos", steamGridDbScanLogos);
     readJsonOpt(j, "steamGridDbScanPosters", steamGridDbScanPosters);
@@ -417,6 +419,7 @@ bool AppConfig::save() const {
     j["steamGridDbHeroBlurSteps"] = 100;
     j["steamGridDbHeroGridMask"] = std::clamp(steamGridDbHeroGridMask, 0, 100);
     j["heroSwitchEffect"] = std::clamp(heroSwitchEffect, 0, 9);
+    j["heroViewSwitchEffect"] = std::clamp(heroViewSwitchEffect, 0, 9);
     j["steamGridDbScanHeroes"] = steamGridDbScanHeroes;
     j["steamGridDbScanLogos"] = steamGridDbScanLogos;
     j["steamGridDbScanPosters"] = steamGridDbScanPosters;

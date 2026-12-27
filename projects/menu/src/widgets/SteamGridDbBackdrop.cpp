@@ -303,7 +303,8 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
     // Folder override / fallback: the hero source is unchanged. Never
     // crossfade or re-decode it — that flashes the same backdrop. Snap to the
     // buffer that already holds this hero and only refresh the logo.
-    if (!forceReload && !sameTitleSourceChanged && heroTitleId == m_requestedTitleId) {
+    if (!forceReload && !sameTitleSourceChanged && heroTitleId == m_requestedTitleId
+        && m_requestedHeroPath == requestedHeroPath) {
         int heroSet = -1;
         for (int i = 0; i < static_cast<int>(m_sets.size()); ++i) {
             const auto& set = m_sets[static_cast<std::size_t>(i)];
@@ -830,19 +831,25 @@ void SteamGridDbBackdrop::startPendingDecode(std::uint64_t heroTitleId,
 }
 
 void SteamGridDbBackdrop::beginCrossfade(int nextSet, std::uint64_t titleId) {
+    // Same game with a different hero file = view switch (hero ↔ wide hero);
+    // otherwise it is a cursor move between games.
+    const bool viewSwitch = m_sets[m_current].titleId == titleId
+        && m_sets[m_current].titleId != 0
+        && m_sets[nextSet].heroPath != m_sets[m_current].heroPath;
+    m_activeSwitchEffect = viewSwitch ? m_heroViewSwitchEffect : m_heroSwitchEffect;
     m_sets[nextSet].titleId = titleId;
     m_sets[nextSet].logoTitleId = m_requestedLogoTitleId;
     m_current = nextSet;
     m_holdDisplayedHero = false;
-    if (m_heroSwitchEffect == 2) {
+    if (m_activeSwitchEffect == 2) {
         // Instant switch: discard the previous hero immediately.
         m_showPreviousDuringCrossfade = false;
         m_fade.setImmediate(1.f);
         m_artworkOpacity.setImmediate(1.f);
         return;
     }
-    const bool slide = (m_heroSwitchEffect >= 3 && m_heroSwitchEffect <= 7);
-    const bool elastic = (m_heroSwitchEffect == 9);
+    const bool slide = (m_activeSwitchEffect >= 3 && m_activeSwitchEffect <= 7);
+    const bool elastic = (m_activeSwitchEffect == 9);
     const float dur = slide ? 0.85f : (elastic ? 0.95f : 0.90f);
     m_fade.setImmediate(0.f);
     m_fade.set(1.f, dur,
@@ -1183,7 +1190,7 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
     const auto& current = m_sets[m_current];
     // Resolve slide direction. +dx = cursor moved right -> content slides left.
     float slideX = 0.f, slideY = 0.f;
-    switch (m_heroSwitchEffect) {
+    switch (m_activeSwitchEffect) {
         case 3: slideX = 1.f; break;   // slide left (old out left, new from right)
         case 4: slideY = 1.f; break;   // slide up (old out up, new from bottom)
         case 5: slideX = -1.f; break;  // slide right (old out right, new from left)
@@ -1217,11 +1224,11 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
         dxFrac = slideX * (1.f - t);
         dyFrac = slideY * (1.f - t);
         curAlpha = artworkOpacity;
-    } else if (m_heroSwitchEffect == 1) {
+    } else if (m_activeSwitchEffect == 1) {
         scale = 1.f + 0.12f * (1.f - t);
-    } else if (m_heroSwitchEffect == 8) {
+    } else if (m_activeSwitchEffect == 8) {
         scale = 0.86f + 0.14f * t;
-    } else if (m_heroSwitchEffect == 9) {
+    } else if (m_activeSwitchEffect == 9) {
         const float e = nxui::Easing::outBack(t);
         scale = 0.72f + 0.28f * e;
         curAlpha = artworkOpacity * std::min(1.f, t * 1.5f);

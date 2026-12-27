@@ -120,6 +120,8 @@ struct AppConfig {
     // 0 fade, 1 zoom in, 2 instant, 3 slide left, 4 slide up, 5 slide right,
     // 6 slide down, 7 follow cursor direction, 8 shrink-in, 9 elastic.
     int   heroSwitchEffect = 0;
+    // Same effect set for view switches (same game hero ↔ wide hero).
+    int   heroViewSwitchEffect = 0;
     // Missing-art scan kind checklist (Settings → SteamGridDB).
     bool  steamGridDbScanHeroes = true;
     bool  steamGridDbScanLogos = true;

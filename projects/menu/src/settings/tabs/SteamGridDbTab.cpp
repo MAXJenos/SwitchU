@@ -227,13 +227,7 @@ SettingsScreen::Tab settings::tabs::SteamGridDbTab::build(SettingsScreen& screen
     };
     tab.items.push_back(std::move(gridMask));
 
-    SettingItem switchEffect;
-    switchEffect.type = ItemType::Selector;
-    switchEffect.label = i18n.tr("settings.steamgriddb.hero_switch_effect",
-                                 "宽幅头图 / 头图切换效果");
-    switchEffect.description = i18n.tr("settings.steamgriddb.hero_switch_effect_desc",
-        "头图在宽幅头图与普通头图之间切换时使用的动画。");
-    switchEffect.options = {
+    std::vector<std::string> effectOptions = {
         i18n.tr("settings.steamgriddb.hero_switch_fade", "淡入淡出"),
         i18n.tr("settings.steamgriddb.hero_switch_zoom", "缩放淡入"),
         i18n.tr("settings.steamgriddb.hero_switch_instant", "直接切换"),
@@ -245,6 +239,14 @@ SettingsScreen::Tab settings::tabs::SteamGridDbTab::build(SettingsScreen& screen
         i18n.tr("settings.steamgriddb.hero_switch_zoom_small", "缩小淡入"),
         i18n.tr("settings.steamgriddb.hero_switch_elastic", "弹性缩放")
     };
+
+    SettingItem switchEffect;
+    switchEffect.type = ItemType::Selector;
+    switchEffect.label = i18n.tr("settings.steamgriddb.hero_switch_effect",
+                                 "光标移动切换动画");
+    switchEffect.description = i18n.tr("settings.steamgriddb.hero_switch_effect_desc",
+        "光标在不同游戏之间移动时，头图使用的切换动画。");
+    switchEffect.options = effectOptions;
     switchEffect.intVal = std::clamp(screen.m_steamGridDbHeroSwitchEffect, 0, 9);
     switchEffect.indentLevel = 1;
     switchEffect.enabled = screen.m_steamGridDbEnabled && screen.m_steamGridDbHeroQuality != 0;
@@ -256,6 +258,25 @@ SettingsScreen::Tab settings::tabs::SteamGridDbTab::build(SettingsScreen& screen
             screen.m_steamGridDbHeroSwitchEffectCb(screen.m_steamGridDbHeroSwitchEffect);
     };
     tab.items.push_back(std::move(switchEffect));
+
+    SettingItem viewSwitchEffect;
+    viewSwitchEffect.type = ItemType::Selector;
+    viewSwitchEffect.label = i18n.tr("settings.steamgriddb.hero_view_effect",
+                                     "视图切换动画（头图 / 宽幅头图）");
+    viewSwitchEffect.description = i18n.tr("settings.steamgriddb.hero_view_effect_desc",
+        "同一个游戏在头图与宽幅头图之间互相切换时使用的动画。");
+    viewSwitchEffect.options = std::move(effectOptions);
+    viewSwitchEffect.intVal = std::clamp(screen.m_steamGridDbHeroViewSwitchEffect, 0, 9);
+    viewSwitchEffect.indentLevel = 1;
+    viewSwitchEffect.enabled = screen.m_steamGridDbEnabled && screen.m_steamGridDbHeroQuality != 0;
+    viewSwitchEffect.onChange = [&screen](SettingItem& self) {
+        if (!screen.m_steamGridDbEnabled)
+            return;
+        screen.m_steamGridDbHeroViewSwitchEffect = std::clamp(self.intVal, 0, 9);
+        if (screen.m_steamGridDbHeroViewSwitchEffectCb)
+            screen.m_steamGridDbHeroViewSwitchEffectCb(screen.m_steamGridDbHeroViewSwitchEffect);
+    };
+    tab.items.push_back(std::move(viewSwitchEffect));
 
     SettingItem apiKey;
     apiKey.type = ItemType::Action;

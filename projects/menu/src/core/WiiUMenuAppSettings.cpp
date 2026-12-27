@@ -359,6 +359,7 @@ void WiiUMenuApp::createSettings() {
     m_settings->setHeroBlurPreviewState(m_config.heroBlurPreview);
     m_settings->setHeroGridMaskState(m_config.steamGridDbHeroGridMask);
     m_settings->setHeroSwitchEffectState(m_config.heroSwitchEffect);
+    m_settings->setHeroViewSwitchEffectState(m_config.heroViewSwitchEffect);
 
     m_settings->onNavigateSfx([this]() { m_audio.playSfx(Sfx::Navigate); });
     m_settings->onActivateSfx([this]() { m_audio.playSfx(Sfx::Activate); });
@@ -693,6 +694,11 @@ void WiiUMenuApp::createSettings() {
     });
     m_settings->onSteamGridDbHeroSwitchEffectChange([this](int effect) {
         m_config.heroSwitchEffect = std::clamp(effect, 0, 9);
+        m_config.save();
+        applySteamGridDbHeroPresentation();
+    });
+    m_settings->onSteamGridDbHeroViewSwitchEffectChange([this](int effect) {
+        m_config.heroViewSwitchEffect = std::clamp(effect, 0, 9);
         m_config.save();
         applySteamGridDbHeroPresentation();
     });
@@ -2976,6 +2982,8 @@ void WiiUMenuApp::applySteamGridDbHeroPresentation() {
         static_cast<float>(std::clamp(m_config.steamGridDbHeroGridMask, 0, 100)) / 100.f);
     m_steamGridDbBackdrop->setHeroSwitchEffect(
         std::clamp(m_config.heroSwitchEffect, 0, 9));
+    m_steamGridDbBackdrop->setHeroViewSwitchEffect(
+        std::clamp(m_config.heroViewSwitchEffect, 0, 9));
 }
 
 bool WiiUMenuApp::steamGridDbArtworkAllowedHere() const {

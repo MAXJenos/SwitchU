@@ -38,6 +38,10 @@ public:
     void setHeroSwitchEffect(int effect) {
         m_heroSwitchEffect = std::clamp(effect, 0, 9);
     }
+    // Separate effect for same-game hero ↔ wide hero (view) switches.
+    void setHeroViewSwitchEffect(int effect) {
+        m_heroViewSwitchEffect = std::clamp(effect, 0, 9);
+    }
     // Focus movement direction (+x right, +y down) for effect 7.
     void setHeroSwitchDirection(float dx, float dy) {
         m_switchDirX = dx;
@@ -199,6 +203,8 @@ private:
     int m_heroBlur = 0;
     float m_gridHeroMaskOpacity = 0.76f;
     int m_heroSwitchEffect = 0;
+    int m_heroViewSwitchEffect = 0;
+    int m_activeSwitchEffect = 0;
     float m_switchDirX = 0.f;
     float m_switchDirY = 0.f;
     // Alternate hero variant (widehero ↔ hero) prefetched once per request so

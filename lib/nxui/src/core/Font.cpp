@@ -187,18 +187,22 @@ SDL_Surface* Font::renderTextSurface(const std::string& text) const {
         return TTF_RenderUTF8_Blended(face, text.c_str(), white);
 
     // Mixed-script path: render each glyph with the first face that provides it.
+    // SDL_ttf's glyph render returns a full line-height surface with the glyph
+    // already offset by (faceAscent - glyphTop) inside it, so align surfaces by
+    // their baseline (not by glyph ink bounds) — otherwise letters from
+    // different faces sit at different heights.
     struct GlyphBlit {
         SDL_Surface* surface = nullptr;
         int advance = 0;
         int minx = 0;
         int maxy = 0;
+        int baselineInSurface = 0;
     };
     std::vector<GlyphBlit> glyphs;
     glyphs.reserve(text.size());
 
     int totalAdvance = 0;
-    int maxAscent = 0;
-    int maxDescent = 0;
+    int maxBaseline = 0;
     const char* p = text.data();
     const char* end = p + text.size();
     std::uint32_t cp = 0;
@@ -217,17 +221,32 @@ SDL_Surface* Font::renderTextSurface(const std::string& text) const {
         blit.advance = advance > 0 ? advance : (g ? g->w : 0);
         blit.minx = minx;
         blit.maxy = maxy;
+        blit.baselineInSurface = std::max(TTF_FontAscent(face), maxy);
         glyphs.push_back(blit);
         totalAdvance += blit.advance;
-        maxAscent = std::max(maxAscent, TTF_FontAscent(face));
-        maxDescent = std::max(maxDescent, -TTF_FontDescent(face));
+        maxBaseline = std::max(maxBaseline, blit.baselineInSurface);
     }
 
     if (glyphs.empty())
         return nullptr;
 
-    const int width = std::max(1, totalAdvance + 2);
-    const int height = std::max(1, maxAscent + maxDescent + 2);
+    int minX = 0;
+    int maxX = totalAdvance;
+    int maxBottom = maxBaseline;
+    int penX = 0;
+    for (const auto& g : glyphs) {
+        const int surfX = penX - std::max(0, -g.minx);
+        minX = std::min(minX, surfX);
+        if (g.surface) {
+            maxX = std::max(maxX, surfX + g.surface->w);
+            maxBottom = std::max(maxBottom,
+                                 maxBaseline - g.baselineInSurface + g.surface->h);
+        }
+        penX += g.advance;
+    }
+
+    const int width = std::max(1, maxX - minX);
+    const int height = std::max(1, maxBottom);
     SDL_Surface* out = SDL_CreateRGBSurfaceWithFormat(0, width, height, 32,
                                                       SDL_PIXELFORMAT_ABGR8888);
     if (!out) {
@@ -237,13 +256,12 @@ SDL_Surface* Font::renderTextSurface(const std::string& text) const {
     }
     SDL_SetSurfaceBlendMode(out, SDL_BLENDMODE_BLEND);
 
-    int penX = 0;
-    const int baseline = maxAscent;
+    penX = 0;
     for (auto& g : glyphs) {
         if (g.surface) {
             SDL_Rect dst{
-                penX + g.minx,
-                baseline - g.maxy,
+                penX - std::max(0, -g.minx) - minX,
+                maxBaseline - g.baselineInSurface,
                 g.surface->w,
                 g.surface->h};
             SDL_BlitSurface(g.surface, nullptr, out, &dst);
@@ -268,27 +286,14 @@ Vec2 Font::measure(const std::string& text) const {
         return {(float)w, (float)h};
     }
 
-    int totalAdvance = 0;
-    int maxAscent = 0;
-    int maxDescent = 0;
-    const char* p = text.data();
-    const char* end = p + text.size();
-    std::uint32_t cp = 0;
-    while (nextUtf8(p, end, cp)) {
-        if (cp == 0)
-            continue;
-        TTF_Font* face = fontForCodepoint(cp);
-        if (!face)
-            face = m_font;
-        int minx = 0, maxx = 0, miny = 0, maxy = 0, advance = 0;
-        if (TTF_GlyphMetrics32(face, cp, &minx, &maxx, &miny, &maxy, &advance) != 0)
-            advance = TTF_FontHeight(face) / 2;
-        totalAdvance += advance > 0 ? advance : 0;
-        maxAscent = std::max(maxAscent, TTF_FontAscent(face));
-        maxDescent = std::max(maxDescent, -TTF_FontDescent(face));
+    // Mixed-script measurement must match the renderer's surface bounds.
+    if (SDL_Surface* surface = renderTextSurface(text)) {
+        const Vec2 result{static_cast<float>(surface->w),
+                          static_cast<float>(surface->h)};
+        SDL_FreeSurface(surface);
+        return result;
     }
-    return {static_cast<float>(std::max(1, totalAdvance)),
-            static_cast<float>(std::max(1, maxAscent + maxDescent))};
+    return {1.f, 1.f};
 }
 
 void Font::clearCache() {
