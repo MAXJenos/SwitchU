@@ -13,6 +13,7 @@
 #include "DebugLog.hpp"
 #include "steamgriddb/ArtworkCache.hpp"
 #include "steamgriddb/ArtworkLocal.hpp"
+#include "steamgriddb/SteamGridDbManager.hpp"
 #include "PerfProbe.hpp"
 #include <nxui/core/ImageDecode.hpp>
 #include "HeapControl.hpp"
@@ -11363,6 +11364,9 @@ void WiiUMenuApp::onUpdate(float dt) {
         }
     }
     if (switchu::remote::consumeReload()) {
+        // External edits over FTP/MTP: drop cached file-presence first so the
+        // rebuilt tiles and hero backdrop see the new artwork immediately.
+        SteamGridDbManager::invalidateArtworkPresence();
         loadMenuLayout();
         m_folderStore.load();
         normalizeWidgetPlacements();

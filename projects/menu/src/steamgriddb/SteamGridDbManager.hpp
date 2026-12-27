@@ -218,6 +218,9 @@ public:
     static std::string gridSquarePath(std::uint64_t titleId);
     static std::string railPath(std::uint64_t titleId);
     static bool hasArtwork(std::uint64_t titleId);
+    // Drop cached file-presence / squareHeroWide answers (e.g. after external
+    // edits over FTP/MTP or remote reload).
+    static void invalidateArtworkPresence();
     // Cached (see hasPoster): whether hero.img / logo.img exist on SD.
     static bool hasHeroFile(std::uint64_t titleId);
     static bool hasWideHeroFile(std::uint64_t titleId);

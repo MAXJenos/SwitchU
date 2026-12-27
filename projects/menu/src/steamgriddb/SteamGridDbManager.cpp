@@ -1333,6 +1333,10 @@ bool SteamGridDbManager::hasLogoFile(std::uint64_t titleId) {
     return cachedArtPresent(titleId, kPresLogo, &SteamGridDbManager::logoPath);
 }
 
+void SteamGridDbManager::invalidateArtworkPresence() {
+    invalidatePosterPresence();
+}
+
 bool SteamGridDbManager::hasArtwork(std::uint64_t titleId) {
     return cachedPresence(titleId, kPresArtwork, [](std::uint64_t id) {
         return cacheUsesCurrentMatcher(id)
