@@ -5605,8 +5605,11 @@ void WiiUMenuApp::handleSystemAction(SysAction a) {
         case SysAction::HomeDismiss: {
             // Physical HOME while already browsing the menu.
             if (m_lockViewActive && m_lockScreen) {
-                DebugLog::log("[pump] HomeDismiss -> unlock Lock view");
-                m_lockScreen->requestUnlock();
+                // Lock view: HOME must not bypass the A-only unlock. Just keep
+                // Lock up (refresh clock) and ignore the press.
+                DebugLog::log("[pump] HomeDismiss -> lock requires A");
+                m_lockScreen->refreshNow();
+                m_lockIdleSleepSec = 0.f;
                 break;
             }
             DebugLog::log("[pump] HomeDismiss -> close folder/overlays");

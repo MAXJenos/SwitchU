@@ -117,22 +117,14 @@ LockScreen::LockScreen() {
 
 void LockScreen::wireActions() {
     clearActions();
-    auto primary = [this]() {
+    // No-password lock: only A resumes/unlocks. Every other button is inert so
+    // pocket presses or stray hits do not dismiss the lock screen.
+    addAction(static_cast<std::uint64_t>(nxui::Button::A), [this]() {
         if (m_canResume)
             resumeGame();
         else
             unlock();
-    };
-    for (auto button : {nxui::Button::A, nxui::Button::Plus})
-        addAction(static_cast<std::uint64_t>(button), primary);
-
-    auto secondary = [this]() { unlock(); };
-    for (auto button : {nxui::Button::B, nxui::Button::X, nxui::Button::Y,
-                        nxui::Button::L, nxui::Button::R, nxui::Button::ZL, nxui::Button::ZR,
-                        nxui::Button::Minus,
-                        nxui::Button::DUp, nxui::Button::DDown,
-                        nxui::Button::DLeft, nxui::Button::DRight})
-        addAction(static_cast<std::uint64_t>(button), secondary);
+    });
 }
 
 void LockScreen::warmTimeFont() {
@@ -190,7 +182,7 @@ void LockScreen::loadPendingIcon() {
 void LockScreen::show(bool instant) {
     auto& i18n = nxui::I18n::instance();
     if (m_canResume) {
-        m_unlockText = i18n.tr("lock.unlock_home", "Press B to unlock");
+        m_unlockText = i18n.tr("lock.unlock_home", "Swipe up to enter HOME");
         m_resumeText = i18n.tr("lock.resume", "Press A to resume");
     } else {
         m_unlockText = i18n.tr("lock.enter", "Press A to enter");
@@ -450,7 +442,7 @@ void LockScreen::handleTouch(nxui::Input& input) {
             return;
         }
     }
-    unlock();
+    // Tap-anywhere unlock removed: accidental taps must not dismiss Lock.
 }
 
 void LockScreen::refreshClock() {

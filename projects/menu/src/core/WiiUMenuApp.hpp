@@ -1072,6 +1072,10 @@ private:
     bool m_showWireframe     = false;
     // Console sleep: set by the daemon's sleep notification, cleared on wake.
     bool m_systemAsleep      = false;
+    // Lock screen idle timer: after this many seconds with no input the
+    // console enters sleep again so the screen never stays lit forever.
+    float m_lockIdleSleepSec = 0.f;
+    static constexpr float kLockIdleSleepSec = 30.f;
     bool m_musicWasPlayingBeforeSleep = false;
     // After recreateSwapchain, underscan / music / cursor run over a few frames
     // so a hang in any of them still leaves "console awake" + step logs.

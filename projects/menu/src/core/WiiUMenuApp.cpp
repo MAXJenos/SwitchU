@@ -11507,6 +11507,7 @@ void WiiUMenuApp::leaveSystemSleep() {
     if (!m_systemAsleep)
         return;
     m_systemAsleep = false;
+    m_lockIdleSleepSec = 0.f;
     m_sleepHoldSec = 0.f;
     app().setSleeping(false);
 
@@ -11537,6 +11538,7 @@ void WiiUMenuApp::leaveSystemSleep() {
 void WiiUMenuApp::enterLockView(bool instant) {
     if (!m_lockScreen)
         return;
+    m_lockIdleSleepSec = 0.f;
 
     // Customize / picker re-add themselves as the last overlay child; dismiss
     // them before Lock so they cannot paint above the lock screen.
@@ -12913,6 +12915,23 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     tickConsoleBattery(dt);
     tickControllerBatteries(dt);
     tickDisplayMode();
+
+    // Lock screen auto screen-off: stay awake only while the user is active.
+    if (m_lockViewActive && m_lockScreen && m_lockScreen->isActive()
+        && !m_lockScreen->isUnlocking()) {
+        if (app().input().hasButtonOrTouchActivity()) {
+            m_lockIdleSleepSec = 0.f;
+        } else {
+            m_lockIdleSleepSec += dt;
+            if (m_lockIdleSleepSec >= kLockIdleSleepSec) {
+                m_lockIdleSleepSec = -10.f; // retry window if sleep fails
+                DebugLog::log("[lock] idle %.0fs — entering sleep", kLockIdleSleepSec);
+                m_launcher.enterSleep();
+            }
+        }
+    } else {
+        m_lockIdleSleepSec = 0.f;
+    }
     // Plus / Minus arm here (before the grace tick) so solo taps share the same
     // first-frame timing as L/R/Y/ZL/ZR actions armed during dispatchInput.
     if (handleAccessibilityToggleCombo()) {

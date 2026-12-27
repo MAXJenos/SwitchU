@@ -1661,7 +1661,7 @@
   },
   "lock": {
     "enter": "Press A to enter",
-    "unlock_home": "Press B to unlock",
+    "unlock_home": "Swipe up to enter HOME",
     "resume": "Press A to resume",
     "date_format": "{weekday}, {month} {day}",
     "weekday": {

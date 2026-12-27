@@ -1539,7 +1539,7 @@
   },
   "lock": {
     "enter": "按 A 进入",
-    "unlock_home": "按 B 解锁",
+    "unlock_home": "上滑进入桌面",
     "resume": "按 A 继续",
     "date_format": "{month}{day}日，{weekday}",
     "weekday": {

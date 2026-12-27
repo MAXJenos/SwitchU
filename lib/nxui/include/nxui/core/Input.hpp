@@ -74,6 +74,10 @@ public:
     float touchDuration() const;  // seconds since touch began (valid on touchUp)
 
     bool  hasUserActivity() const;
+    // Buttons / touch only (ignores analog stick drift) for idle timers.
+    bool hasButtonOrTouchActivity() const {
+        return m_kDown != 0 || m_kUp != 0 || m_touching || m_touchDown || m_touchUp;
+    }
 
 private:
     uint64_t m_kDown = 0;

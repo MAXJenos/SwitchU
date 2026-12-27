@@ -1537,7 +1537,7 @@
   },
   "lock": {
     "enter": "按 A 進入",
-    "unlock_home": "按 B 解除鎖定",
+    "unlock_home": "上滑進入主畫面",
     "resume": "按 A 繼續",
     "date_format": "{month}{day}日 {weekday}",
     "weekday": {
