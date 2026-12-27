@@ -1946,6 +1946,9 @@ void WiiUMenuApp::wireFocusCallback() {
                 // Left the grid/rail move surface (HUD chrome, etc.) — cancel.
                 exitEditMode();
             }
+            // Non-grid focus (side rail / HUD chrome): refresh hero state now
+            // so moving to the side rail clears the game hero immediately.
+            showFocusedSteamGridDbArtwork(false);
             for (auto& btn : m_sidebar.leftButtons()) {
                 if (btn.get() == cur) { m_titlePill->setText(btn->label()); m_titlePill->setVisible(true); return; }
             }

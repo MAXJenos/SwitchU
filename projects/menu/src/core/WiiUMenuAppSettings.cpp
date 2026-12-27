@@ -3052,6 +3052,10 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
         return SteamGridDbManager::hasDisplayHero(titleId);
     };
 
+    // Cursor on the side rail (applet sidebar): no game hero backdrop. Without
+    // this the grid's last focused index kept the previous game's hero visible.
+    const bool focusOnSideRail = !m_editMode && isRailButton(focusManager().current());
+
     // While carrying a title, keep its hero — hopping focus across slots for
     // placement would otherwise thrash hero loads and lag the folder.
     if (m_editMode && m_editHeldTitleId != 0
@@ -3059,7 +3063,7 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
         && !switchu::widgets::isWidgetTitleId(m_editHeldTitleId)) {
         heroTitleId = m_editHeldTitleId;
         logoTitleId = m_editHeldTitleId;
-    } else if (m_grid) {
+    } else if (m_grid && !focusOnSideRail) {
         const int focused = m_grid->focusedGlobalIndex();
         if (focused >= 0 && focused < m_model.count()) {
             const auto& entry = m_model.at(focused);
