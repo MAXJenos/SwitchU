@@ -1631,7 +1631,9 @@
       "geo": "地理位置（IP）",
       "native": "原生界面主题"
     },
-    "mode_desc_geo": "地理位置使用您的大致位置（需要联网）。"
+    "mode_desc_geo": "地理位置使用您的大致位置（需要联网）。",
+    "sync_native": "同时切换 Switch 原生主题",
+    "sync_native_desc": "白天切换为原生浅色主题，夜晚切换为原生深色主题。"
   },
   "battery": {
     "label": "电池",

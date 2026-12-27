@@ -23,6 +23,7 @@ public:
         std::string nightPreset;         // preset id used during the night
         int         dayStartHour = 7;    // manual boundary [0..23]
         int         nightStartHour = 19; // manual boundary [0..23]
+        bool        syncNative = false;  // also switch native system theme
         bool        geoResolved = false; // whether an IP position has been resolved
         std::string geoCity;             // resolved-location hint
         std::string geoSunrise;          // formatted sunrise for the geo section

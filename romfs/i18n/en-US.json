@@ -1778,7 +1778,9 @@
       "off": "Off"
     },
     "title": "Auto Theme",
-    "mode_desc_geo": "Geolocation uses your approximate location (needs internet)."
+    "mode_desc_geo": "Geolocation uses your approximate location (needs internet).",
+    "sync_native": "Also switch Switch native theme",
+    "sync_native_desc": "Day uses native Light theme, night uses native Dark theme."
   },
   "battery": {
     "hint": "A to open Quick Settings.",

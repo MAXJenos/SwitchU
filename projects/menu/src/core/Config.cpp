@@ -268,6 +268,7 @@ bool AppConfig::load() {
     readJsonOpt(j, "autoThemeNightPreset", autoThemeNightPreset);
     readJsonOpt(j, "autoThemeDayStartHour", autoThemeDayStartHour);
     readJsonOpt(j, "autoThemeNightStartHour", autoThemeNightStartHour);
+    readJsonOpt(j, "autoThemeSyncNative", autoThemeSyncNative);
     readJsonOpt(j, "autoThemeGeoResolved", autoThemeGeoResolved);
     readJsonOpt(j, "autoThemeGeoLat", autoThemeGeoLat);
     readJsonOpt(j, "autoThemeGeoLon", autoThemeGeoLon);
@@ -466,6 +467,7 @@ bool AppConfig::save() const {
     j["autoThemeNightPreset"] = autoThemeNightPreset;
     j["autoThemeDayStartHour"] = std::clamp(autoThemeDayStartHour, 0, 23);
     j["autoThemeNightStartHour"] = std::clamp(autoThemeNightStartHour, 0, 23);
+    j["autoThemeSyncNative"] = autoThemeSyncNative;
     j["autoThemeGeoResolved"] = autoThemeGeoResolved;
     j["autoThemeGeoLat"] = autoThemeGeoLat;
     j["autoThemeGeoLon"] = autoThemeGeoLon;

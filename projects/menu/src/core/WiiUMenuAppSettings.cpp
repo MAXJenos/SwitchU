@@ -723,10 +723,6 @@ void WiiUMenuApp::createSettings() {
         m_navigator.resetToHome();
         scheduleLeaveCapture([this]() { m_launcher.launchControllerRemapping(); });
     });
-    m_settings->onNativeThemeChanged([this](bool dark) {
-        if (ThemePreset* p = findPresetPtr(dark ? "Default Dark" : "Default Light"))
-            activateThemePreset(p, false);
-    });
     m_settings->onNativeSettings([this]() {
         if (m_settings) m_settings->hide();
         m_navigator.resetToHome();
@@ -3287,6 +3283,7 @@ void WiiUMenuApp::createAutoThemeScreen() {
         m_config.autoThemeNightPreset = st.nightPreset;
         m_config.autoThemeDayStartHour = std::clamp(st.dayStartHour, 0, 23);
         m_config.autoThemeNightStartHour = std::clamp(st.nightStartHour, 0, 23);
+        m_config.autoThemeSyncNative = st.syncNative;
         applyAutoThemeConfig();
         maybeFetchGeoLocation();
         evaluateAutoTheme(true);
@@ -3326,6 +3323,7 @@ void WiiUMenuApp::openAutoThemeSettings() {
     st.mode = m_config.autoThemeMode == "manual" ? 1
             : (m_config.autoThemeMode == "geo" ? 2
             : (m_config.autoThemeMode == "native" ? 3 : 0));
+    st.syncNative = m_config.autoThemeSyncNative;
     st.dayPreset = m_config.autoThemeDayPreset;
     st.nightPreset = m_config.autoThemeNightPreset;
     st.dayStartHour = m_config.autoThemeDayStartHour;
@@ -5398,6 +5396,8 @@ void WiiUMenuApp::applyAutoThemeConfig() {
     settings.nightPreset = m_config.autoThemeNightPreset;
     settings.dayStartHour = m_config.autoThemeDayStartHour;
     settings.nightStartHour = m_config.autoThemeNightStartHour;
+    settings.syncNativeTheme = m_config.autoThemeSyncNative
+        && settings.mode != AutoThemeMode::NativeInterface;
 
     m_autoTheme.configure(settings);
 
@@ -5424,6 +5424,16 @@ void WiiUMenuApp::evaluateAutoTheme(bool force) {
     auto desired = m_autoTheme.evaluate(snapshot);
     if (!desired)
         return;
+
+    if (m_config.autoThemeSyncNative && m_autoTheme.mode() != switchu::services::AutoThemeMode::NativeInterface) {
+        if (auto phase = m_autoTheme.lastPhase()) {
+            ColorSetId want = (*phase == switchu::services::DayPhase::Night)
+                ? ColorSetId_Dark : ColorSetId_Light;
+            ColorSetId cur = ColorSetId_Light;
+            if (R_SUCCEEDED(setsysGetColorSetId(&cur)) && cur != want)
+                setsysSetColorSetId(want);
+        }
+    }
 
     if (*desired == m_activePresetName)
         return;

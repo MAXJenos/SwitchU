@@ -121,6 +121,20 @@ void AutoThemeScreen::buildTabs() {
             section.type = ItemType::Section;
             tab.items.push_back(std::move(section));
         }
+        if (m_state.mode != 3) {
+            SettingItem it;
+            it.label = i18n.tr("autotheme.sync_native", "同时切换 Switch 原生主题");
+            it.description = i18n.tr("autotheme.sync_native_desc",
+                                     "白天切换为原生浅色主题，夜晚切换为原生深色主题。");
+            it.type = ItemType::Toggle;
+            it.boolVal = m_state.syncNative;
+            it.anim01 = m_state.syncNative ? 1.f : 0.f;
+            it.onChange = [this](SettingItem& self) {
+                m_state.syncNative = self.boolVal;
+                notifyChanged();
+            };
+            tab.items.push_back(std::move(it));
+        }
         {
             SettingItem it;
             it.label = i18n.tr("autotheme.day_theme", "Day Theme");
