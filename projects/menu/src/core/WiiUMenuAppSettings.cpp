@@ -5595,7 +5595,8 @@ void WiiUMenuApp::evaluateAutoTheme(bool force) {
 }
 
 void WiiUMenuApp::maybeFetchGeoLocation() {
-    if (!m_autoTheme.needsGeoLocation() || m_geoFetchInFlight)
+    if (!m_autoTheme.needsGeoLocation() || m_geoFetchInFlight
+        || m_geoFetchCooldownSec > 0.f)
         return;
 
     m_geoFetchInFlight = true;
@@ -5638,8 +5639,12 @@ void WiiUMenuApp::pollGeoLocationFetch() {
 
     if (!r.ok) {
         DebugLog::log("[auto-theme][geo] no location resolved (offline or API error)");
+        // Do not hammer the lookup every frame while offline/blocked — each
+        // failure used to queue another HTTP request immediately.
+        m_geoFetchCooldownSec = 60.f;
         return;
     }
+    m_geoFetchCooldownSec = 0.f;
 
     DebugLog::log("[auto-theme][geo] resolved lat=%.4f lon=%.4f city=%s",
                   r.lat, r.lon, r.city.c_str());

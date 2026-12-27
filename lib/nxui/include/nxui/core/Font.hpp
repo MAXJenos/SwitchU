@@ -85,6 +85,10 @@ private:
     LruMap  m_lruMap;
     std::size_t m_cacheBytes = 0;
     bool m_maintenanceRequested = false;
+    // Plain text dimensions are queried every frame while composing lists.
+    // Cache them separately from the GPU texture LRU so measure() never has
+    // to rasterize glyphs (especially the mixed-script path).
+    mutable std::unordered_map<std::string, Vec2> m_measureCache;
 };
 
 } // namespace nxui

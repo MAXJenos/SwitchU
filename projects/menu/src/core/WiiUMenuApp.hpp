@@ -886,6 +886,7 @@ private:
     std::future<void>        m_geoFetchFuture;
     std::shared_ptr<GeoFetchResult> m_geoFetchResult;
     bool                     m_geoFetchInFlight = false;
+    float                    m_geoFetchCooldownSec = 0.f;
 
     std::string              m_activePresetName = "Default Light";
     ThemeColorSet            m_activeColors;

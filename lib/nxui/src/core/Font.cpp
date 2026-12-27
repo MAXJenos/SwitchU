@@ -279,26 +279,92 @@ Vec2 Font::measure(const std::string& text) const {
     if (cached != m_lruMap.end())
         return {static_cast<float>(cached->second->w),
                 static_cast<float>(cached->second->h)};
+    const auto measureCached = m_measureCache.find(text);
+    if (measureCached != m_measureCache.end())
+        return measureCached->second;
+
+    auto remember = [&](Vec2 size) {
+        if (m_measureCache.size() >= 4096)
+            m_measureCache.clear();
+        m_measureCache.emplace(text, size);
+        return size;
+    };
 
     if (TTF_Font* face = singleFaceForText(text)) {
         int w = 0, h = 0;
         TTF_SizeUTF8(face, text.c_str(), &w, &h);
-        return {(float)w, (float)h};
+        return remember({(float)w, (float)h});
     }
 
-    // Mixed-script measurement must match the renderer's surface bounds.
-    if (SDL_Surface* surface = renderTextSurface(text)) {
-        const Vec2 result{static_cast<float>(surface->w),
-                          static_cast<float>(surface->h)};
-        SDL_FreeSurface(surface);
-        return result;
+    // Mixed-script measurement: compute the same bounds renderTextSurface()
+    // produces using glyph metrics only. Rasterizing the string here made
+    // every mixed CN/EN label measure a GPU-less full glyph render per call,
+    // which saturated the CPU whenever a settings page recomputed its layout.
+    struct MetricGlyph {
+        int advance = 0;
+        int minx = 0;
+        int maxx = 0;
+        int maxy = 0;
+        int miny = 0;
+        int ascent = 0;
+        int fontHeight = 0;
+    };
+    std::vector<MetricGlyph> glyphs;
+    glyphs.reserve(text.size());
+    const char* p = text.data();
+    const char* end = p + text.size();
+    std::uint32_t cp = 0;
+    int maxBaseline = 0;
+    while (nextUtf8(p, end, cp)) {
+        if (cp == 0)
+            continue;
+        TTF_Font* face = fontForCodepoint(cp);
+        if (!face)
+            face = m_font;
+        MetricGlyph g;
+        int maxx = 0;
+        if (TTF_GlyphMetrics32(face, cp, &g.minx, &g.maxx, &g.miny, &g.maxy, &g.advance) != 0) {
+            g.advance = TTF_FontHeight(face) / 2;
+            g.maxx = g.advance;
+        }
+        if (g.advance <= 0)
+            g.advance = 1;
+        g.ascent = TTF_FontAscent(face);
+        g.fontHeight = TTF_FontHeight(face);
+        glyphs.push_back(g);
+        // baselineInSurface = max(ascent, maxy) (same as renderTextSurface)
+        maxBaseline = std::max(maxBaseline, std::max(g.ascent, g.maxy));
     }
-    return {1.f, 1.f};
+    if (glyphs.empty())
+        return remember({1.f, 1.f});
+
+    int minX = 0;
+    int maxX = 0;
+    int maxBottom = maxBaseline;
+    int penX = 0;
+    for (const auto& g : glyphs) {
+        const int surfX = penX - std::max(0, -g.minx);
+        // SDL_ttf single-glyph surface width for this glyph.
+        const int glyphW = std::max(g.advance, g.maxx) + std::max(0, -g.minx);
+        const int yoff = g.ascent - g.maxy;
+        const int rows = std::max(0, g.maxy - g.miny);
+        const int surfH = std::max(g.fontHeight, yoff + rows) - std::min(0, yoff);
+        const int baselineInSurface = std::max(g.ascent, g.maxy);
+        minX = std::min(minX, surfX);
+        maxX = std::max(maxX, surfX + glyphW);
+        maxBottom = std::max(maxBottom,
+                             maxBaseline - baselineInSurface + std::max(surfH, 1));
+        penX += g.advance;
+    }
+    const Vec2 result{static_cast<float>(std::max(1, maxX - minX)),
+                      static_cast<float>(std::max(1, maxBottom))};
+    return remember(result);
 }
 
 void Font::clearCache() {
     m_lruList.clear();
     m_lruMap.clear();
+    m_measureCache.clear();
     m_cacheBytes = 0;
     m_maintenanceRequested = false;
 }

@@ -13412,6 +13412,8 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     // Periodically re-check whether the automatic day/night theme should switch.
     // Cheap: ClockService::refresh() is cached and shared with the clock widget.
     if (m_autoTheme.mode() != switchu::services::AutoThemeMode::Off) {
+        if (m_geoFetchCooldownSec > 0.f)
+            m_geoFetchCooldownSec = std::max(0.f, m_geoFetchCooldownSec - dt);
         pollGeoLocationFetch();
         maybeFetchGeoLocation();
         m_autoThemeCheckTimer += dt;
