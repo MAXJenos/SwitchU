@@ -1757,7 +1757,6 @@
     "mode_desc": "關閉則保留您選擇的主題。手動使用固定時間。",
     "mode_geo": "地理位置（IP）",
       "mode_native": "原生介面主題",
-      "summary_native": "原生介面主題",
       "mode_desc_native": "原生介面主題：跟隨 Switch 系統原生淺色/深色主題切換。",
     "mode_manual": "手動時間",
     "mode_off": "關閉",
@@ -1773,7 +1772,8 @@
     "summary": {
       "geo": "地理位置（IP）",
       "manual": "手動時間",
-      "off": "關閉"
+      "off": "關閉",
+      "native": "原生介面主題"
     },
     "title": "自動主題",
     "mode_desc_geo": "地理位置使用您的大致位置（需要聯網）。"
