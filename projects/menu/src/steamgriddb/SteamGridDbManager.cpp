@@ -1208,9 +1208,25 @@ bool SteamGridDbManager::hasWideHeroFile(std::uint64_t titleId) {
 
 bool SteamGridDbManager::squareHeroWide(std::uint64_t titleId) {
     if (titleId == 0) return false;
+    // Called on every focus move for square tiles (displayHeroPathForSpan);
+    // reading + parsing metadata.json from SD there was a visible hitch.
+    // Cache until the next metadata/artwork invalidation.
+    static std::mutex cacheMu;
+    static std::unordered_map<std::uint64_t, std::pair<std::uint64_t, bool>> cache;
+    {
+        std::lock_guard<std::mutex> lock(cacheMu);
+        const auto found = cache.find(titleId);
+        if (found != cache.end() && found->second.first == g_posterPresenceGen)
+            return found->second.second;
+    }
     const nlohmann::json m = readMetadata(titleId);
     const auto it = m.find("squareHeroWide");
-    return it != m.end() && it->is_boolean() && it->get<bool>();
+    const bool wide = it != m.end() && it->is_boolean() && it->get<bool>();
+    {
+        std::lock_guard<std::mutex> lock(cacheMu);
+        cache[titleId] = {g_posterPresenceGen, wide};
+    }
+    return wide;
 }
 
 void SteamGridDbManager::setSquareHeroWide(std::uint64_t titleId, bool wide) {

@@ -189,5 +189,11 @@ private:
     // swiping instant instead of re-reading the SD raw cache (20 ms) + decode
     // (35 ms) on every focus change.
     static constexpr std::size_t kDecodedCacheLimit = 10;
+    // Hard byte budget for decoded hero+logo RGBA buffers. At high hero
+    // quality (1280x720 = ~3.8 MiB/entry) this trims the cache to ~6 entries
+    // instead of letting 10 full-size buffers pin ~40 MiB.
+    static constexpr std::size_t kDecodedCacheByteLimit = 24ull * 1024ull * 1024ull;
     static constexpr std::size_t kMissingCacheLimit = 64;
+    std::size_t effectiveDecodedCacheLimit() const;
+    void trimDecodedCache();
 };

@@ -614,17 +614,20 @@ SettingsScreen::Tab settings::tabs::SystemTab::build(SettingsScreen& screen) {
 
     {
         SettingItem it;
-        it.label = i18n.tr("settings.system.native_theme", "切换 Switch 原生主题（基础浅色 / 基础深色）");
-        it.buttonLabel = i18n.tr("button.open", "切换");
+        it.label = i18n.tr("settings.system.native_theme", "Switch 原生主题");
         it.description = i18n.tr(
             "settings.system.native_theme_desc",
-            "直接切换 Switch 系统原生主题（setsys ColorSetId）。");
-        it.type = ItemType::Action;
-        it.onChange = [](SettingItem&) {
-            ColorSetId cur = ColorSetId_Light;
-            setsysGetColorSetId(&cur);
-            ColorSetId next = (cur == ColorSetId_Dark) ? ColorSetId_Light : ColorSetId_Dark;
-            setsysSetColorSetId(next);
+            "切换 Switch 系统原生界面的浅色 / 深色主题。");
+        it.type = ItemType::Selector;
+        it.options = {
+            i18n.tr("settings.system.native_theme_light", "浅色"),
+            i18n.tr("settings.system.native_theme_dark", "深色")
+        };
+        ColorSetId cur = ColorSetId_Light;
+        setsysGetColorSetId(&cur);
+        it.intVal = (cur == ColorSetId_Dark) ? 1 : 0;
+        it.onChange = [](SettingItem& self) {
+            setsysSetColorSetId(self.intVal == 1 ? ColorSetId_Dark : ColorSetId_Light);
         };
         t.items.push_back(std::move(it));
     }

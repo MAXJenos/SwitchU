@@ -38,9 +38,14 @@ bool safeRel(const std::string& rel, std::string& full){
     if(rel.rfind("config/SwitchU/",0)!=0 && rel!="config/SwitchU" && rel.rfind("switch/SwitchU/",0)!=0) return false;
     full = "sdmc:/" + rel; return true;
 }
-void sendAll(int fd, const std::string& head, const std::string& body){
-    std::string out = head; out += body; const char* p=out.data(); size_t left=out.size();
+void sendRawAll(int fd, const char* p, size_t left){
     while(left>0){ ssize_t n=send(fd,p,left,0); if(n<=0)break; p+=n; left-=(size_t)n; }
+}
+void sendAll(int fd, const std::string& head, const std::string& body){
+    // Send head and body separately: avoids copying multi-MB artwork/icon
+    // payloads into a temporary concatenated string.
+    sendRawAll(fd, head.data(), head.size());
+    sendRawAll(fd, body.data(), body.size());
 }
 void respond(int fd, int code, const std::string& ctype, const std::string& body){
     const char* st = code==200?"OK":(code==404?"Not Found":(code==400?"Bad Request":"Error"));
@@ -54,7 +59,7 @@ std::string applistJson(){
     if(d.size()<4) return "[]";
     auto u32=[&](size_t o){uint32_t v; memcpy(&v,d.data()+o,4); return v;};
     auto u64=[&](size_t o){uint64_t v; memcpy(&v,d.data()+o,8); return v;};
-    uint32_t count=u32(0); size_t off=4; std::string out="[";
+    uint32_t count=u32(0); size_t off=4; std::string out="["; out.reserve(65536);
     for(uint32_t i=0;i<count && i<2000 && off+24<=d.size();++i){
         uint64_t tid=u64(off); uint32_t nlen=u32(off+8), ilen=u32(off+12); off+=24;
         if(off+nlen>d.size()) break;
@@ -279,8 +284,9 @@ void ftpSession(int c){
                 if(pasv<0){ ftpReply(c,"425 Use PASV first"); continue; }
                 std::error_code ec; std::filesystem::create_directories(std::filesystem::path(full).parent_path(),ec);
                 ftpReply(c,"150 Opening data connection"); int d=accept(pasv,nullptr,nullptr); close(pasv); pasv=-1;
-                if(d>=0){ ftpSetTimeout(d, 60); std::ofstream f(full,std::ios::binary|std::ios::trunc); ssize_t n; while((n=recv(d,buf,sizeof(buf),0))>0) f.write(buf,n); f.close(); close(d); }
-                requestReload(); ftpReply(c,"226 Transfer complete");
+                bool ok=false;
+                if(d>=0){ ftpSetTimeout(d, 60); std::ofstream f(full,std::ios::binary|std::ios::trunc); ssize_t n; while((n=recv(d,buf,sizeof(buf),0))>0) f.write(buf,n); ok=f.good(); f.close(); close(d); }
+                requestReload(); ftpReply(c,ok?"226 Transfer complete":"426 Transfer aborted");
             }
             else if(cmd=="DELE"){ std::error_code ec; if(full.empty()||!std::filesystem::remove(full,ec)) ftpReply(c,"550 Delete failed"); else { requestReload(); ftpReply(c,"250 Deleted"); } }
             else if(cmd=="MKD"||cmd=="XMKD"){ std::error_code ec; std::filesystem::create_directories(full,ec); ftpReply(c,"257 \"created\""); }

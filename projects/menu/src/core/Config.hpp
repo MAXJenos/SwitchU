@@ -239,6 +239,8 @@ struct AppConfig {
     int         autoThemeDayStartHour = 7;   // manual boundary [0..23]
     int         autoThemeNightStartHour = 19;// manual boundary [0..23]
     bool        autoThemeSyncNative = false; // also switch native ColorSetId with day/night
+    bool        autoThemeNativeDayDark = false;   // daytime native theme: false=Light, true=Dark
+    bool        autoThemeNativeNightDark = true;  // nighttime native theme: false=Light, true=Dark
     // Cached IP-geolocated position for the geolocation mode.
     bool        autoThemeGeoResolved = false;
     double      autoThemeGeoLat = 0.0;       // degrees, north positive

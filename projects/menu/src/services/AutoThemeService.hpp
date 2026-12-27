@@ -43,6 +43,8 @@ struct AutoThemeSettings {
     int           dayStartHour = 7;   // manual boundary: when day begins [0..23]
     int           nightStartHour = 19;// manual boundary: when night begins [0..23]
     bool          syncNativeTheme = false; // also switch Switch native ColorSetId with day/night
+    bool          dayNativeDark = false;   // daytime native theme: false=Light, true=Dark
+    bool          nightNativeDark = true;  // nighttime native theme: false=Light, true=Dark
 };
 
 // Abstraction over the day/night boundary so the manual schedule can be swapped
@@ -103,6 +105,11 @@ public:
 
     AutoThemeMode mode() const { return m_settings.mode; }
     std::optional<DayPhase> lastPhase() const { return m_lastPhase; }
+    // Native ColorSetId preference for a given phase (true = Dark, false = Light).
+    bool nativeDarkForPhase(DayPhase phase) const {
+        return phase == DayPhase::Night ? m_settings.nightNativeDark
+                                        : m_settings.dayNativeDark;
+    }
 
     // Push the IP-resolved location into the geolocation provider.
     void setGeoLocation(std::optional<GeoLocation> location) {

@@ -125,15 +125,50 @@ void AutoThemeScreen::buildTabs() {
             SettingItem it;
             it.label = i18n.tr("autotheme.sync_native", "同时切换 Switch 原生主题");
             it.description = i18n.tr("autotheme.sync_native_desc",
-                                     "白天切换为原生浅色主题，夜晚切换为原生深色主题。");
+                                     "开启后同时切换 Switch 原生界面的主题，可在下方选择白天与夜晚使用浅色还是深色。");
             it.type = ItemType::Toggle;
             it.boolVal = m_state.syncNative;
             it.anim01 = m_state.syncNative ? 1.f : 0.f;
             it.onChange = [this](SettingItem& self) {
                 m_state.syncNative = self.boolVal;
                 notifyChanged();
+                requestRebuild();
             };
             tab.items.push_back(std::move(it));
+        }
+        if (m_state.mode != 3 && m_state.syncNative) {
+            const std::vector<std::string> nativeOptions = {
+                i18n.tr("settings.system.native_theme_light", "浅色"),
+                i18n.tr("settings.system.native_theme_dark", "深色")
+            };
+            {
+                SettingItem it;
+                it.label = i18n.tr("autotheme.day_native_theme", "白天 Switch 原生主题");
+                it.description = i18n.tr("autotheme.day_native_theme_desc",
+                                         "白天时 Switch 原生界面使用的主题。");
+                it.type = ItemType::Selector;
+                it.options = nativeOptions;
+                it.intVal = m_state.nativeDayDark ? 1 : 0;
+                it.onChange = [this](SettingItem& self) {
+                    m_state.nativeDayDark = (self.intVal == 1);
+                    notifyChanged();
+                };
+                tab.items.push_back(std::move(it));
+            }
+            {
+                SettingItem it;
+                it.label = i18n.tr("autotheme.night_native_theme", "夜晚 Switch 原生主题");
+                it.description = i18n.tr("autotheme.night_native_theme_desc",
+                                         "夜晚时 Switch 原生界面使用的主题。");
+                it.type = ItemType::Selector;
+                it.options = nativeOptions;
+                it.intVal = m_state.nativeNightDark ? 1 : 0;
+                it.onChange = [this](SettingItem& self) {
+                    m_state.nativeNightDark = (self.intVal == 1);
+                    notifyChanged();
+                };
+                tab.items.push_back(std::move(it));
+            }
         }
         {
             SettingItem it;

@@ -225,6 +225,31 @@ bool SteamGridDbBackdrop::tryApplyOrientationCaches(std::uint64_t titleId) {
     return true;
 }
 
+std::size_t SteamGridDbBackdrop::effectiveDecodedCacheLimit() const {
+    if (m_heroW <= 0 || m_heroH <= 0)
+        return kDecodedCacheLimit;
+    const std::size_t perEntry =
+        static_cast<std::size_t>(m_heroW) * static_cast<std::size_t>(m_heroH) * 4u
+        + 384u * 192u * 4u;
+    const std::size_t byBytes = std::max<std::size_t>(2, kDecodedCacheByteLimit / perEntry);
+    return std::min(kDecodedCacheLimit, byBytes);
+}
+
+void SteamGridDbBackdrop::trimDecodedCache() {
+    auto bytesOf = [](const DecodedArtwork& a) -> std::size_t {
+        return a.hero.rgba.size() + a.logo.rgba.size();
+    };
+    std::size_t total = 0;
+    for (const auto& a : m_decodedCache)
+        total += bytesOf(a);
+    const std::size_t limit = effectiveDecodedCacheLimit();
+    while (!m_decodedCache.empty()
+           && (m_decodedCache.size() > limit || total > kDecodedCacheByteLimit)) {
+        total -= bytesOf(m_decodedCache.front());
+        m_decodedCache.erase(m_decodedCache.begin());
+    }
+}
+
 void SteamGridDbBackdrop::setPreloadTitles(std::vector<std::uint64_t> titleIds) {
     m_preloadTitleIds.clear();
     for (std::uint64_t titleId : titleIds) {
@@ -236,7 +261,7 @@ void SteamGridDbBackdrop::setPreloadTitles(std::vector<std::uint64_t> titleIds) 
         // Keep this in lockstep with the decoded-cache capacity. Queuing more
         // titles than can be retained makes the oldest entry get evicted and
         // immediately decoded again forever.
-        if (m_preloadTitleIds.size() >= kDecodedCacheLimit)
+        if (m_preloadTitleIds.size() >= effectiveDecodedCacheLimit())
             break;
     }
 }
@@ -737,11 +762,13 @@ void SteamGridDbBackdrop::startPendingDecode(std::uint64_t heroTitleId,
     const int heroW = m_heroW;
     const int heroH = m_heroH;
     const int blur = m_heroBlur;
-    const auto presentation = SteamGridDbManager::heroPresentation(heroTitleId, portrait);
-    auto work = [state, heroTitleId, logoTitleId, heroW, heroH, blur, presentation,
-                 logoOnly, heroFile]() {
+    auto work = [state, heroTitleId, logoTitleId, heroW, heroH, blur,
+                 portrait, logoOnly, heroFile]() {
         const auto started = std::chrono::steady_clock::now();
         if (!logoOnly && heroTitleId != 0 && heroW > 0 && heroH > 0) {
+            // Read metadata.json on the worker thread, not the UI thread.
+            const auto presentation =
+                SteamGridDbManager::heroPresentation(heroTitleId, portrait);
             // Fixed canvases let both double-buffer slots reuse their existing
             // MemBlocks. Per-title fill/focus come from metadata.json
             // (Customize Hero); default is center fill.
@@ -902,8 +929,7 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
                     }),
                 m_decodedCache.end());
             m_decodedCache.push_back(std::move(state->artwork));
-            if (m_decodedCache.size() > kDecodedCacheLimit)
-                m_decodedCache.erase(m_decodedCache.begin());
+            trimDecodedCache();
         } else if (state && !state->cancelled.load()
                    && std::find(m_preloadTitleIds.begin(), m_preloadTitleIds.end(),
                                 state->artwork.titleId) != m_preloadTitleIds.end()

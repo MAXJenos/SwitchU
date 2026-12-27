@@ -96,25 +96,6 @@ SettingsScreen::Tab settings::tabs::ControllersTab::build(SettingsScreen& screen
     }
 
     {
-        SettingItem it;
-        it.label = i18n.tr("settings.controllers.calibration", "摇杆校准（Switch 原生设置）");
-        it.buttonLabel = i18n.tr("button.open", "Open");
-        it.description = i18n.tr(
-            "settings.controllers.calibration_desc",
-            "打开 Switch 原生系统设置，在其中选择 手柄 → 校准摇杆。");
-        it.type = ItemType::Action;
-        it.onChange = [&screen](SettingItem&) {
-            auto& i18n2 = nxui::I18n::instance();
-            screen.requestDialog(
-                i18n2.tr("settings.controllers.calibration", "摇杆校准（Switch 原生设置）"),
-                i18n2.tr("settings.controllers.calibration_hint",
-                         "SwitchU 已替换系统主菜单，无法直接打开 Switch 原生系统设置中的摇杆校准。可先用本页的“测试输入设备”查看摇杆数值；如需原生校准，请重启进入原生系统后操作。"),
-                {{i18n2.tr("button.ok", "OK"), []() {}}});
-        };
-        t.items.push_back(std::move(it));
-    }
-
-    {
         SettingItem it; it.label = i18n.tr("settings.controllers.vibration", "Vibration"); it.type = ItemType::Slider;
         float vol = 1.f;
         setsysGetVibrationMasterVolume(&vol);

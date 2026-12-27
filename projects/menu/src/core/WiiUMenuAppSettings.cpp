@@ -3284,6 +3284,8 @@ void WiiUMenuApp::createAutoThemeScreen() {
         m_config.autoThemeDayStartHour = std::clamp(st.dayStartHour, 0, 23);
         m_config.autoThemeNightStartHour = std::clamp(st.nightStartHour, 0, 23);
         m_config.autoThemeSyncNative = st.syncNative;
+        m_config.autoThemeNativeDayDark = st.nativeDayDark;
+        m_config.autoThemeNativeNightDark = st.nativeNightDark;
         applyAutoThemeConfig();
         maybeFetchGeoLocation();
         evaluateAutoTheme(true);
@@ -3312,10 +3314,15 @@ void WiiUMenuApp::openAutoThemeSettings() {
 
     std::vector<AutoThemeScreen::PresetOption> presets;
     presets.reserve(m_allPresets.size());
+    auto& i18nPreset = nxui::I18n::instance();
     for (const auto& p : m_allPresets) {
         AutoThemeScreen::PresetOption opt;
         opt.id = p.id.empty() ? p.name : p.id;
         opt.name = p.name;
+        if (p.name == "Default Light")
+            opt.name = i18nPreset.tr("autotheme.preset_light", "Light (Default Light)");
+        else if (p.name == "Default Dark")
+            opt.name = i18nPreset.tr("autotheme.preset_dark", "Dark (Default Dark)");
         presets.push_back(std::move(opt));
     }
 
@@ -3324,6 +3331,8 @@ void WiiUMenuApp::openAutoThemeSettings() {
             : (m_config.autoThemeMode == "geo" ? 2
             : (m_config.autoThemeMode == "native" ? 3 : 0));
     st.syncNative = m_config.autoThemeSyncNative;
+    st.nativeDayDark = m_config.autoThemeNativeDayDark;
+    st.nativeNightDark = m_config.autoThemeNativeNightDark;
     st.dayPreset = m_config.autoThemeDayPreset;
     st.nightPreset = m_config.autoThemeNightPreset;
     st.dayStartHour = m_config.autoThemeDayStartHour;
@@ -3356,6 +3365,8 @@ void WiiUMenuApp::refreshAutoThemeSummary() {
                               std::clamp(m_config.autoThemeNightStartHour, 0, 23));
     } else if (m_config.autoThemeMode == "geo") {
         summary = i18n.tr("autotheme.summary.geo", "Geolocation (IP)");
+    } else if (m_config.autoThemeMode == "native") {
+        summary = i18n.tr("autotheme.summary.native", "Native Switch theme");
     } else {
         summary = i18n.tr("autotheme.summary.off", "Off");
     }
@@ -5398,6 +5409,8 @@ void WiiUMenuApp::applyAutoThemeConfig() {
     settings.nightStartHour = m_config.autoThemeNightStartHour;
     settings.syncNativeTheme = m_config.autoThemeSyncNative
         && settings.mode != AutoThemeMode::NativeInterface;
+    settings.dayNativeDark = m_config.autoThemeNativeDayDark;
+    settings.nightNativeDark = m_config.autoThemeNativeNightDark;
 
     m_autoTheme.configure(settings);
 
@@ -5422,18 +5435,26 @@ void WiiUMenuApp::evaluateAutoTheme(bool force) {
 
     const auto snapshot = m_clockService.refresh();
     auto desired = m_autoTheme.evaluate(snapshot);
-    if (!desired)
-        return;
 
-    if (m_config.autoThemeSyncNative && m_autoTheme.mode() != switchu::services::AutoThemeMode::NativeInterface) {
-        if (auto phase = m_autoTheme.lastPhase()) {
-            ColorSetId want = (*phase == switchu::services::DayPhase::Night)
-                ? ColorSetId_Dark : ColorSetId_Light;
-            ColorSetId cur = ColorSetId_Light;
-            if (R_SUCCEEDED(setsysGetColorSetId(&cur)) && cur != want)
-                setsysSetColorSetId(want);
+    // Native ColorSetId sync runs independently of the SwitchU preset target.
+    {
+        using switchu::services::AutoThemeMode;
+        const auto mode = m_autoTheme.mode();
+        if (m_config.autoThemeSyncNative
+            && mode != AutoThemeMode::Off
+            && mode != AutoThemeMode::NativeInterface) {
+            if (auto phase = m_autoTheme.lastPhase()) {
+                const bool dark = m_autoTheme.nativeDarkForPhase(*phase);
+                const ColorSetId want = dark ? ColorSetId_Dark : ColorSetId_Light;
+                ColorSetId cur = ColorSetId_Light;
+                if (R_SUCCEEDED(setsysGetColorSetId(&cur)) && cur != want)
+                    setsysSetColorSetId(want);
+            }
         }
     }
+
+    if (!desired)
+        return;
 
     if (*desired == m_activePresetName)
         return;

@@ -24,6 +24,8 @@ public:
         int         dayStartHour = 7;    // manual boundary [0..23]
         int         nightStartHour = 19; // manual boundary [0..23]
         bool        syncNative = false;  // also switch native system theme
+        bool        nativeDayDark = false;   // daytime native theme: false=Light, true=Dark
+        bool        nativeNightDark = true;  // nighttime native theme: false=Light, true=Dark
         bool        geoResolved = false; // whether an IP position has been resolved
         std::string geoCity;             // resolved-location hint
         std::string geoSunrise;          // formatted sunrise for the geo section
