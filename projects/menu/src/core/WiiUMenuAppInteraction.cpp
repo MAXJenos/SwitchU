@@ -1853,7 +1853,7 @@ void WiiUMenuApp::wireFocusCallback() {
 
         if (cur && cur->tag() == "glossy_icon") {
             m_grid->focusManager().setFocus(cur);
-            updateHeroSwitchDirectionFromFocus();
+            updateHeroSwitchDirectionFromFocus(cur);
             auto* icon = static_cast<GlossyIcon*>(cur);
             if (m_appLayoutMode == AppLayoutMode::DynamicLine) {
                 const int focusedIndex = m_grid->focusedGlobalIndex();
@@ -1946,8 +1946,9 @@ void WiiUMenuApp::wireFocusCallback() {
                 // Left the grid/rail move surface (HUD chrome, etc.) — cancel.
                 exitEditMode();
             }
-            // Non-grid focus (side rail / HUD chrome): refresh hero state now
-            // so moving to the side rail clears the game hero immediately.
+            // Record non-game focus position (titleId 0) for cursor-linked
+            // direction when returning to a game, then clear the hero now.
+            updateHeroSwitchDirectionFromFocus(cur);
             showFocusedSteamGridDbArtwork(false);
             for (auto& btn : m_sidebar.leftButtons()) {
                 if (btn.get() == cur) { m_titlePill->setText(btn->label()); m_titlePill->setVisible(true); return; }

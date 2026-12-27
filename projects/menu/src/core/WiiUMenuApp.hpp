@@ -137,9 +137,9 @@ private:
     std::pair<int, int> folderViewDimensions(std::uint32_t folderId) const;
     // Per-folder style (folder.styleIndex), falling back to the legacy global.
     int folderStyleFor(std::uint32_t folderId) const;
-    // Track cursor movement direction between focused tiles for the
+    // Track cursor movement direction between focused tiles/chrome for the
     // cursor-linked hero slide effect.
-    void updateHeroSwitchDirectionFromFocus();
+    void updateHeroSwitchDirectionFromFocus(nxui::Widget* focused);
     void reflowHomeGrid();
     void reflowHomeShell();
     int activeGridColumns() const;
