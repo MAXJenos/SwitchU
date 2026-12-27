@@ -107,7 +107,7 @@ bool FolderStore::load() {
             try {
                 folder.colorIndex = std::clamp(
                     item.value("color", static_cast<int>(
-                        folder.id % static_cast<std::uint32_t>(kFolderColorCount))),
+                        folder.id % static_cast<std::uint32_t>(kFolderColorStandardCount))),
                     0, kFolderColorMaxIndex);
                 folder.sizeIndex = std::clamp(item.value("size", 1), 0, 2);
                 folder.pageCount = std::clamp(item.value("pages", 1), 1, kMaxFolderPages);
@@ -115,7 +115,7 @@ bool FolderStore::load() {
                 folder.defaultView = std::clamp(item.value("defaultView", -1), -1, 2);
             } catch (...) {
                 folder.colorIndex = static_cast<int>(
-                    folder.id % static_cast<std::uint32_t>(kFolderColorCount));
+                    folder.id % static_cast<std::uint32_t>(kFolderColorStandardCount));
                 folder.sizeIndex = 1;
                 folder.pageCount = 1;
                 folder.overrideTitleHeroes = false;
@@ -289,7 +289,7 @@ std::uint32_t FolderStore::create(std::string name) {
     folder.id = id;
     folder.name = std::move(name);
     folder.colorIndex = static_cast<int>(
-        id % static_cast<std::uint32_t>(kFolderColorCount));
+        id % static_cast<std::uint32_t>(kFolderColorStandardCount));
     folder.sizeIndex = 1;
     m_folders.push_back(std::move(folder));
     return id;

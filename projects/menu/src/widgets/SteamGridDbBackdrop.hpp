@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/AppLayoutMode.hpp"
+#include "steamgriddb/SteamGridDbManager.hpp"
 
 #include <nxui/core/Animation.hpp>
 #include <nxui/core/ThreadPool.hpp>

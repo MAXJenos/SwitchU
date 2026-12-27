@@ -1551,6 +1551,7 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
         args.opacity = m_opacity;
         args.styleIndex = style;
         args.accent = switchu::folders::colorForIndex(m_folderColorIndex);
+        args.colorIndex = m_folderColorIndex;
         args.themeMode = m_themeMode;
         args.font = m_font;
         args.title = &m_title;

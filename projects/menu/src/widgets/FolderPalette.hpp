@@ -6,7 +6,15 @@
 namespace switchu::folders {
 
 // Shared by the folder icon, the folder options screen and the page indicator.
+inline constexpr int kFolderColorTransparent = 10;
+inline constexpr int kFolderColorFrosted = 11;
+inline constexpr int kFolderColorStandardCount = 10;
+
 inline nxui::Color colorForIndex(int index) {
+    if (index == kFolderColorTransparent)
+        return nxui::Color(1.f, 1.f, 1.f, 0.08f);
+    if (index == kFolderColorFrosted)
+        return nxui::Color(0.82f, 0.88f, 0.97f, 0.42f);
     static const nxui::Color kColors[] = {
         {0.22f, 0.68f, 0.86f, 1.f}, // light blue
         {0.28f, 0.82f, 0.31f, 1.f}, // green
@@ -23,7 +31,7 @@ inline nxui::Color colorForIndex(int index) {
     return kColors[std::clamp(index, 0, kCount - 1)];
 }
 
-constexpr int kFolderColorCount = 10;
+constexpr int kFolderColorCount = 12;
 constexpr int kFolderColorMaxIndex = kFolderColorCount - 1;
 
 } // namespace switchu::folders

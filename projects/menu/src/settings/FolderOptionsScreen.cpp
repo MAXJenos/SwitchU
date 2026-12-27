@@ -204,6 +204,8 @@ void FolderOptionsScreen::buildTabs() {
         {"folder.color_gray", "Gray"},
         {"folder.color_teal", "Teal"},
         {"folder.color_brown", "Brown"},
+        {"folder.color_transparent", "Transparent"},
+        {"folder.color_frosted", "Frosted glass"},
     };
     const int selectedColor = std::clamp(m_folder.colorIndex, 0,
                                          switchu::folders::kFolderColorMaxIndex);
@@ -330,6 +332,7 @@ void FolderOptionsScreen::drawOverlayHeader(nxui::Renderer& ren,
     preview.opacity = opacity;
     preview.styleIndex = m_folder.styleIndex;
     preview.accent = switchu::folders::colorForIndex(m_folder.colorIndex);
+    preview.colorIndex = m_folder.colorIndex;
     preview.themeMode = m_theme->mode;
     preview.drawName = false;
     preview.showCover = m_folder.showCover;

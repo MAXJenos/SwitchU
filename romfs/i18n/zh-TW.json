@@ -942,6 +942,8 @@
     "color_gray": "灰色",
     "color_teal": "青色",
     "color_brown": "棕色",
+    "color_transparent": "透明",
+    "color_frosted": "毛玻璃",
     "size": "資料夾大小",
     "size_desc": "變更圖示的大小與數量。",
     "size_small": "小",

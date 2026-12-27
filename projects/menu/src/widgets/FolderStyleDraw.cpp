@@ -1,4 +1,5 @@
 #include "FolderStyleDraw.hpp"
+#include "FolderPalette.hpp"
 #include "core/FolderStore.hpp"
 #include <nxui/core/Font.hpp>
 #include <nxui/core/Renderer.hpp>
@@ -269,13 +270,31 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
     const nxui::Rect& shell = args.bounds;
     const float s = std::max(0.35f, args.scale);
     const float opacity = args.opacity;
-    const nxui::Color& accent = args.accent;
+    nxui::Color accent = args.accent;
+    const bool transparentColor = args.colorIndex == kFolderColorTransparent;
+    const bool frostedColor = args.colorIndex == kFolderColorFrosted;
+    if (transparentColor) accent = nxui::Color(1.f, 1.f, 1.f, 0.f);
+    else if (frostedColor) accent = nxui::Color(0.82f, 0.90f, 1.f, 1.f);
     const float shellRadius = args.radius;
     const nxui::Rect inner = shell.shrunk(1.f * s);
     const float innerRadius = std::max(8.f, shellRadius - 1.f * s);
     const bool poster = args.posterAspect;
     const float sliceH = std::max(4.f, shell.height * 0.09f);
-    const ThemeShell theme = themeShell(args.themeMode, opacity);
+    ThemeShell theme = themeShell(args.themeMode, opacity);
+    if (transparentColor) {
+        theme.fill = nxui::Color(0.f, 0.f, 0.f, 0.f);
+        theme.outline = nxui::Color(1.f, 1.f, 1.f, 0.14f * opacity);
+        theme.title = nxui::Color::white().withAlpha(0.98f * opacity);
+    } else if (frostedColor) {
+        // Frosted glass card: soft translucent tint, bright rim + inner highlight.
+        ren.drawFrostedInset(shell, nxui::Color(0.78f, 0.86f, 0.97f, 0.30f),
+                             nxui::Color::white().withAlpha(0.42f * opacity),
+                             nxui::Color::white().withAlpha(0.24f * opacity),
+                             shellRadius, opacity);
+        theme.fill = nxui::Color(0.84f, 0.91f, 0.99f, 0.16f * opacity);
+        theme.outline = nxui::Color::white().withAlpha(0.50f * opacity);
+        theme.title = nxui::Color::white().withAlpha(0.98f * opacity);
+    }
     const int style = normalizeFolderStyle(args.styleIndex);
     const nxui::Texture* cover = (args.cover && args.cover->valid()) ? args.cover : nullptr;
     const bool peekComposite = args.coverIsPeekComposite && cover;

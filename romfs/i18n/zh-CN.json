@@ -944,6 +944,8 @@
     "color_gray": "灰色",
     "color_teal": "青色",
     "color_brown": "棕色",
+    "color_transparent": "透明",
+    "color_frosted": "毛玻璃",
     "size": "文件夹大小",
     "size_desc": "更改图标的大小和数量。",
     "size_small": "小",

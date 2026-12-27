@@ -61,6 +61,7 @@ struct FolderStyleDrawArgs {
     float opacity = 1.f;
     int styleIndex = 0;
     nxui::Color accent{};
+    int colorIndex = -1; // folder palette index (transparent / frosted specials)
     nxui::ThemeMode themeMode = nxui::ThemeMode::Dark;
     nxui::Font* font = nullptr;
     const std::string* title = nullptr;
