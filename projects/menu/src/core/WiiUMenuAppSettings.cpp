@@ -357,6 +357,7 @@ void WiiUMenuApp::createSettings() {
                                     m_config.steamGridDbScanPosters,
                                     m_config.steamGridDbScanGridWide);
     m_settings->setHeroBlurPreviewState(m_config.heroBlurPreview);
+    m_settings->setHeroGridMaskState(m_config.steamGridDbHeroGridMask);
 
     m_settings->onNavigateSfx([this]() { m_audio.playSfx(Sfx::Navigate); });
     m_settings->onActivateSfx([this]() { m_audio.playSfx(Sfx::Activate); });
@@ -674,7 +675,7 @@ void WiiUMenuApp::createSettings() {
         showFocusedSteamGridDbArtwork(true);
     });
     m_settings->onSteamGridDbHeroBlurChange([this](int amount) {
-        m_config.steamGridDbHeroBlur = std::clamp(amount, 0, 10);
+        m_config.steamGridDbHeroBlur = std::clamp(amount, 0, 100);
         m_config.save();
         applySteamGridDbHeroPresentation();
         if (m_steamGridDbBackdrop) {
@@ -683,6 +684,11 @@ void WiiUMenuApp::createSettings() {
                                               && steamGridDbArtworkAllowedHere());
         }
         showFocusedSteamGridDbArtwork(true);
+    });
+    m_settings->onSteamGridDbHeroGridMaskChange([this](int percent) {
+        m_config.steamGridDbHeroGridMask = std::clamp(percent, 0, 100);
+        m_config.save();
+        applySteamGridDbHeroPresentation();
     });
     m_settings->onSteamGridDbHeroBlurPreviewChange([this](bool enabled) {
         if (m_config.heroBlurPreview == enabled)
@@ -1972,7 +1978,9 @@ void WiiUMenuApp::fillFolderOptionsInfo(FolderOptionsScreen::FolderInfo& info,
     info.itemCount = static_cast<int>(folder.titleCount());
     info.colorIndex = folder.colorIndex;
     info.sizeIndex = folder.sizeIndex;
-    info.styleIndex = switchu::folders::normalizeFolderStyle(m_config.folderStyle);
+    info.styleIndex = folder.styleIndex >= 0
+        ? switchu::folders::normalizeFolderStyle(folder.styleIndex)
+        : switchu::folders::normalizeFolderStyle(m_config.folderStyle);
     info.defaultViewIndex = folder.defaultView >= 0
         ? std::clamp(folder.defaultView, 0, 2)
         : std::clamp(m_config.folderDefaultView, 0, 2);
@@ -2958,6 +2966,8 @@ void WiiUMenuApp::applySteamGridDbHeroPresentation() {
     m_steamGridDbBackdrop->setPortraitBackdrop(portrait);
     m_steamGridDbBackdrop->setHeroCanvas(w, h);
     m_steamGridDbBackdrop->setHeroBlur(m_config.steamGridDbHeroBlur);
+    m_steamGridDbBackdrop->setGridHeroMaskOpacity(
+        static_cast<float>(std::clamp(m_config.steamGridDbHeroGridMask, 0, 100)) / 100.f);
 }
 
 bool WiiUMenuApp::steamGridDbArtworkAllowedHere() const {

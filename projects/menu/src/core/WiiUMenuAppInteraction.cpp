@@ -4995,29 +4995,28 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
             focusManager().setFocus(m_folderOptions.get());
         updateCursor();
     });
-    auto applyFolderStyleVisual = [this](int styleIndex) {
+    auto applyFolderStyleVisual = [this, folderId](int styleIndex) {
+        // Per-folder: only this folder's card style changes; other folders and
+        // the legacy global default stay untouched.
         const int clamped = switchu::folders::normalizeFolderStyle(styleIndex);
-        if (m_config.folderStyle == clamped)
+        if (folderStyleFor(folderId) == clamped)
             return;
-        m_config.folderStyle = clamped;
+        m_folderStore.setStyleIndex(folderId, clamped);
         if (!m_grid)
             return;
         const auto& icons = m_grid->allIcons();
         for (int i = 0; i < m_model.count() && i < static_cast<int>(icons.size()); ++i) {
-            if (!m_model.at(i).isFolder() || !icons[static_cast<std::size_t>(i)])
+            if (!m_model.at(i).isFolder() || m_model.at(i).folderId != folderId
+                || !icons[static_cast<std::size_t>(i)])
                 continue;
             icons[static_cast<std::size_t>(i)]->setFolderStyleIndex(clamped);
         }
         applyFolderCoversToIcons();
     };
     m_folderOptions->onStylePreview(applyFolderStyleVisual);
-    m_folderOptions->onStyleChange([this, applyFolderStyleVisual](int styleIndex) {
+    m_folderOptions->onStyleChange([this, folderId, applyFolderStyleVisual](int styleIndex) {
         applyFolderStyleVisual(styleIndex);
-        if (m_configSaveFuture.valid())
-            m_configSaveFuture.wait();
-        m_configSaveFuture = m_threadPool.submit([config = m_config]() {
-            config.save();
-        });
+        saveFoldersOrReport("folder_style");
     });
     m_folderOptions->onDefaultViewChange([this, folderId](int viewIndex) {
         // Per-folder: only this folder's open layout changes.

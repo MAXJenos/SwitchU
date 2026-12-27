@@ -109,9 +109,12 @@ struct AppConfig {
     // 0 = Off (no backdrop; skip new hero downloads), 1 = Low 320×180,
     // 2 = Medium 640×360, 3 = High 1280×720. Default Medium.
     int   steamGridDbHeroQuality = 2;
-    // Decode-time blur on the fullscreen hero, 0–10. 0 = off; 10 matches
-    // the music-player / leave-splash frost. Default off.
+    // Decode-time blur on the fullscreen hero, 0–100 (1% steps). 0 = off;
+    // 100 matches the music-player / leave-splash frost. Default off.
     int   steamGridDbHeroBlur = 0;
+    // Grid view: opacity (0–100%) of the theme-coloured mask drawn over the
+    // hero backdrop. 76 matches the historical 24% hero alpha.
+    int   steamGridDbHeroGridMask = 76;
     // Missing-art scan kind checklist (Settings → SteamGridDB).
     bool  steamGridDbScanHeroes = true;
     bool  steamGridDbScanLogos = true;

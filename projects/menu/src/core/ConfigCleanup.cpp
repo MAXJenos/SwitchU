@@ -40,7 +40,7 @@ bool shouldRemove(const std::string& name) {
     static const char* kObsolete[] = {
         "last_gfx_fail.txt", "home_settle_ms", "ft_capture_remount.txt",
         "ft_viewer_reclaim", "ft_light_force", "ft_headroom_ready",
-        "mem_inventory", "leave_frame.bin", "manager-relaunch-needed",
+        "mem_inventory", "manager-relaunch-needed",
         "mtp_enable",
     };
     for (const char* o : kObsolete) {
@@ -72,6 +72,10 @@ void writeReadmeIfMissing() {
         "    rail.img        侧边栏图片\n"
         "    metadata.json   该游戏的图片选择、裁剪位置、缩放等图片设置\n"
         "    *.rgba-cache    图片解码缓存（自动生成，可安全删除，会重新生成）\n"
+        "\n"
+        "【返回桌面/锁屏过渡缓存】\n"
+        "  leave_frame.bin     桌面截图缓存（自动生成，用于从游戏返回桌面时的过渡动画）\n"
+        "  lock_frame.bin      锁屏截图缓存（自动生成，用于锁屏时的过渡动画）\n"
         "\n"
         "【其它文件/文件夹】\n"
         "  layout.json         桌面布局：图标位置、大小、桌面行列数\n"

@@ -310,7 +310,9 @@ void Renderer::beginFrame() {
         (float)m_gpu.width(), (float)m_gpu.height(), 0.f, 1.f});
     cmd.setScissors(0, DkScissor{0, 0, (uint32_t)m_gpu.width(), (uint32_t)m_gpu.height()});
 
-    cmd.clearColor(0, DkColorMask_RGBA, 0.05f, 0.08f, 0.15f, 1.f);
+    // Neutral near-black clear: any incidental frame before content paints
+    // must never flash the old blue plate.
+    cmd.clearColor(0, DkColorMask_RGBA, 0.015f, 0.015f, 0.02f, 1.f);
     cmd.clearDepthStencil(false, 0.f, 0xFF, 0);
 
     int idx = (int)ShaderProgram::Basic;

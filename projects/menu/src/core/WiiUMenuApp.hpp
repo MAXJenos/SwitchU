@@ -135,6 +135,8 @@ private:
     std::pair<int, int> folderGridDimensions(std::uint32_t folderId) const;
     /// Portrait display dims for an open folder (storage dims stay landscape).
     std::pair<int, int> folderViewDimensions(std::uint32_t folderId) const;
+    // Per-folder style (folder.styleIndex), falling back to the legacy global.
+    int folderStyleFor(std::uint32_t folderId) const;
     void reflowHomeGrid();
     void reflowHomeShell();
     int activeGridColumns() const;
@@ -1406,6 +1408,10 @@ private:
         return m_heavyAppExitReturn ? kCloseReturnSplashFadeDur : kLeaveSplashFadeDur;
     }
     bool leaveSplashVisibleIconsReady() const;
+    // Cache the settled Lock view to lock_frame.bin so the next wake→Lock
+    // startup can paint the matching frame instead of a blank plate.
+    float m_lockFrameCaptureDelay = 0.f;
+    bool m_lockFrameCapturePending = false;
 
     bool  m_audioInitPending = false;
     bool  m_audioHeldLogged  = false;

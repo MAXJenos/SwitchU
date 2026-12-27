@@ -125,6 +125,12 @@ bool fetchDaemonCatalog(std::vector<PendingApp>& out, bool prefetchIcons) {
                                                           a.startupUserAccountOption);
         if (prefetchIcons)
             a.iconData = std::move(ent.icon);
+        else if (!ent.icon.empty())
+            // The catalog already carries compressed icons in RAM. On fast HOME
+            // return we only skip per-title .meta SD reads, not the icons —
+            // discarding them here left the whole page blank until each tile
+            // was re-read from control_cache.
+            a.iconData = std::move(ent.icon);
 
         // A freshly rebuilt daemon catalog already carries these fields. Older
         // on-disk catalogs can still contain the title-id fallback, so repair
@@ -148,7 +154,7 @@ bool fetchDaemonCatalog(std::vector<PendingApp>& out, bool prefetchIcons) {
             a.startupUserAccountOption = meta.startup_user_account_option;
             a.userRequired = requiresInteractiveUserSelection(a.startupUserAccount,
                                                               a.startupUserAccountOption);
-            if (prefetchIcons)
+            if (prefetchIcons && a.iconData.empty())
                 a.iconData = switchu::control_cache::readIcon(ent.titleId);
         }
         if (metaRead && a.englishTitle.empty()) a.englishTitle = a.title;

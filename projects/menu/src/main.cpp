@@ -694,6 +694,31 @@ extern "C" void __appExit(void) {
     smExit();
 }
 
+#ifdef SWITCHU_MENU
+namespace {
+// Library applet exit requests arrive as applet message 4 (ExitRequested).
+// The menu never polled applet messages, so the host force-terminated the
+// process mid-frame (occasional visual corruption on Close Software). Watch
+// for the request and ask the app loop to exit cleanly after presenting the
+// current frame and shutting the GPU/VI layer down normally.
+void exitWatchThreadFunc(void* arg) {
+    auto* app = static_cast<nxui::Application*>(arg);
+    for (;;) {
+        u32 msg = 0;
+        const Result rc = appletGetMessage(&msg);
+        if (R_FAILED(rc)) {
+            svcSleepThread(100'000'000ULL);
+            continue;
+        }
+        if (msg == 4) {
+            app->requestExit();
+            break;
+        }
+    }
+}
+} // namespace
+#endif
+
 static switchu::smi::MenuStartMode readStartMode() {
     LibAppletArgs args{};
     AppletStorage stor{};
@@ -846,6 +871,15 @@ int main(int argc, char* argv[]) {
         if (app.initialize()) {
             DebugLog::log("[menu] resuming USB MTP if enabled...");
             switchu::usb::mtpResume();
+            {
+                Thread exitWatch{};
+                if (R_SUCCEEDED(threadCreate(&exitWatch, exitWatchThreadFunc, &app,
+                                              nullptr, 0x4000, 0x2E, 2))
+                    || R_SUCCEEDED(threadCreate(&exitWatch, exitWatchThreadFunc, &app,
+                                                nullptr, 0x4000, 0x2E, -2))) {
+                    threadStart(&exitWatch);
+                }
+            }
             DebugLog::log("[menu] app.run...");
             app.run();
         } else {

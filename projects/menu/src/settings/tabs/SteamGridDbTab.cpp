@@ -162,8 +162,8 @@ SettingsScreen::Tab settings::tabs::SteamGridDbTab::build(SettingsScreen& screen
     blur.label = i18n.tr("settings.steamgriddb.hero_blur", "Hero backdrop blur");
     blur.description = i18n.tr("settings.steamgriddb.hero_blur_desc",
         "Adjust Hero blur (hides low quality well).");
-    blur.sliderSteps = 10;
-    blur.floatVal = std::clamp(screen.m_steamGridDbHeroBlur, 0, 10) / 10.f;
+    blur.sliderSteps = 100;
+    blur.floatVal = std::clamp(screen.m_steamGridDbHeroBlur, 0, 100) / 100.f;
     blur.anim01 = blur.floatVal;
     blur.indentLevel = 1;
     blur.peekBackground = screen.m_steamGridDbHeroBlurPreview;
@@ -172,7 +172,7 @@ SettingsScreen::Tab settings::tabs::SteamGridDbTab::build(SettingsScreen& screen
         if (!screen.m_steamGridDbEnabled)
             return;
         screen.m_steamGridDbHeroBlur = std::clamp(
-            static_cast<int>(std::lround(self.floatVal * 10.f)), 0, 10);
+            static_cast<int>(std::lround(self.floatVal * 100.f)), 0, 100);
         if (screen.m_steamGridDbHeroBlurCb)
             screen.m_steamGridDbHeroBlurCb(screen.m_steamGridDbHeroBlur);
     };
@@ -204,6 +204,28 @@ SettingsScreen::Tab settings::tabs::SteamGridDbTab::build(SettingsScreen& screen
         }
     };
     tab.items.push_back(std::move(blurPreview));
+
+    SettingItem gridMask;
+    gridMask.type = ItemType::Slider;
+    gridMask.label = i18n.tr("settings.steamgriddb.hero_grid_mask",
+                             "网格视图头图主题遮罩");
+    gridMask.description = i18n.tr("settings.steamgriddb.hero_grid_mask_desc",
+        "网格视图下头图上主题颜色遮罩的不透明度（0% 无遮罩，100% 完全遮罩）。");
+    gridMask.sliderSteps = 100;
+    gridMask.floatVal = std::clamp(screen.m_steamGridDbHeroGridMask, 0, 100) / 100.f;
+    gridMask.anim01 = gridMask.floatVal;
+    gridMask.indentLevel = 1;
+    gridMask.peekBackground = screen.m_steamGridDbHeroBlurPreview;
+    gridMask.enabled = screen.m_steamGridDbEnabled && screen.m_steamGridDbHeroQuality != 0;
+    gridMask.onChange = [&screen](SettingItem& self) {
+        if (!screen.m_steamGridDbEnabled)
+            return;
+        screen.m_steamGridDbHeroGridMask = std::clamp(
+            static_cast<int>(std::lround(self.floatVal * 100.f)), 0, 100);
+        if (screen.m_steamGridDbHeroGridMaskCb)
+            screen.m_steamGridDbHeroGridMaskCb(screen.m_steamGridDbHeroGridMask);
+    };
+    tab.items.push_back(std::move(gridMask));
 
     SettingItem apiKey;
     apiKey.type = ItemType::Action;

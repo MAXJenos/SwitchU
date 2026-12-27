@@ -639,11 +639,29 @@ bool WiiUMenuApp::presentInitialFrame(nxui::Renderer& ren) {
     // Lock launch: solid plate only — no Lock leave splash (clock/hero always
     // drift from any capture). Live Lock paints as soon as init finishes.
     if (m_startLocked) {
-        ren.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.04f, 0.06f, 0.09f, 1.f));
+        // Use the last captured Lock view when available so wake→Lock never
+        // flashes a blank/coloured plate while onCreate runs.
+        LeaveFrameSession lockSession;
+        LeaveFrameImage lockImage;
+        if (LeaveFrameCache::loadFromPath(LeaveFrameCache::kLockPath, lockSession, lockImage)
+            && lockImage.valid()
+            && m_leaveSplashTex.loadFromPixels(app().gpu(), ren,
+                                               lockImage.rgba.data(),
+                                               lockImage.width, lockImage.height)) {
+            ren.drawTextureFramebufferCover(&m_leaveSplashTex,
+                                            nxui::Color::white(), 1.f);
+            m_leaveSplashDrawn = true;
+            m_leaveSplashPhase = LeaveSplashPhase::None;
+            m_leaveSplashFade = 0.f;
+            DebugLog::log("[leave] LockScreen — cached lock frame %dx%d",
+                          lockImage.width, lockImage.height);
+            return true;
+        }
+        ren.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.015f, 0.015f, 0.02f, 1.f));
         m_leaveSplashDrawn = true;
         m_leaveSplashPhase = LeaveSplashPhase::None;
         m_leaveSplashFade = 0.f;
-        DebugLog::log("[leave] LockScreen — solid plate (no lock splash)");
+        DebugLog::log("[leave] LockScreen — neutral plate (no lock splash)");
         return true;
     }
 
@@ -677,8 +695,8 @@ bool WiiUMenuApp::presentInitialFrame(nxui::Renderer& ren) {
         return true;
     }
 
-    // No cached frame — still avoid pure black while onCreate runs.
-    ren.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.07f, 0.12f, 0.18f, 1.f));
+    // No cached frame — stay neutral dark instead of flashing blue.
+    ren.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.015f, 0.015f, 0.02f, 1.f));
     m_leaveSplashDrawn = true;
     m_leaveSplashPhase = LeaveSplashPhase::None;
     m_leaveSplashFade = 0.f;
@@ -930,6 +948,23 @@ void WiiUMenuApp::onAfterPresent(nxui::Renderer& ren) {
     // doesn't stall the first post-toggle frames.
     if (m_layoutTransition.kind == LayoutTransitionKind::PrefetchThenMorph) {
         m_iconStreamer.pumpShadowPrefetch(app().gpu(), ren);
+    }
+
+    if (m_lockFrameCapturePending) {
+        m_lockFrameCapturePending = false;
+        if (m_lockViewActive && m_lockScreen && m_lockScreen->isActive()
+            && !m_lockScreen->isUnlocking()
+            && !(m_lockAuthOverlay && m_lockAuthOverlay->isActive())) {
+            std::vector<std::uint8_t> rgba;
+            int width = 0, height = 0;
+            if (ren.downloadFramebufferRgba(rgba, width, height, true)) {
+                LeaveFrameSession session;
+                session.valid = true;
+                LeaveFrameCache::saveToPath(LeaveFrameCache::kLockPath, session,
+                                            rgba.data(), width, height, false);
+                DebugLog::log("[lock] cached lock view %dx%d", width, height);
+            }
+        }
     }
 
     if (!m_leaveCapturePending)
@@ -3163,6 +3198,16 @@ std::pair<int, int> WiiUMenuApp::folderViewDimensions(std::uint32_t folderId) co
     return {kPortraitCols, rows};
 }
 
+int WiiUMenuApp::folderStyleFor(std::uint32_t folderId) const {
+    if (folderId != 0) {
+        if (const auto* folder = m_folderStore.find(folderId)) {
+            if (folder->styleIndex >= 0)
+                return switchu::folders::normalizeFolderStyle(folder->styleIndex);
+        }
+    }
+    return switchu::folders::normalizeFolderStyle(m_config.folderStyle);
+}
+
 void WiiUMenuApp::reflowHomeGrid() {
     if (!m_grid)
         return;
@@ -3275,7 +3320,7 @@ void WiiUMenuApp::reflowHomeGrid() {
                 oldIcons[i]->setFolderPreviewCount(entry.folderPreviewCount);
                 oldIcons[i]->setFolderColorIndex(entry.folderColorIndex);
                 oldIcons[i]->setFolderCoverTitleId(entry.folderCoverTitleId);
-                oldIcons[i]->setFolderStyleIndex(m_config.folderStyle);
+                oldIcons[i]->setFolderStyleIndex(folderStyleFor(entry.folderId));
                 oldIcons[i]->setFolderShowCover(m_config.folderShowCover);
                 oldIcons[i]->setGridSpan(entry.widgetColumns, entry.widgetRows);
                 const bool tallPosterTile = switchu::widgets::isTallPosterGameTile(
@@ -8592,10 +8637,6 @@ void WiiUMenuApp::prefetchFolderCoverDecodes(int focus, int maxInFlight) {
     struct Candidate { int dist; std::uint64_t titleId; bool poster; };
     std::vector<Candidate> candidates;
     const bool singleRowPosters = preferSingleRowPosters();
-    const bool styleAllowsCover = switchu::folders::folderShouldShowCover(
-        m_config.folderStyle, m_config.folderShowCover);
-    const bool tileLikeNone =
-        m_config.folderStyle == switchu::folders::kFolderStyleNone;
     const auto& icons = m_grid->allIcons();
     for (int i = scanBegin; i < scanEnd && i < static_cast<int>(icons.size()); ++i) {
         if (!folderTileNeedsArt(i))
@@ -8603,6 +8644,11 @@ void WiiUMenuApp::prefetchFolderCoverDecodes(int focus, int maxInFlight) {
         const std::uint64_t pseudo = m_model.at(i).titleId;
         if (pseudo == 0)
             continue;
+        const int folderStyle = folderStyleFor(m_model.at(i).folderId);
+        const bool styleAllowsCover = switchu::folders::folderShouldShowCover(
+            folderStyle, m_config.folderShowCover);
+        const bool tileLikeNone =
+            folderStyle == switchu::folders::kFolderStyleNone;
         // Mirror the branch applyFolderCoversToIcons will take for this tile,
         // so only art that will really be asked for is decoded ahead.
         bool poster = false;
@@ -8629,7 +8675,7 @@ void WiiUMenuApp::prefetchFolderCoverDecodes(int focus, int maxInFlight) {
             const bool squareTile = (cols == 1 && rows == 1) || (cols == 2 && rows == 2);
             const bool loadSquareFace = squareTile
                 && (styleAllowsCover
-                    || m_config.folderStyle == switchu::folders::kFolderStyleClassic
+                    || folderStyle == switchu::folders::kFolderStyleClassic
                     || tileLikeNone);
             if (customFolderFace)
                 continue;  // rare custom-art faces keep the synchronous path
@@ -8788,7 +8834,7 @@ bool WiiUMenuApp::folderTileNeedsArt(int index) const {
     // (and the reverse). A bare folderCoverTexture() early-out stretched the
     // grid face into a giant single peek (#251 converge regression).
     const bool preferPoster = preferSingleRowPosters();
-    if (m_config.folderStyle == switchu::folders::kFolderStyleNone) {
+    if (folderStyleFor(folderId) == switchu::folders::kFolderStyleNone) {
         if (icon->folderPeekCount() > 0 || icon->folderPeekComposite())
             return true;
         if (icon->folderCoverTexture())
@@ -9430,8 +9476,6 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
     if (centerIndex < 0 || radius < 0)
         std::fill(m_folderCoverFillDone.begin(), m_folderCoverFillDone.end(), 0);
     const bool preferPoster = preferSingleRowPosters();
-    const bool styleAllowsCover = switchu::folders::folderShouldShowCover(
-        m_config.folderStyle, m_config.folderShowCover);
     const auto& icons = m_grid->allIcons();
     const int total = std::min(m_model.count(), static_cast<int>(icons.size()));
     const int begin = (centerIndex >= 0 && radius >= 0)
@@ -9465,8 +9509,11 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
         const bool customFolderFace =
             (tallTile || landscapeTile)
             && steamgriddb::slots::hasFaceArt(pseudo, spanCols, spanRows);
+        const int folderStyle = folderStyleFor(folderId);
+        const bool styleAllowsCover = switchu::folders::folderShouldShowCover(
+            folderStyle, m_config.folderShowCover);
         const bool tileLikeNone =
-            m_config.folderStyle == switchu::folders::kFolderStyleNone;
+            folderStyle == switchu::folders::kFolderStyleNone;
 
         // None: one title-like face per tile. Never peeks or a baked mosaic.
         if (tileLikeNone) {
@@ -9578,7 +9625,7 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
         // covers toggle — Style None + covers off must not still decode (#251).
         const bool loadSquareFace = squareTile
             && (styleAllowsCover
-                || m_config.folderStyle == switchu::folders::kFolderStyleClassic);
+                || folderStyle == switchu::folders::kFolderStyleClassic);
         if (!customFolderFace && loadSquareFace
             && (SteamGridDbManager::hasGridSquare(pseudo)
                 || SteamGridDbManager::hasIcon(pseudo))) {
@@ -9718,7 +9765,7 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
     icon->setFolderPreviewCount(entry.folderPreviewCount);
     icon->setFolderVisualSeed(entry.folderId);
     icon->setFolderColorIndex(entry.folderColorIndex);
-    icon->setFolderStyleIndex(m_config.folderStyle);
+    icon->setFolderStyleIndex(folderStyleFor(entry.folderId));
     icon->setThemeMode(m_theme.mode);
     if (entry.kind == GridEntryKind::WidgetContinuation) {
         icon->setTag("widget_continuation");
@@ -9858,7 +9905,7 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
         });
         icon->setFolderCoverTitleId(entry.folderCoverTitleId);
         icon->setFolderShowCover(m_config.folderShowCover);
-        icon->setFolderStyleIndex(m_config.folderStyle);
+        icon->setFolderStyleIndex(folderStyleFor(entry.folderId));
         icon->setFolderColorIndex(entry.folderColorIndex);
         icon->setFolderPreviewCount(entry.folderPreviewCount);
         icon->setGridSpan(entry.widgetColumns, entry.widgetRows);
@@ -11515,6 +11562,8 @@ void WiiUMenuApp::enterLockView(bool instant) {
             focusManager().setFocus(m_lockScreen.get());
         if (m_cursor)
             m_cursor->setVisible(false);
+        m_lockFrameCaptureDelay = 1.0f;
+        m_lockFrameCapturePending = false;
         return;
     }
 
@@ -11592,6 +11641,8 @@ void WiiUMenuApp::enterLockView(bool instant) {
     focusManager().setFocus(m_lockScreen.get());
     if (m_cursor)
         m_cursor->setVisible(false);
+    m_lockFrameCaptureDelay = 1.0f;
+    m_lockFrameCapturePending = false;
     DebugLog::log("[lock] Lock view shown hero=%d icon=%d resume=%d",
                   m_lockScreen->hasHero() ? 1 : 0, iconW > 0 ? 1 : 0, canResume ? 1 : 0);
 }
@@ -13505,6 +13556,18 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
 
     if (m_returnFadeTimer > 0.f)
         m_returnFadeTimer = std::max(0.f, m_returnFadeTimer - dt);
+    if (m_lockFrameCaptureDelay > 0.f) {
+        if (m_lockViewActive && m_lockScreen && m_lockScreen->isActive()
+            && !m_lockScreen->isUnlocking()) {
+            m_lockFrameCaptureDelay -= dt;
+            if (m_lockFrameCaptureDelay <= 0.f) {
+                m_lockFrameCaptureDelay = 0.f;
+                m_lockFrameCapturePending = true;
+            }
+        } else {
+            m_lockFrameCaptureDelay = 0.f;
+        }
+    }
     if (m_tutorialStartupFadeTimer > 0.f)
         m_tutorialStartupFadeTimer = std::max(0.f, m_tutorialStartupFadeTimer - dt);
     if (m_tutorialStartupFadeDeadlineTick != 0 &&

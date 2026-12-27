@@ -35,6 +35,9 @@ namespace LeaveFrameCache {
 
 inline constexpr const char* kPath = "sdmc:/config/SwitchU/leave_frame.bin";
 // Last Lock view paint — used when wake relaunches into LockScreen so the
+// initial frame matches Lock instead of a blank plate.
+inline constexpr const char* kLockPath = "sdmc:/config/SwitchU/lock_frame.bin";
+// Last Lock view paint — used when wake relaunches into LockScreen so the
 // crossfade matches Lock instead of the stale HOME grid capture.
 bool save(const LeaveFrameSession& session,
           const std::uint8_t* rgba, int width, int height);

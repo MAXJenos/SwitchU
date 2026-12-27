@@ -137,7 +137,7 @@ void FolderOptionsScreen::buildTabs() {
     style.label = i18n.tr("folder.style", "Folder style");
     style.description = i18n.tr(
         "folder.style_desc",
-        "Change look and feel (of all folders)");
+        "Change this folder's card look and feel.");
     style.type = ItemType::Selector;
     style.compactRow = true;
     style.options = {

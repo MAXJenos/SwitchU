@@ -110,6 +110,11 @@ bool FolderStore::load() {
                         folder.id % static_cast<std::uint32_t>(kFolderColorStandardCount))),
                     0, kFolderColorMaxIndex);
                 folder.sizeIndex = std::clamp(item.value("size", 1), 0, 2);
+                {
+                    const int rawStyle = std::clamp(item.value("style", -1),
+                                                    -1, kFolderStyleCount - 1);
+                    folder.styleIndex = rawStyle >= 0 ? normalizeFolderStyle(rawStyle) : -1;
+                }
                 folder.pageCount = std::clamp(item.value("pages", 1), 1, kMaxFolderPages);
                 folder.overrideTitleHeroes = item.value("overrideTitleHeroes", false);
                 folder.defaultView = std::clamp(item.value("defaultView", -1), -1, 2);
@@ -181,6 +186,8 @@ bool FolderStore::save() const {
         item["name"] = folder.name;
         item["color"] = folder.colorIndex;
         item["size"] = folder.sizeIndex;
+        if (folder.styleIndex >= 0)
+            item["style"] = normalizeFolderStyle(folder.styleIndex);
         item["pages"] = folder.pageCount;
         if (folder.overrideTitleHeroes)
             item["overrideTitleHeroes"] = true;
@@ -502,6 +509,14 @@ bool FolderStore::setDefaultView(std::uint32_t folderId, int viewIndex) {
     if (!folder)
         return false;
     folder->defaultView = std::clamp(viewIndex, 0, 2);
+    return true;
+}
+
+bool FolderStore::setStyleIndex(std::uint32_t folderId, int styleIndex) {
+    Folder* folder = find(folderId);
+    if (!folder)
+        return false;
+    folder->styleIndex = normalizeFolderStyle(styleIndex);
     return true;
 }
 

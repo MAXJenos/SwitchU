@@ -97,6 +97,12 @@ public:
     void onSteamGridDbHeroBlurChange(IntCb cb) {
         m_steamGridDbHeroBlurCb = std::move(cb);
     }
+    void onSteamGridDbHeroGridMaskChange(IntCb cb) {
+        m_steamGridDbHeroGridMaskCb = std::move(cb);
+    }
+    void setHeroGridMaskState(int maskPercent) {
+        m_steamGridDbHeroGridMask = std::clamp(maskPercent, 0, 100);
+    }
     void onSteamGridDbHeroBlurPreviewChange(BoolCb cb) {
         m_steamGridDbHeroBlurPreviewCb = std::move(cb);
     }
@@ -179,7 +185,7 @@ public:
         m_steamGridDbShowPosterInDynamicLine = showPosterInDynamicLine;
         m_steamGridDbShowLogoInDynamicLine = showLogoInDynamicLine;
         m_steamGridDbHeroQuality = std::clamp(heroQuality, 0, 3);
-        m_steamGridDbHeroBlur = std::clamp(heroBlur, 0, 10);
+        m_steamGridDbHeroBlur = std::clamp(heroBlur, 0, 100);
         m_steamGridDbScanHeroes = scanHeroes;
         m_steamGridDbScanLogos = scanLogos;
         m_steamGridDbScanPosters = scanPosters;
@@ -259,6 +265,7 @@ private:
     BoolCb m_steamGridDbLogoInLineCb;
     IntCb m_steamGridDbHeroQualityCb;
     IntCb m_steamGridDbHeroBlurCb;
+    IntCb m_steamGridDbHeroGridMaskCb;
     BoolCb m_steamGridDbHeroBlurPreviewCb;
     VoidCb m_steamGridDbApiKeyCb;
     VoidCb m_steamGridDbScrapeCb;
@@ -304,6 +311,7 @@ private:
     bool m_steamGridDbShowLogoInDynamicLine = true;
     int m_steamGridDbHeroQuality = 2;
     int m_steamGridDbHeroBlur = 0;
+    int m_steamGridDbHeroGridMask = 76;
     bool m_steamGridDbHeroBlurPreview = false;
     bool m_steamGridDbScanHeroes = true;
     bool m_steamGridDbScanLogos = true;

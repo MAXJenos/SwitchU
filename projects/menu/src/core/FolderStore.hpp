@@ -86,6 +86,9 @@ struct Folder {
     std::string name;
     std::vector<std::uint64_t> titleIds;
     int colorIndex = 0;
+    // Per-folder folder-card style. -1 = unset (fallback to the legacy global
+    // config.folderStyle); otherwise kFolderStyle*.
+    int styleIndex = -1;
     int sizeIndex = 1;
     int pageCount = 1;
     // When true and the folder has a custom hero, always use that hero while
@@ -136,6 +139,7 @@ public:
     bool setPageCount(std::uint32_t folderId, int pages);
     bool setOverrideTitleHeroes(std::uint32_t folderId, bool overrideTitleHeroes);
     bool setDefaultView(std::uint32_t folderId, int viewIndex);
+    bool setStyleIndex(std::uint32_t folderId, int styleIndex);
     bool containsTitle(std::uint32_t folderId, std::uint64_t titleId) const;
     bool isFolderFull(std::uint32_t folderId) const;
     std::uint32_t folderForTitle(std::uint64_t titleId) const;

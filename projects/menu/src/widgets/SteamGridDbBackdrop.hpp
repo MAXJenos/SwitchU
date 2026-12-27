@@ -26,8 +26,12 @@ public:
     // Low 320×180, Medium 640×360, High 1280×720. Changing size drops GPU
     // textures so MemBlocks are not reused at the wrong dimensions.
     void setHeroCanvas(int width, int height);
-    // Decode-time blur on the hero canvas only. 0 = off, 1–10 = stepped frost.
+    // Decode-time blur on the hero canvas only. 0 = off, 1–100 = percent frost.
     void setHeroBlur(int amount);
+    // Grid view: opacity of the theme-coloured mask over the hero (0..1).
+    void setGridHeroMaskOpacity(float opacity) {
+        m_gridHeroMaskOpacity = std::clamp(opacity, 0.f, 1.f);
+    }
     // Drops every artwork cache (uploaded sets, decoded images and the list of
     // titles known to have none) so the next showTitle() re-reads the card.
     // Needed whenever SteamGridDB settings change what is available.
@@ -181,6 +185,7 @@ private:
     int m_heroW = 640;
     int m_heroH = 360;
     int m_heroBlur = 0;
+    float m_gridHeroMaskOpacity = 0.76f;
     nxui::AnimatedFloat m_fade{1.f};
     nxui::AnimatedFloat m_artworkOpacity{1.f};
     // Room for opposite-orientation warm of the focused title + a neighbour.

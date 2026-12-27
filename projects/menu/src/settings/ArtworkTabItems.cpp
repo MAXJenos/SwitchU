@@ -298,8 +298,8 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
             "Logo overlaid on the hero.");
         logo.previewThumb = state.logoThumb;
         logo.extraHeight = 4.f;
-        // Logos: Select only — no Edit / Clear chips.
-        applyChips(logo, false, false, false);
+        // Logos: Select / Clear (removes logo.img).
+        applyChips(logo, false, state.hasLogo);
         bindTarget(logo, {ArtworkKind::Logo, 0, 0}, callbacks);
         items.push_back(std::move(logo));
     }

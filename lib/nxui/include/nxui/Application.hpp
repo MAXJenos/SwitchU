@@ -2,6 +2,7 @@
 #include <nxui/core/GpuDevice.hpp>
 #include <nxui/core/Renderer.hpp>
 #include <nxui/core/Input.hpp>
+#include <atomic>
 #include <functional>
 #include <memory>
 
@@ -89,7 +90,7 @@ private:
 
     std::unique_ptr<Activity> m_activity;
     std::unique_ptr<Activity> m_pendingActivity;
-    bool m_running = true;
+    std::atomic<bool> m_running{true};
     bool m_renderEnabled = true;
     bool m_sleeping = false;
     uint64_t m_navHeldMask = 0;

@@ -75,7 +75,7 @@ void SteamGridDbBackdrop::setHeroCanvas(int width, int height) {
 }
 
 void SteamGridDbBackdrop::setHeroBlur(int amount) {
-    const int next = std::clamp(amount, 0, 10);
+    const int next = std::clamp(amount, 0, 100);
     if (m_heroBlur == next)
         return;
     m_heroBlur = next;
@@ -578,21 +578,23 @@ SteamGridDbBackdrop::DecodedImage SteamGridDbBackdrop::decodeImage(
 }
 
 void SteamGridDbBackdrop::blurHero(DecodedImage& image, int amount) {
-    amount = std::clamp(amount, 0, 10);
+    // amount is 0–100 percent of the old 0–10 blur scale; build a continuous
+    // radius (integer part + fractional edge weight) so 1% steps are real.
+    amount = std::clamp(amount, 0, 100);
     if (amount <= 0 || image.rgba.empty() || image.width <= 1 || image.height <= 1)
         return;
 
+    float radius = static_cast<float>(amount) * 0.1f;
     const int outW = image.width;
     const int outH = image.height;
-    // One unique radius per notch. Downsample only to keep the kernel cheap;
-    // bilinear upsample so that is a stronger frost, not a nearest-neighbor jump.
-    int radius = amount;
-    const int iterations = amount >= 8 ? 3 : 2;
+    // Downsample only to keep the kernel cheap; bilinear upsample so that is a
+    // stronger frost, not a nearest-neighbor jump.
+    const int iterations = amount >= 80 ? 3 : 2;
 
     std::vector<std::uint8_t> work = image.rgba;
     int workW = outW;
     int workH = outH;
-    while (radius > 6 && workW >= 80 && workH >= 45) {
+    while (radius > 6.f && workW >= 80 && workH >= 45) {
         const int nextW = std::max(1, workW / 2);
         const int nextH = std::max(1, workH / 2);
         std::vector<std::uint8_t> down(static_cast<std::size_t>(nextW) * nextH * 4u, 0);
@@ -620,15 +622,17 @@ void SteamGridDbBackdrop::blurHero(DecodedImage& image, int amount) {
         work = std::move(down);
         workW = nextW;
         workH = nextH;
-        radius = (radius + 1) / 2;
+        radius = (radius + 1.f) * 0.5f;
     }
 
     std::vector<std::uint8_t> tmp(work.size());
     auto pass = [&](const std::uint8_t* src, std::uint8_t* dst, bool horizontal) {
+        const int whole = static_cast<int>(std::floor(radius));
+        const float frac = radius - static_cast<float>(whole);
         for (int y = 0; y < workH; ++y) {
             for (int x = 0; x < workW; ++x) {
-                int r = 0, g = 0, b = 0, a = 0, n = 0;
-                for (int k = -radius; k <= radius; ++k) {
+                float r = 0.f, g = 0.f, b = 0.f, a = 0.f, wsum = 0.f;
+                auto sample = [&](int k) {
                     int xx = x;
                     int yy = y;
                     if (horizontal)
@@ -638,14 +642,34 @@ void SteamGridDbBackdrop::blurHero(DecodedImage& image, int amount) {
                     const std::uint8_t* p = src
                         + (static_cast<std::size_t>(yy) * workW + xx) * 4u;
                     r += p[0]; g += p[1]; b += p[2]; a += p[3];
-                    ++n;
+                    wsum += 1.f;
+                };
+                for (int k = -whole; k <= whole; ++k)
+                    sample(k);
+                if (frac > 0.001f) {
+                    // Fractional edge weight gives continuous 1% blur steps.
+                    auto sampleEdge = [&](int k, float w) {
+                        int xx = x;
+                        int yy = y;
+                        if (horizontal)
+                            xx = std::clamp(x + k, 0, workW - 1);
+                        else
+                            yy = std::clamp(y + k, 0, workH - 1);
+                        const std::uint8_t* p = src
+                            + (static_cast<std::size_t>(yy) * workW + xx) * 4u;
+                        r += p[0] * w; g += p[1] * w; b += p[2] * w; a += p[3] * w;
+                        wsum += w;
+                    };
+                    sampleEdge(-(whole + 1), frac);
+                    sampleEdge(whole + 1, frac);
                 }
                 std::uint8_t* d = dst
                     + (static_cast<std::size_t>(y) * workW + x) * 4u;
-                d[0] = static_cast<std::uint8_t>(r / n);
-                d[1] = static_cast<std::uint8_t>(g / n);
-                d[2] = static_cast<std::uint8_t>(b / n);
-                d[3] = static_cast<std::uint8_t>(a / n);
+                const float inv = wsum > 0.f ? 1.f / wsum : 0.f;
+                d[0] = static_cast<std::uint8_t>(r * inv + 0.5f);
+                d[1] = static_cast<std::uint8_t>(g * inv + 0.5f);
+                d[2] = static_cast<std::uint8_t>(b * inv + 0.5f);
+                d[3] = static_cast<std::uint8_t>(a * inv + 0.5f);
             }
         }
     };
@@ -837,7 +861,7 @@ void SteamGridDbBackdrop::drawSet(nxui::Renderer& renderer,
 
     if (set.hasHero && set.hero.valid()) {
         const bool fullHero = useFullHeroOpacity();
-        const float heroAlpha = fullHero ? 0.94f : 0.24f;
+        const float heroAlpha = fullHero ? 0.94f : (1.f - m_gridHeroMaskOpacity);
         // Decode already applied per-title crop onto the hero canvas — stretch
         // to the screen rect (center) so we do not double-bias the focus.
         renderer.pushClipRect(screen);

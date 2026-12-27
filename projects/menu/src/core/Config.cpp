@@ -153,7 +153,7 @@ bool AppConfig::load() {
     if (auto it = j.find("steamGridDbHeroBlur"); it != j.end() && !it->is_null()) {
         try {
             if (it->is_boolean())
-                steamGridDbHeroBlur = it->get<bool>() ? 6 : 0;
+                steamGridDbHeroBlur = it->get<bool>() ? 60 : 0;
             else
                 steamGridDbHeroBlur = it->get<int>();
         } catch (...) {
@@ -162,12 +162,17 @@ bool AppConfig::load() {
     {
         int blurSteps = 0;
         readJsonOpt(j, "steamGridDbHeroBlurSteps", blurSteps);
-        if (blurSteps != 10) {
-            static constexpr int kMap[] = {0, 3, 6, 10};
+        if (blurSteps == 10) {
+            // Legacy 0–10 scale (10% steps) → 0–100 percent.
+            steamGridDbHeroBlur = std::clamp(steamGridDbHeroBlur, 0, 10) * 10;
+        } else if (blurSteps != 100) {
+            static constexpr int kMap[] = {0, 30, 60, 100};
             steamGridDbHeroBlur = kMap[std::clamp(steamGridDbHeroBlur, 0, 3)];
         }
-        steamGridDbHeroBlur = std::clamp(steamGridDbHeroBlur, 0, 10);
+        steamGridDbHeroBlur = std::clamp(steamGridDbHeroBlur, 0, 100);
     }
+    readJsonOpt(j, "steamGridDbHeroGridMask", steamGridDbHeroGridMask);
+    steamGridDbHeroGridMask = std::clamp(steamGridDbHeroGridMask, 0, 100);
     readJsonOpt(j, "steamGridDbScanHeroes", steamGridDbScanHeroes);
     readJsonOpt(j, "steamGridDbScanLogos", steamGridDbScanLogos);
     readJsonOpt(j, "steamGridDbScanPosters", steamGridDbScanPosters);
@@ -406,8 +411,9 @@ bool AppConfig::save() const {
     j["steamGridDbShowLogoInDynamicLine"] = steamGridDbShowLogoInDynamicLine;
     j["steamGridDbHeroQuality"] = std::clamp(steamGridDbHeroQuality, 0, 3);
     j["steamGridDbHeroQualityScale"] = 4;
-    j["steamGridDbHeroBlur"] = std::clamp(steamGridDbHeroBlur, 0, 10);
-    j["steamGridDbHeroBlurSteps"] = 10;
+    j["steamGridDbHeroBlur"] = std::clamp(steamGridDbHeroBlur, 0, 100);
+    j["steamGridDbHeroBlurSteps"] = 100;
+    j["steamGridDbHeroGridMask"] = std::clamp(steamGridDbHeroGridMask, 0, 100);
     j["steamGridDbScanHeroes"] = steamGridDbScanHeroes;
     j["steamGridDbScanLogos"] = steamGridDbScanLogos;
     j["steamGridDbScanPosters"] = steamGridDbScanPosters;
