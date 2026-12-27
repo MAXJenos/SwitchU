@@ -493,6 +493,7 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
     }
 
     if (!forceReload && heroTitleId != 0) {
+        const bool titleChanged = heroTitleId != m_requestedTitleId;
         for (int i = 0; i < static_cast<int>(m_sets.size()); ++i) {
             const auto& cached = m_sets[i];
             if (cached.titleId != heroTitleId
@@ -511,7 +512,10 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
             ++m_requestGeneration;
             m_appliedGeneration = m_requestGeneration;
             m_holdDisplayedHero = false;
-            if (i != m_current)
+            // Even when the cached texture is in the current slot (e.g. returning
+            // from a no-hero game after the previous fade-out), restart the
+            // transition animation when the title actually changed.
+            if (i != m_current || titleChanged)
                 beginCrossfade(i, heroTitleId);
             else {
                 m_fade.setImmediate(1.f);

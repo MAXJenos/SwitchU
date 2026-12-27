@@ -672,21 +672,26 @@ bool WiiUMenuApp::presentInitialFrame(nxui::Renderer& ren) {
     if (LeaveFrameCache::load(m_leaveSession, image) && image.valid()
         && m_leaveSplashTex.loadFromPixels(app().gpu(), ren,
                                            image.rgba.data(), image.width, image.height)) {
-        // Instant HOME return: show the crisp captured HOME frame only as the
-        // pre-init paint, then switch straight to the live UI. No blur, no
-        // hold wait, no crossfade pause (matches the resident close-game feel).
+        // Restore the original leave splash: the frosted cover + hold hides
+        // cold-start pause and icon re-streaming on HOME return.
+        const float punch = m_heavyAppExitReturn ? 1.f : 1.02f;
+        const float w = 1280.f * punch;
+        const float h = 720.f * punch;
         ren.drawTexture(&m_leaveSplashTex,
-                        {0.f, 0.f, 1280.f, 720.f});
+                        {(1280.f - w) * 0.5f, (720.f - h) * 0.5f, w, h});
         m_leaveSplashDrawn = true;
-        m_leaveSplashPhase = LeaveSplashPhase::None;
-        m_leaveSplashFade = 0.f;
+        m_leaveSplashPhase = LeaveSplashPhase::Hold;
+        m_leaveSplashHoldRemaining = leaveSplashHoldDur();
+        m_leaveSplashFade = 1.f;
         m_leaveSplashIconWaitSec = 0.f;
         m_leaveSplashPendingSidebarReload = false;
-        m_leaveMotionFreezePending = false;
-        DebugLog::log("[leave] instant frame %dx%d page=%d folder=%u focus=%016lX (no splash hold/fade)",
+        m_leaveMotionFreezePending = true;
+        DebugLog::log("[leave] splash %dx%d page=%d folder=%u focus=%016lX punch=%.2f closeReturn=%d hold=%.2f",
                       image.width, image.height, m_leaveSession.page,
                       m_leaveSession.openFolderId,
-                      static_cast<unsigned long>(m_leaveSession.focusTitleId));
+                      static_cast<unsigned long>(m_leaveSession.focusTitleId),
+                      punch, m_heavyAppExitReturn ? 1 : 0,
+                      leaveSplashHoldDur());
         return true;
     }
 
@@ -926,8 +931,7 @@ bool WiiUMenuApp::saveLeaveFrame(nxui::Renderer& ren) {
     // clears it when HOME is interactive again.
     if (!leaveSplashActive())
         endForcedCursorTeleport();
-    if (!LeaveFrameCache::saveToPath(LeaveFrameCache::kPath, session,
-                                     rgba.data(), width, height, /*frost=*/false)) {
+    if (!LeaveFrameCache::save(session, rgba.data(), width, height)) {
         DebugLog::log("[leave] cache write failed");
         return false;
     }
