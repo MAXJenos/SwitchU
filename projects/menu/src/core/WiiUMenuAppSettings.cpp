@@ -692,7 +692,7 @@ void WiiUMenuApp::createSettings() {
         applySteamGridDbHeroPresentation();
     });
     m_settings->onSteamGridDbHeroSwitchEffectChange([this](int effect) {
-        m_config.heroSwitchEffect = std::clamp(effect, 0, 2);
+        m_config.heroSwitchEffect = std::clamp(effect, 0, 4);
         m_config.save();
         applySteamGridDbHeroPresentation();
     });
@@ -2975,7 +2975,7 @@ void WiiUMenuApp::applySteamGridDbHeroPresentation() {
     m_steamGridDbBackdrop->setGridHeroMaskOpacity(
         static_cast<float>(std::clamp(m_config.steamGridDbHeroGridMask, 0, 100)) / 100.f);
     m_steamGridDbBackdrop->setHeroSwitchEffect(
-        std::clamp(m_config.heroSwitchEffect, 0, 2));
+        std::clamp(m_config.heroSwitchEffect, 0, 4));
 }
 
 bool WiiUMenuApp::steamGridDbArtworkAllowedHere() const {

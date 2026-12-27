@@ -1227,6 +1227,9 @@ private:
     // Last page the user was on inside a given folder (restored on reopen).
     std::uint32_t m_folderResumePageId = 0;
     int m_folderResumePage = 0;
+    // Root HOME icons stashed while a folder is open, restored on close so
+    // icon textures/focus do not need to reload/re-decode.
+    std::unordered_map<std::uint64_t, std::shared_ptr<GlossyIcon>> m_homeReturnIcons;
     std::uint64_t m_folderOpenFocusTitleId = 0;
     /// Leave-splash folder restore deferred until HUD/layers exist (frosted capture).
     std::uint32_t m_leaveRestoreFolderId = 0;

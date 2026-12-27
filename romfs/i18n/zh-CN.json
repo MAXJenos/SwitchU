@@ -465,6 +465,8 @@
       "hero_switch_effect_desc": "头图在宽幅头图与普通头图之间切换时使用的动画。",
       "hero_switch_fade": "淡入淡出",
       "hero_switch_zoom": "缩放淡入",
+      "hero_switch_slide_left": "向左滑动",
+      "hero_switch_slide_up": "向上滑动",
       "hero_switch_instant": "直接切换",
       "api_key": "API 密钥",
       "api_key_set": "已配置（已隐藏）",

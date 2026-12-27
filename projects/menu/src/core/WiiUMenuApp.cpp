@@ -4780,6 +4780,14 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeDisplayIcon(const AppEntry& entry) 
                 icon->setGridSpan(entry.widgetColumns, entry.widgetRows);
         }
     }
+    if (!icon && entry.titleId != 0) {
+        auto stashed = m_homeReturnIcons.find(entry.titleId);
+        if (stashed != m_homeReturnIcons.end() && stashed->second) {
+            icon = stashed->second;
+            m_homeReturnIcons.erase(stashed);
+            icon->setGridSpan(entry.widgetColumns, entry.widgetRows);
+        }
+    }
     if (!icon)
         icon = makeIcon(entry);
     icon->setBaseColor(m_theme.iconDefault);
@@ -7726,6 +7734,19 @@ void WiiUMenuApp::restoreHomeLayoutAfterFolder() {
 void WiiUMenuApp::openCapturedFolder() {
     const auto* folder = m_folderStore.find(m_requestedFolderId);
     if (!folder) return;
+    // Stash the live root HOME icon widgets (and their GPU texture pointers)
+    // so closing this folder restores them without a cold re-load.
+    m_homeReturnIcons.clear();
+    if (m_grid) {
+        const auto& rootIcons = m_grid->allIcons();
+        for (int i = 0; i < m_model.count() && i < static_cast<int>(rootIcons.size()); ++i) {
+            const auto& entry = m_model.at(i);
+            if (entry.titleId == 0 || !rootIcons[static_cast<std::size_t>(i)])
+                continue;
+            m_homeReturnIcons.emplace(entry.titleId,
+                                      rootIcons[static_cast<std::size_t>(i)]);
+        }
+    }
     m_openFolderId = m_requestedFolderId;
     m_requestedFolderId = 0;
     m_folderCaptureReady = false;
@@ -8209,6 +8230,7 @@ void WiiUMenuApp::finishCloseFolder(std::uint32_t oldId, bool preserveEditMode) 
         m_pageIndicator->clearActiveColor();
     m_grid->setRect(homeGridRect());
     applyDisplayModel(buildRootFolderModel(), folderTitleId(oldId), false, {}, true);
+    m_homeReturnIcons.clear();
     configureDynamicLineNavigation();
     syncPageIndicator();
     // Re-warm nearby folder faces after close. Grid peeks/covers can be
@@ -11288,6 +11310,7 @@ void WiiUMenuApp::refreshAppList() {
 void WiiUMenuApp::finalizeRefresh() {
     DebugLog::log("[refresh] finalizing (GPU upload)");
     m_asyncRefreshPending = false;
+    m_homeReturnIcons.clear();
 
     GridModel refreshedModel;
     IconStreamer refreshedStreamer;

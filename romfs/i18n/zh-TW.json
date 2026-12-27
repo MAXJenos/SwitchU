@@ -465,6 +465,8 @@
       "hero_switch_effect_desc": "主視覺在寬幅主視覺與一般主視覺之間切換時使用的動畫。",
       "hero_switch_fade": "淡入淡出",
       "hero_switch_zoom": "縮放淡入",
+      "hero_switch_slide_left": "向左滑動",
+      "hero_switch_slide_up": "向上滑動",
       "hero_switch_instant": "直接切換",
       "api_key": "API 金鑰",
       "api_key_set": "已設定（隱藏）",

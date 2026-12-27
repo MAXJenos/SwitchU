@@ -466,6 +466,8 @@
       "hero_switch_effect_desc": "Animation used when the hero switches between wide hero and normal hero.",
       "hero_switch_fade": "Crossfade",
       "hero_switch_zoom": "Zoom fade",
+      "hero_switch_slide_left": "Slide left",
+      "hero_switch_slide_up": "Slide up",
       "hero_switch_instant": "Instant switch",
       "hero_blur_preview": "Preview Hero backdrop blur",
       "hero_blur_preview_desc": "Peek HOME behind Settings while dragging the blur slider.",

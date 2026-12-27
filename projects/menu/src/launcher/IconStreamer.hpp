@@ -244,7 +244,7 @@ private:
     static constexpr int kSoftLandingMaxPendingDecodes = 4;
     // Detached textures kept alive for fast return (e.g. HOME page while a
     // folder is open). Bounded so GPU image memory cannot grow forever.
-    static constexpr std::size_t kParkedSlotLimit = 24;
+    static constexpr std::size_t kParkedSlotLimit = 48;
     std::chrono::steady_clock::time_point m_burstUntil{};
     bool inBurst() const { return std::chrono::steady_clock::now() < m_burstUntil; }
     int steadyPageCacheRadius() const { return kPageCacheRadius; }

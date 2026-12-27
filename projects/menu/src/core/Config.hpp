@@ -116,7 +116,7 @@ struct AppConfig {
     // hero backdrop. 76 matches the historical 24% hero alpha.
     int   steamGridDbHeroGridMask = 76;
     // Transition when the hero source switches (wide hero ↔ normal hero):
-    // 0 = crossfade, 1 = zoom + fade, 2 = instant switch.
+    // 0 = crossfade, 1 = zoom + fade, 2 = instant, 3 = slide left, 4 = slide up.
     int   heroSwitchEffect = 0;
     // Missing-art scan kind checklist (Settings → SteamGridDB).
     bool  steamGridDbScanHeroes = true;

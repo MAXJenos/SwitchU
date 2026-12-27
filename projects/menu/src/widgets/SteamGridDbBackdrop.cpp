@@ -837,9 +837,11 @@ void SteamGridDbBackdrop::beginCrossfade(int nextSet, std::uint64_t titleId) {
         m_artworkOpacity.setImmediate(1.f);
         return;
     }
+    const bool slide = (m_heroSwitchEffect == 3 || m_heroSwitchEffect == 4);
+    const float dur = slide ? 0.85f : 0.90f;
     m_fade.setImmediate(0.f);
-    m_fade.set(1.f, m_heroSwitchEffect == 1 ? 0.42f : 0.52f, nxui::Easing::outCubic);
-    m_artworkOpacity.set(1.f, 0.18f, nxui::Easing::outCubic);
+    m_fade.set(1.f, dur, slide ? nxui::Easing::inOutCubic : nxui::Easing::outCubic);
+    m_artworkOpacity.set(1.f, 0.30f, nxui::Easing::outCubic);
 }
 
 nxui::Rect SteamGridDbBackdrop::fillRect(const nxui::Texture& texture,
@@ -865,7 +867,8 @@ nxui::Rect SteamGridDbBackdrop::containRect(const nxui::Texture& texture,
 
 void SteamGridDbBackdrop::drawSet(nxui::Renderer& renderer,
                                   const ArtworkSet& set,
-                                  float alpha, float scale) const {
+                                  float alpha, float scale,
+                                  float dxFrac, float dyFrac) const {
     if (alpha <= 0.002f) return;
     const nxui::Rect screenBase = rect();
     nxui::Rect screen = screenBase;
@@ -875,6 +878,8 @@ void SteamGridDbBackdrop::drawSet(nxui::Renderer& renderer,
         screen = {screenBase.x + (screenBase.width - w) * 0.5f,
                   screenBase.y + (screenBase.height - h) * 0.5f, w, h};
     }
+    screen.x += screenBase.width * dxFrac;
+    screen.y += screenBase.height * dyFrac;
 
     if (set.hasHero && set.hero.valid()) {
         const bool fullHero = useFullHeroOpacity();
@@ -904,6 +909,8 @@ void SteamGridDbBackdrop::drawSet(nxui::Renderer& renderer,
             logoArea = {logoArea.x + (logoArea.width - w) * 0.5f,
                         logoArea.y + (logoArea.height - h) * 0.5f, w, h};
         }
+        logoArea.x += screenBase.width * dxFrac;
+        logoArea.y += screenBase.height * dyFrac;
         // containRect centres and constrains the logo inside the gutter band.
         renderer.drawTexture(&set.logo, containRect(set.logo, logoArea),
                              nxui::Color::white().withAlpha(0.96f * alpha));
@@ -1165,9 +1172,31 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
     const float t = std::clamp(m_fade.value(), 0.f, 1.f);
     const float artworkOpacity = std::clamp(m_artworkOpacity.value(), 0.f, 1.f)
                                * opacity();
-    if (m_showPreviousDuringCrossfade)
-        drawSet(renderer, m_sets[1 - m_current], (1.f - t) * artworkOpacity, 1.f);
-    const float scale = (m_heroSwitchEffect == 1 && t < 1.f)
-        ? 1.f + 0.06f * (1.f - t) : 1.f;
-    drawSet(renderer, m_sets[m_current], t * artworkOpacity, scale);
+    const auto& previous = m_sets[1 - m_current];
+    const auto& current = m_sets[m_current];
+    if (m_showPreviousDuringCrossfade) {
+        if (m_heroSwitchEffect == 3) {
+            // Slide left: old moves out to the left, new enters from the right.
+            drawSet(renderer, previous, artworkOpacity, 1.f, -t, 0.f);
+        } else if (m_heroSwitchEffect == 4) {
+            // Slide up: old moves out upward, new enters from the bottom.
+            drawSet(renderer, previous, artworkOpacity, 1.f, 0.f, -t);
+        } else {
+            drawSet(renderer, previous, (1.f - t) * artworkOpacity, 1.f);
+        }
+    }
+    float scale = 1.f;
+    float dxFrac = 0.f;
+    float dyFrac = 0.f;
+    float curAlpha = t * artworkOpacity;
+    if (m_heroSwitchEffect == 1) {
+        scale = 1.f + 0.12f * (1.f - t);
+    } else if (m_heroSwitchEffect == 3) {
+        dxFrac = 1.f - t;
+        curAlpha = artworkOpacity;
+    } else if (m_heroSwitchEffect == 4) {
+        dyFrac = 1.f - t;
+        curAlpha = artworkOpacity;
+    }
+    drawSet(renderer, current, curAlpha, scale, dxFrac, dyFrac);
 }

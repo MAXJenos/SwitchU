@@ -2915,40 +2915,38 @@ static void handleMenuCommand() {
             const auto args = reader.pop<smi::TerminateApplicationArgs>();
             fastClose = args.fast_close != 0;
         }
-        if (!fastClose && daemon::menu_la::isActive()) {
+        if (daemon::menu_la::isActive()) {
+            // Keep HOME resident: terminating the suspended title in place
+            // avoids exiting the menu applet (which briefly exposes the game's
+            // stale framebuffer as screen corruption and loses folder/cursor
+            // state). On failure fall back to the old menu-exit handoff.
+            (void)fastClose;
             switchu::FileLog::logCommit(
-                "[smi] terminate via menu-exit handoff title=0x%016lX",
-                terminatingTitleId);
-            g_pendingTerminateAfterMenuExit = true;
-            g_pendingTerminateAfterMenuExitTitle = terminatingTitleId;
-            result = daemon::menu_la::requestExit();
-            recordOperationResult(requestId, msg, result, terminatingTitleId);
-            if (R_FAILED(result)) {
-                g_pendingTerminateAfterMenuExit = false;
-                g_pendingTerminateAfterMenuExitTitle = 0;
-                pushNotification(smi::MenuMessage::OperationFailed,
-                                 terminatingTitleId,
-                                 static_cast<uint32_t>(result));
-            }
-            break;
-        }
-        if (fastClose && daemon::menu_la::isActive()) {
-            switchu::FileLog::logCommit(
-                "[smi] terminate in place title=0x%016lX fast=1 menu=1 caller-thread",
-                terminatingTitleId);
+                "[smi] terminate in place title=0x%016lX fast=%d menu=1 caller-thread",
+                terminatingTitleId, fastClose ? 1 : 0);
             g_terminateWorkerBusy.store(true, std::memory_order_release);
             result = daemon::app::terminateInPlace();
             g_terminateWorkerBusy.store(false, std::memory_order_release);
-            clearFullRamHomebrewEcs("fast-close");
-            restoreNormalPerformance("fast-close");
+            clearFullRamHomebrewEcs("close-in-place");
+            restoreNormalPerformance("close-in-place");
             recordOperationResult(requestId, msg, result, terminatingTitleId);
             if (R_SUCCEEDED(result)) {
                 armCatalogHold(kCatalogHoldAfterAppExitNs);
                 pushNotification(smi::MenuMessage::ApplicationExited);
             } else {
-                pushNotification(smi::MenuMessage::OperationFailed,
-                                 terminatingTitleId,
-                                 static_cast<uint32_t>(result));
+                switchu::FileLog::logCommit(
+                    "[smi] in-place terminate failed 0x%X; menu-exit handoff",
+                    result);
+                g_pendingTerminateAfterMenuExit = true;
+                g_pendingTerminateAfterMenuExitTitle = terminatingTitleId;
+                const Result exitRc = daemon::menu_la::requestExit();
+                if (R_FAILED(exitRc)) {
+                    g_pendingTerminateAfterMenuExit = false;
+                    g_pendingTerminateAfterMenuExitTitle = 0;
+                    pushNotification(smi::MenuMessage::OperationFailed,
+                                     terminatingTitleId,
+                                     static_cast<uint32_t>(result));
+                }
             }
             break;
         }

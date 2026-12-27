@@ -32,9 +32,10 @@ public:
     void setGridHeroMaskOpacity(float opacity) {
         m_gridHeroMaskOpacity = std::clamp(opacity, 0.f, 1.f);
     }
-    // Wide hero ↔ normal hero switch transition: 0 fade, 1 zoom+fade, 2 instant.
+    // Wide hero ↔ normal hero switch transition: 0 fade, 1 zoom+fade,
+    // 2 instant switch, 3 slide left, 4 slide up.
     void setHeroSwitchEffect(int effect) {
-        m_heroSwitchEffect = std::clamp(effect, 0, 2);
+        m_heroSwitchEffect = std::clamp(effect, 0, 4);
     }
     // Drops every artwork cache (uploaded sets, decoded images and the list of
     // titles known to have none) so the next showTitle() re-reads the card.
@@ -128,7 +129,7 @@ private:
     static nxui::Rect containRect(const nxui::Texture& texture, const nxui::Rect& area);
     bool useFullHeroOpacity() const;
     void drawSet(nxui::Renderer& renderer, const ArtworkSet& set, float alpha,
-                 float scale = 1.f) const;
+                 float scale = 1.f, float dxFrac = 0.f, float dyFrac = 0.f) const;
     void startPendingDecode(std::uint64_t heroTitleId, std::uint64_t logoTitleId,
                             bool portrait, bool logoOnly = false,
                             const std::string& heroPathOverride = std::string());
