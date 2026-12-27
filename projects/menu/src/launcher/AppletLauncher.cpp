@@ -96,7 +96,7 @@ void AppletLauncher::launchControllerRemapping() {
 
 void AppletLauncher::launchNativeSettings() {
     DebugLog::log("[launcher] requesting native System Settings launch via daemon");
-    Result rc = switchu::menu::smi_cmd::sendSimple(switchu::SystemMessage::LaunchNativeSettings);
+    Result rc = switchu::menu::smi_cmd::sendSimple(switchu::smi::SystemMessage::LaunchNativeSettings);
     DebugLog::log("[launcher] Native Settings rc=0x%X", rc);
     if (R_SUCCEEDED(rc)) {
         if (m_cb.playSfxModalHide) m_cb.playSfxModalHide();

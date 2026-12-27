@@ -621,9 +621,9 @@ SettingsScreen::Tab settings::tabs::SystemTab::build(SettingsScreen& screen) {
             "直接切换 Switch 系统原生主题（setsys ColorSetId）。");
         it.type = ItemType::Action;
         it.onChange = [](SettingItem&) {
-            ColorSetId cur = ColorSetId_Theme0;
+            ColorSetId cur = ColorSetId_Light;
             setsysGetColorSetId(&cur);
-            ColorSetId next = (cur == ColorSetId_Theme1) ? ColorSetId_Theme0 : ColorSetId_Theme1;
+            ColorSetId next = (cur == ColorSetId_Dark) ? ColorSetId_Light : ColorSetId_Dark;
             setsysSetColorSetId(next);
         };
         t.items.push_back(std::move(it));
