@@ -2546,13 +2546,32 @@ void WiiUMenuApp::ensureHomeTitleFocus(std::uint64_t preferredTitleId) {
             && isCurrentFocusableWidget(cur);
     };
 
-    if (preferredTitleId != 0 && findTitleIndex(preferredTitleId) >= 0
+#ifdef SWITCHU_MENU
+    // Returning HOME from a running game must land on that game even when it
+    // was launched from inside a folder (and the folder was closed before the
+    // last HOME press). A HOME root icon still wins if the game was kept on
+    // HOME as well — focusTitle() checks the root model before opening the
+    // containing folder, matching original SwitchU.
+    const std::uint64_t suspended = m_launcher.suspendedTitleId();
+    const bool allowFolderSearchForSuspended = suspended != 0
+        && m_fastReturnRequested && !m_startLocked && !m_startupBoot;
+    auto canFocus = [&](std::uint64_t titleId) {
+        return findTitleIndex(titleId) >= 0
+            || (allowFolderSearchForSuspended && titleId == suspended);
+    };
+#else
+    const std::uint64_t suspended = 0;
+    auto canFocus = [this](std::uint64_t titleId) {
+        return findTitleIndex(titleId) >= 0;
+    };
+#endif
+
+    if (preferredTitleId != 0 && canFocus(preferredTitleId)
         && focusTitle(preferredTitleId, true) && focusOk())
         return;
 
 #ifdef SWITCHU_MENU
-    const std::uint64_t suspended = m_launcher.suspendedTitleId();
-    if (suspended != 0 && findTitleIndex(suspended) >= 0
+    if (suspended != 0 && canFocus(suspended)
         && focusTitle(suspended, true) && focusOk())
         return;
 #endif
