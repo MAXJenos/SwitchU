@@ -672,26 +672,21 @@ bool WiiUMenuApp::presentInitialFrame(nxui::Renderer& ren) {
     if (LeaveFrameCache::load(m_leaveSession, image) && image.valid()
         && m_leaveSplashTex.loadFromPixels(app().gpu(), ren,
                                            image.rgba.data(), image.width, image.height)) {
-        // Close Software / app-exit AppletReturn: frosted cover only — no 1.02×
-        // punch so it feels like the menu never left. Launch / HOME suspend keep zoom.
-        const float punch = m_heavyAppExitReturn ? 1.f : 1.02f;
-        const float w = 1280.f * punch;
-        const float h = 720.f * punch;
+        // Instant HOME return: show the crisp captured HOME frame only as the
+        // pre-init paint, then switch straight to the live UI. No blur, no
+        // hold wait, no crossfade pause (matches the resident close-game feel).
         ren.drawTexture(&m_leaveSplashTex,
-                        {(1280.f - w) * 0.5f, (720.f - h) * 0.5f, w, h});
+                        {0.f, 0.f, 1280.f, 720.f});
         m_leaveSplashDrawn = true;
-        m_leaveSplashPhase = LeaveSplashPhase::Hold;
-        m_leaveSplashHoldRemaining = leaveSplashHoldDur();
-        m_leaveSplashFade = 1.f;
+        m_leaveSplashPhase = LeaveSplashPhase::None;
+        m_leaveSplashFade = 0.f;
         m_leaveSplashIconWaitSec = 0.f;
         m_leaveSplashPendingSidebarReload = false;
-        m_leaveMotionFreezePending = true;
-        DebugLog::log("[leave] splash %dx%d page=%d folder=%u focus=%016lX punch=%.2f closeReturn=%d hold=%.2f",
+        m_leaveMotionFreezePending = false;
+        DebugLog::log("[leave] instant frame %dx%d page=%d folder=%u focus=%016lX (no splash hold/fade)",
                       image.width, image.height, m_leaveSession.page,
                       m_leaveSession.openFolderId,
-                      static_cast<unsigned long>(m_leaveSession.focusTitleId),
-                      punch, m_heavyAppExitReturn ? 1 : 0,
-                      leaveSplashHoldDur());
+                      static_cast<unsigned long>(m_leaveSession.focusTitleId));
         return true;
     }
 
@@ -931,7 +926,8 @@ bool WiiUMenuApp::saveLeaveFrame(nxui::Renderer& ren) {
     // clears it when HOME is interactive again.
     if (!leaveSplashActive())
         endForcedCursorTeleport();
-    if (!LeaveFrameCache::save(session, rgba.data(), width, height)) {
+    if (!LeaveFrameCache::saveToPath(LeaveFrameCache::kPath, session,
+                                     rgba.data(), width, height, /*frost=*/false)) {
         DebugLog::log("[leave] cache write failed");
         return false;
     }
@@ -948,6 +944,10 @@ void WiiUMenuApp::onAfterPresent(nxui::Renderer& ren) {
     if (m_layoutTransition.kind == LayoutTransitionKind::PrefetchThenMorph) {
         m_iconStreamer.pumpShadowPrefetch(app().gpu(), ren);
     }
+    // Initial static frame (instant HOME return / cached lock view) is no
+    // longer needed once the first live frame has been presented.
+    if (!leaveSplashActive() && m_leaveSplashDrawn && m_leaveSplashTex.valid())
+        releaseLeaveSplashGpu("instant-frame");
 
     if (m_lockFrameCapturePending) {
         m_lockFrameCapturePending = false;
@@ -4780,14 +4780,6 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeDisplayIcon(const AppEntry& entry) 
                 icon->setGridSpan(entry.widgetColumns, entry.widgetRows);
         }
     }
-    if (!icon && entry.titleId != 0 && m_usingHomeReturnIcons) {
-        auto stashed = m_homeReturnIcons.find(entry.titleId);
-        if (stashed != m_homeReturnIcons.end() && stashed->second) {
-            icon = stashed->second;
-            m_homeReturnIcons.erase(stashed);
-            icon->setGridSpan(entry.widgetColumns, entry.widgetRows);
-        }
-    }
     if (!icon)
         icon = makeIcon(entry);
     icon->setBaseColor(m_theme.iconDefault);
@@ -6005,46 +5997,52 @@ void WiiUMenuApp::syncWidgetPageAssets() {
     // Neighbor pages are retained and warmed. Cancelling anything that is not
     // on the current page dropped those decodes every frame, then the warm
     // pass queued them again — an SD read loop that could stall the UI.
-    m_gameArtworkDecodeQueue.erase(
-        std::remove_if(m_gameArtworkDecodeQueue.begin(), m_gameArtworkDecodeQueue.end(),
-            [&retainedGameArtwork](std::uint64_t titleId) {
-                return !retainedGameArtwork.count(titleId);
-            }),
-        m_gameArtworkDecodeQueue.end());
-    if (m_gameArtworkDecode &&
-        !retainedGameArtwork.count(m_gameArtworkDecode->titleId))
-        m_gameArtworkDecode->cancelled.store(true);
-    if (m_gameArtworkReady &&
-        !retainedGameArtwork.count(m_gameArtworkReady->titleId)) {
-        m_gameArtworkReady.reset();
-        m_gameArtworkUploadTextures = {};
-        m_gameArtworkUploadStage = 0;
-    }
-
-    std::vector<std::uint64_t> releaseGameArtwork;
-    for (const auto& entry : m_gameArtwork) {
-        if (!retainedGameArtwork.count(entry.first))
-            releaseGameArtwork.push_back(entry.first);
-    }
-    if (!releaseGameArtwork.empty()) {
-        for (const auto& icon : icons) {
-            if (icon && std::find(releaseGameArtwork.begin(),
-                                  releaseGameArtwork.end(), icon->titleId()) !=
-                            releaseGameArtwork.end()) {
-                icon->setWideGameTextures(nullptr, nullptr);
-                icon->setTallGamePoster(nullptr);
-            }
+    // While a folder is open, keep the root HOME page's wide/tall game faces
+    // resident (they are not in the folder model). Releasing them here made
+    // customized tiles flash the blue loading card until re-decoded after
+    // closing the folder.
+    if (m_openFolderId == 0) {
+        m_gameArtworkDecodeQueue.erase(
+            std::remove_if(m_gameArtworkDecodeQueue.begin(), m_gameArtworkDecodeQueue.end(),
+                [&retainedGameArtwork](std::uint64_t titleId) {
+                    return !retainedGameArtwork.count(titleId);
+                }),
+            m_gameArtworkDecodeQueue.end());
+        if (m_gameArtworkDecode &&
+            !retainedGameArtwork.count(m_gameArtworkDecode->titleId))
+            m_gameArtworkDecode->cancelled.store(true);
+        if (m_gameArtworkReady &&
+            !retainedGameArtwork.count(m_gameArtworkReady->titleId)) {
+            m_gameArtworkReady.reset();
+            m_gameArtworkUploadTextures = {};
+            m_gameArtworkUploadStage = 0;
         }
-        app().gpu().waitIdle();
-        for (const std::uint64_t titleId : releaseGameArtwork)
-            m_gameArtwork.erase(titleId);
+
+        std::vector<std::uint64_t> releaseGameArtwork;
+        for (const auto& entry : m_gameArtwork) {
+            if (!retainedGameArtwork.count(entry.first))
+                releaseGameArtwork.push_back(entry.first);
+        }
+        if (!releaseGameArtwork.empty()) {
+            for (const auto& icon : icons) {
+                if (icon && std::find(releaseGameArtwork.begin(),
+                                      releaseGameArtwork.end(), icon->titleId()) !=
+                                releaseGameArtwork.end()) {
+                    icon->setWideGameTextures(nullptr, nullptr);
+                    icon->setTallGamePoster(nullptr);
+                }
+            }
+            app().gpu().waitIdle();
+            for (const std::uint64_t titleId : releaseGameArtwork)
+                m_gameArtwork.erase(titleId);
 #ifdef NXUI_BACKEND_DEKO3D
-        app().renderer().reclaimReleasedTextureSlotsAfterIdle();
+            app().renderer().reclaimReleasedTextureSlotsAfterIdle();
 #endif
-        DebugLog::log("[game-artwork] released=%zu page=%d gpu=%llu/%llu",
-                      releaseGameArtwork.size(), page,
-                      static_cast<unsigned long long>(app().gpu().imageMemoryUsed()),
-                      static_cast<unsigned long long>(app().gpu().imageMemoryBudget()));
+            DebugLog::log("[game-artwork] released=%zu page=%d gpu=%llu/%llu",
+                          releaseGameArtwork.size(), page,
+                          static_cast<unsigned long long>(app().gpu().imageMemoryUsed()),
+                          static_cast<unsigned long long>(app().gpu().imageMemoryBudget()));
+        }
     }
     // Bind/clear faces from the *visual* layout (see dynamicLine above), not
     // the already-flipped destination mode during PrefetchThenMorph.
@@ -7734,19 +7732,6 @@ void WiiUMenuApp::restoreHomeLayoutAfterFolder() {
 void WiiUMenuApp::openCapturedFolder() {
     const auto* folder = m_folderStore.find(m_requestedFolderId);
     if (!folder) return;
-    // Stash the live root HOME icon widgets (and their GPU texture pointers)
-    // so closing this folder restores them without a cold re-load.
-    m_homeReturnIcons.clear();
-    if (m_grid) {
-        const auto& rootIcons = m_grid->allIcons();
-        for (int i = 0; i < m_model.count() && i < static_cast<int>(rootIcons.size()); ++i) {
-            const auto& entry = m_model.at(i);
-            if (entry.titleId == 0 || !rootIcons[static_cast<std::size_t>(i)])
-                continue;
-            m_homeReturnIcons.emplace(entry.titleId,
-                                      rootIcons[static_cast<std::size_t>(i)]);
-        }
-    }
     m_openFolderId = m_requestedFolderId;
     m_requestedFolderId = 0;
     m_folderCaptureReady = false;
@@ -8229,10 +8214,7 @@ void WiiUMenuApp::finishCloseFolder(std::uint32_t oldId, bool preserveEditMode) 
     if (m_pageIndicator)
         m_pageIndicator->clearActiveColor();
     m_grid->setRect(homeGridRect());
-    m_usingHomeReturnIcons = true;
     applyDisplayModel(buildRootFolderModel(), folderTitleId(oldId), false, {}, true);
-    m_usingHomeReturnIcons = false;
-    m_homeReturnIcons.clear();
     configureDynamicLineNavigation();
     syncPageIndicator();
     // Re-warm nearby folder faces after close. Grid peeks/covers can be
@@ -11318,7 +11300,6 @@ void WiiUMenuApp::refreshAppList() {
 void WiiUMenuApp::finalizeRefresh() {
     DebugLog::log("[refresh] finalizing (GPU upload)");
     m_asyncRefreshPending = false;
-    m_homeReturnIcons.clear();
 
     GridModel refreshedModel;
     IconStreamer refreshedStreamer;

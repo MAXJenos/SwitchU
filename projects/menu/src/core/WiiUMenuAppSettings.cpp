@@ -2988,8 +2988,38 @@ bool WiiUMenuApp::steamGridDbArtworkAllowedHere() const {
     return m_config.steamGridDbShowInGrid;
 }
 
+void WiiUMenuApp::updateHeroSwitchDirectionFromFocus() {
+    if (!m_steamGridDbBackdrop || !m_grid)
+        return;
+    nxui::Widget* cur = m_grid->focusManager().current();
+    if (!cur || cur->tag() != "glossy_icon")
+        return;
+    auto* icon = static_cast<GlossyIcon*>(cur);
+    const std::uint64_t tid = icon->titleId();
+    if (tid == 0)
+        return;
+    const nxui::Rect rr = cur->focusRect();
+    const float cx = rr.x + rr.width * 0.5f;
+    const float cy = rr.y + rr.height * 0.5f;
+    if (m_hasLastHeroFocus && tid != m_lastHeroFocusTitleId) {
+        const float dx = cx - m_lastHeroFocusX;
+        const float dy = cy - m_lastHeroFocusY;
+        if (std::abs(dx) > 1.f || std::abs(dy) > 1.f) {
+            if (std::abs(dx) >= std::abs(dy))
+                m_steamGridDbBackdrop->setHeroSwitchDirection(dx > 0.f ? 1.f : -1.f, 0.f);
+            else
+                m_steamGridDbBackdrop->setHeroSwitchDirection(0.f, dy > 0.f ? 1.f : -1.f);
+        }
+    }
+    m_lastHeroFocusTitleId = tid;
+    m_lastHeroFocusX = cx;
+    m_lastHeroFocusY = cy;
+    m_hasLastHeroFocus = true;
+}
+
 void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
     if (!m_steamGridDbBackdrop) return;
+    updateHeroSwitchDirectionFromFocus();
     // Battery Saver / Frame Tap memory request: heroes (~8 MiB) stay down.
     // All call sites (splash handoff, morph, focus) hit this. A viewer that
     // only watches HOME keeps the focused hero.

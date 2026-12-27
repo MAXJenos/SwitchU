@@ -137,6 +137,9 @@ private:
     std::pair<int, int> folderViewDimensions(std::uint32_t folderId) const;
     // Per-folder style (folder.styleIndex), falling back to the legacy global.
     int folderStyleFor(std::uint32_t folderId) const;
+    // Track cursor movement direction between focused tiles for the
+    // cursor-linked hero slide effect.
+    void updateHeroSwitchDirectionFromFocus();
     void reflowHomeGrid();
     void reflowHomeShell();
     int activeGridColumns() const;
@@ -1229,10 +1232,6 @@ private:
     // Last page the user was on inside a given folder (restored on reopen).
     std::uint32_t m_folderResumePageId = 0;
     int m_folderResumePage = 0;
-    // Root HOME icons stashed while a folder is open, restored on close so
-    // icon textures/focus do not need to reload/re-decode.
-    std::unordered_map<std::uint64_t, std::shared_ptr<GlossyIcon>> m_homeReturnIcons;
-    bool m_usingHomeReturnIcons = false;
     std::uint64_t m_folderOpenFocusTitleId = 0;
     /// Leave-splash folder restore deferred until HUD/layers exist (frosted capture).
     std::uint32_t m_leaveRestoreFolderId = 0;
@@ -1422,6 +1421,10 @@ private:
     // startup can paint the matching frame instead of a blank plate.
     float m_lockFrameCaptureDelay = 0.f;
     bool m_lockFrameCapturePending = false;
+    std::uint64_t m_lastHeroFocusTitleId = 0;
+    float m_lastHeroFocusX = 0.f;
+    float m_lastHeroFocusY = 0.f;
+    bool m_hasLastHeroFocus = false;
 
     bool  m_audioInitPending = false;
     bool  m_audioHeldLogged  = false;

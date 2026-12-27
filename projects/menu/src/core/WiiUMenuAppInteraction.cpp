@@ -1828,23 +1828,9 @@ bool WiiUMenuApp::moveFocusedIcon(nxui::FocusDirection dir) {
 }
 
 void WiiUMenuApp::wireFocusCallback() {
-    focusManager().onFocusChanged([this](nxui::Widget* prev, nxui::Widget* cur) {
+    focusManager().onFocusChanged([this](nxui::Widget*, nxui::Widget* cur) {
         updateCursor();
         announceFocusedWidget(cur);
-
-        // Cursor-relative slide direction for hero transitions (effect 7).
-        if (m_steamGridDbBackdrop && prev && cur && prev != cur) {
-            const nxui::Rect pr = prev->focusRect();
-            const nxui::Rect cr = cur->focusRect();
-            const float dx = (cr.x + cr.width * 0.5f) - (pr.x + pr.width * 0.5f);
-            const float dy = (cr.y + cr.height * 0.5f) - (pr.y + pr.height * 0.5f);
-            if (std::abs(dx) > 1.f || std::abs(dy) > 1.f) {
-                if (std::abs(dx) >= std::abs(dy))
-                    m_steamGridDbBackdrop->setHeroSwitchDirection(dx > 0.f ? 1.f : -1.f, 0.f);
-                else
-                    m_steamGridDbBackdrop->setHeroSwitchDirection(0.f, dy > 0.f ? 1.f : -1.f);
-            }
-        }
 
         if ((m_contextMenu && m_contextMenu->isActive()) ||
             (m_dialog && m_dialog->isActive()) ||
@@ -1867,6 +1853,7 @@ void WiiUMenuApp::wireFocusCallback() {
 
         if (cur && cur->tag() == "glossy_icon") {
             m_grid->focusManager().setFocus(cur);
+            updateHeroSwitchDirectionFromFocus();
             auto* icon = static_cast<GlossyIcon*>(cur);
             if (m_appLayoutMode == AppLayoutMode::DynamicLine) {
                 const int focusedIndex = m_grid->focusedGlobalIndex();
