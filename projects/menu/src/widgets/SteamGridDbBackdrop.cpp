@@ -904,19 +904,26 @@ void SteamGridDbBackdrop::drawSet(nxui::Renderer& renderer,
 
     if (set.hasHero && set.hero.valid()) {
         const bool fullHero = useFullHeroOpacity();
-        const float heroAlpha = fullHero ? 0.94f : (1.f - m_gridHeroMaskOpacity);
-        // Decode already applied per-title crop onto the hero canvas — stretch
-        // to the screen rect (center) so we do not double-bias the focus.
+        // Wallpaper is the "hero" only where no game hero exists. Whenever a
+        // hero is shown, paint it fully opaque so the custom wallpaper never
+        // bleeds through / overlaps it.
         renderer.pushClipRect(screenBase);
         renderer.drawTexture(&set.hero, fillRect(set.hero, screen, 0.5f, 0.5f),
-                             nxui::Color::white().withAlpha(alpha * heroAlpha));
+                             nxui::Color::white().withAlpha(alpha));
         renderer.popClipRect();
-        // Soft bottom scrim so chrome stays legible over bright/dark heroes.
         if (fullHero) {
+            // Soft bottom scrim so chrome stays legible over bright/dark heroes.
             renderer.drawGradientRect(
                 screenBase,
                 nxui::Color(0.f, 0.f, 0.f, 0.04f * alpha),
                 nxui::Color(0.f, 0.f, 0.f, 0.46f * alpha));
+        } else if (m_gridHeroMaskOpacity > 0.001f) {
+            // Grid theme-colour mask over the opaque hero.
+            const float maskA = m_gridHeroMaskOpacity * alpha;
+            renderer.drawGradientRect(
+                screenBase,
+                m_gridMaskTop.withAlpha(maskA),
+                m_gridMaskBottom.withAlpha(maskA));
         }
     }
 

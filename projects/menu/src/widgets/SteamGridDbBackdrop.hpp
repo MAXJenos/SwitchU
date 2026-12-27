@@ -32,6 +32,12 @@ public:
     void setGridHeroMaskOpacity(float opacity) {
         m_gridHeroMaskOpacity = std::clamp(opacity, 0.f, 1.f);
     }
+    // Theme-colour gradient painted over grid heroes for the grid mask; the
+    // hero itself is opaque so a custom wallpaper never bleeds through it.
+    void setGridHeroMaskColors(nxui::Color top, nxui::Color bottom) {
+        m_gridMaskTop = top;
+        m_gridMaskBottom = bottom;
+    }
     // Wide hero ↔ normal hero switch transition:
     // 0 fade, 1 zoom in, 2 instant, 3 slide left, 4 slide up, 5 slide right,
     // 6 slide down, 7 slide following cursor direction, 8 shrink-in, 9 elastic.
@@ -206,6 +212,8 @@ private:
     int m_heroH = 360;
     int m_heroBlur = 0;
     float m_gridHeroMaskOpacity = 0.76f;
+    nxui::Color m_gridMaskTop{0.f, 0.f, 0.f, 1.f};
+    nxui::Color m_gridMaskBottom{0.f, 0.f, 0.f, 1.f};
     int m_heroSwitchEffect = 0;
     int m_heroViewSwitchEffect = 0;
     int m_activeSwitchEffect = 0;

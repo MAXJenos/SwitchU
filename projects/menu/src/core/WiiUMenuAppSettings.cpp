@@ -2980,6 +2980,8 @@ void WiiUMenuApp::applySteamGridDbHeroPresentation() {
     m_steamGridDbBackdrop->setHeroBlur(m_config.steamGridDbHeroBlur);
     m_steamGridDbBackdrop->setGridHeroMaskOpacity(
         static_cast<float>(std::clamp(m_config.steamGridDbHeroGridMask, 0, 100)) / 100.f);
+    m_steamGridDbBackdrop->setGridHeroMaskColors(m_theme.background,
+                                                 m_theme.backgroundAccent);
     m_steamGridDbBackdrop->setHeroSwitchEffect(
         std::clamp(m_config.heroSwitchEffect, 0, 9));
     m_steamGridDbBackdrop->setHeroViewSwitchEffect(
@@ -6671,6 +6673,9 @@ void WiiUMenuApp::applyTheme() {
     m_background->setAccentColor(m_theme.backgroundAccent);
     m_background->setSecondaryColor(m_theme.background);
     m_background->setShapeColor(m_theme.shapeColor);
+    if (m_steamGridDbBackdrop)
+        m_steamGridDbBackdrop->setGridHeroMaskColors(m_theme.background,
+                                                     m_theme.backgroundAccent);
     DebugLog::log("[theme-apply] widget recolor background done");
 
     for (auto& icon : m_grid->allIcons()) {
