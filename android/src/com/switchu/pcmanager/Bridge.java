@@ -1,6 +1,9 @@
 package com.switchu.pcmanager;
 
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.BitmapFactory;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
@@ -197,6 +200,67 @@ public class Bridge {
                 }
             }
             return "ERR:" + (last != null && last.getMessage() != null ? last.getMessage() : "transfer failed");
+        } catch (Throwable e) {
+            return "ERR:" + (e.getMessage() == null ? e.toString() : e.getMessage());
+        }
+    }
+
+    private static Bitmap coverCrop(Bitmap src, int tw, int th) {
+        int iw = src.getWidth(), ih = src.getHeight();
+        double srcA = (double) iw / Math.max(1, ih), dstA = (double) tw / th;
+        int sw, sh, sx, sy;
+        if (srcA > dstA) { sh = ih; sw = (int) Math.round(ih * dstA); sx = (iw - sw) / 2; sy = 0; }
+        else { sw = iw; sh = (int) Math.round(iw / dstA); sx = 0; sy = (ih - sh) / 2; }
+        Bitmap out = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(out);
+        Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
+        c.drawBitmap(src, new Rect(sx, sy, sx + sw, sy + sh), new Rect(0, 0, tw, th), p);
+        return out;
+    }
+
+    @JavascriptInterface
+    public String applyGlobal(String kind, String url, String b64, String apiKey) {
+        try {
+            if (ftp == null) return "ERR:not connected";
+            byte[] data;
+            if (b64 != null && !b64.isEmpty()) {
+                data = Base64.decode(b64, Base64.DEFAULT);
+            } else {
+                data = httpBytes(url, "");
+            }
+            if (data == null || data.length == 0) return "ERR:下载失败";
+            Bitmap src = BitmapFactory.decodeByteArray(data, 0, data.length);
+            if (src == null) return "ERR:图片无法解码";
+            String[][] slots = "wallpaper".equals(kind)
+                    ? new String[][]{{"home_land", "1280", "720"}, {"home_port", "720", "1280"}}
+                    : new String[][]{{"lock_land", "1280", "720"}, {"lock_port", "720", "1280"}};
+            String dir = "config/SwitchU/customize";
+            String metaRaw = null;
+            try { metaRaw = new String(ftp.retr(dir + "/wallpaper.json"), StandardCharsets.UTF_8); } catch (Throwable ignored) {}
+            for (String[] sl : slots) {
+                Bitmap out = coverCrop(src, Integer.parseInt(sl[1]), Integer.parseInt(sl[2]));
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                out.compress(Bitmap.CompressFormat.PNG, 100, bos);
+                out.recycle();
+                byte[] png = bos.toByteArray();
+                ftp.stor(dir + "/" + sl[0] + ".png", png);
+                ftp.stor(dir + "/" + sl[0] + ".orig.png", png);
+            }
+            if (src != null) src.recycle();
+            try {
+                JSONObject meta = metaRaw != null && !metaRaw.isEmpty() ? new JSONObject(metaRaw) : new JSONObject();
+                JSONObject slotsJ = meta.optJSONObject("slots");
+                if (slotsJ == null) slotsJ = new JSONObject();
+                for (String[] sl : slots) {
+                    JSONObject ent = new JSONObject();
+                    ent.put("fill", true); ent.put("focusX", 0.5); ent.put("focusY", 0.5);
+                    ent.put("zoomFill", 1.0); ent.put("zoomFit", 1.0);
+                    slotsJ.put(sl[0], ent);
+                }
+                meta.put("slots", slotsJ);
+                ftp.stor(dir + "/wallpaper.json", meta.toString().getBytes(StandardCharsets.UTF_8));
+            } catch (Throwable ignored) {}
+            return "OK";
         } catch (Throwable e) {
             return "ERR:" + (e.getMessage() == null ? e.toString() : e.getMessage());
         }

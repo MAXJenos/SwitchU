@@ -1224,15 +1224,9 @@ void SteamGridDbManager::setSquareHeroWide(std::uint64_t titleId, bool wide) {
 
 std::string SteamGridDbManager::displayHeroPathForSpan(std::uint64_t titleId, int cols, int rows) {
     if (titleId == 0) return {};
-    std::error_code ec;
-    const bool hasHero = std::filesystem::is_regular_file(heroPath(titleId), ec);
-    ec.clear();
-    const bool hasWide = std::filesystem::is_regular_file(wideHeroPath(titleId), ec);
-    if (!hasHero && !hasWide) return heroPath(titleId);
-    auto pickWide = [&]() { return hasWide ? wideHeroPath(titleId) : heroPath(titleId); };
-    auto pickHero = [&]() { return hasHero ? heroPath(titleId) : wideHeroPath(titleId); };
-    // Folder/widget pseudo ids: plain hero preference.
-    if ((titleId & 0xFFFFFFFF00000000ULL) == 0xF100000000000000ULL) return pickHero();
+    // Strict per-shape source: never borrow the other variant when the
+    // expected file is missing (poster/tall -> hero.img only, wide -> widehero.img only).
+    if ((titleId & 0xFFFFFFFF00000000ULL) == 0xF100000000000000ULL) return heroPath(titleId);
     const auto isWideSpan = [](int c, int r) {
         return (c == 2 && r == 1) || (c == 4 && r == 2) || (c == 4 && r == 1)
             || (c == 3 && r == 2) || (c == 3 && r == 1);
@@ -1240,9 +1234,9 @@ std::string SteamGridDbManager::displayHeroPathForSpan(std::uint64_t titleId, in
     const auto isTallSpan = [](int c, int r) {
         return (c == 2 && r == 3) || (c == 1 && r == 2) || (c == 1 && r == 3);
     };
-    if (isWideSpan(cols, rows)) return pickWide();
-    if (isTallSpan(cols, rows)) return pickHero();
-    return squareHeroWide(titleId) ? pickWide() : pickHero();
+    if (isWideSpan(cols, rows)) return wideHeroPath(titleId);
+    if (isTallSpan(cols, rows)) return heroPath(titleId);
+    return squareHeroWide(titleId) ? wideHeroPath(titleId) : heroPath(titleId);
 }
 
 std::string SteamGridDbManager::displayHeroPath(std::uint64_t titleId) {
@@ -1286,7 +1280,9 @@ std::string SteamGridDbManager::displayHeroPath(std::uint64_t titleId) {
 }
 
 bool SteamGridDbManager::hasDisplayHero(std::uint64_t titleId) {
-    return hasHeroFile(titleId) || hasWideHeroFile(titleId);
+    const std::string path = displayHeroPath(titleId);
+    std::error_code ec;
+    return !path.empty() && std::filesystem::is_regular_file(path, ec);
 }
 
 std::string SteamGridDbManager::logoPath(std::uint64_t titleId) {

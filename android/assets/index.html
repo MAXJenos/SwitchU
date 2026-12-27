@@ -173,7 +173,8 @@ input:focus, select:focus { border-color: #3b82f6; }
 <script>
 const API = "https://www.steamgriddb.com/api/v2";
 const KINDS = [["图标","icon"],["海报","poster"],["头图","hero"],["宽幅海报","gridWide"],["宽幅头图","wideHero"],["标志","logo"]];
-const SEARCH_KINDS = KINDS.concat([["自定义","custom"]]);
+const GLOBAL_KINDS = [["壁纸","wallpaper"],["锁屏","lockscreen"]];
+const SEARCH_KINDS = KINDS.concat(GLOBAL_KINDS).concat([["自定义","custom"]]);
 const KIND_ORDER = KINDS.map(x=>x[1]);
 const KIND_LABEL = {}; KINDS.forEach(x=>KIND_LABEL[x[1]]=x[0]);
 const FILES = {icon:"icon.img", poster:"poster.img", hero:"hero.img", gridWide:"gridwide.img", wideHero:"widehero.img", logo:"logo.img"};
@@ -267,7 +268,7 @@ function setupKinds(){
 function setKind(k,reload){
   state.kind=k; setupKinds();
   if(KIND_LABEL[k]) $("target").value=k;
-  if(reload && state.gid && state.sel && state.artTid===state.sel) loadArt(state.gid,state.gname,keyVal(),state.sel,state.appGen);
+  if(reload && state.gid && state.artTid===(state.sel||'GLOBAL')) loadArt(state.gid,state.gname,keyVal(),state.sel||'GLOBAL',state.appGen);
 }
 
 function connect(){
@@ -303,6 +304,7 @@ function refreshTap(){ if(!state.m){ msg("请先连接 Switch"); openSettings();
 
 function pageTag(tid){ const p=state.pageInfo && state.pageInfo[tid]; return p?("第"+p+"页 · "):""; }
 function badgeText(tid, ks){ return (ks.length ? ("已修改 "+ks.length+"/6") : "未修改"); }
+function isGlobalKind(k){ return k==="wallpaper" || k==="lockscreen"; }
 function togglePage(pg){ if(!state.collapsedPages){ state.collapsedPages={}; state.apps.forEach(a=>{ const p=state.pageInfo[a[0]]||0; state.collapsedPages[p]=true; }); } state.collapsedPages[pg]=!state.collapsedPages[pg]; renderRows(); }
 function parsePageOrder(layoutB64, settingsB64, foldersB64){
   let layout={}, settings={}, foldersJ={};
@@ -523,19 +525,20 @@ function renderStrip(){
 
 function searchClick(){
   if(!state.m){ err("请先连接 Switch"); return; }
-  if(!state.sel){ msg("请先选择游戏"); return; }
-  state.appGen++; startSearch(state.sel, state.appGen);
+  if(!state.sel && !isGlobalKind(state.kind)){ msg("请先选择游戏"); return; }
+  state.appGen++; startSearch(state.sel||"GLOBAL", state.appGen);
 }
 function startSearch(tid, gen){
   const q=$("query").value.trim(); if(!q) return;
+  if(isGlobalKind(state.kind)) tid="GLOBAL";
   const key=keyVal(); if(!key){ err("请先在右上角设置里填写 SteamGridDB API Key"); return; }
   state.searchGen++; const sg=state.searchGen;
   progBusy("搜索中");
   setTimeout(()=>{
     let data;
     try{ data=httpJson(API+"/search/autocomplete/"+encodeURIComponent(q), key).data||[]; }
-    catch(e){ if(sg===state.searchGen && gen===state.appGen && state.sel===tid){ err("搜索失败: "+e.message); progIdle(); } return; }
-    if(sg!==state.searchGen || gen!==state.appGen || state.sel!==tid) return;
+    catch(e){ if(sg===state.searchGen && gen===state.appGen && (state.sel||'GLOBAL')===tid){ err("搜索失败: "+e.message); progIdle(); } return; }
+    if(sg!==state.searchGen || gen!==state.appGen || (state.sel||'GLOBAL')!==tid) return;
     state.matches=data.filter(g=>g.id).map(g=>[g.name,g.id]);
     const ms=$("match"); ms.innerHTML="";
     state.matches.forEach(([nm,id])=>{ const o=document.createElement("option"); o.value=id; o.textContent=nm; ms.appendChild(o); });
@@ -547,11 +550,12 @@ function pickMatch(){
   const ms=$("match"); if(ms.selectedIndex<0 || ms.selectedIndex>=state.matches.length) return;
   const m=state.matches[ms.selectedIndex];
   $("grid").innerHTML=""; state.cands=[]; state.selcand=null; progBusy("加载图片");
-  loadArt(m[1], m[0], keyVal(), state.sel, state.appGen);
+  loadArt(m[1], m[0], keyVal(), state.sel||(isGlobalKind(state.kind)?"GLOBAL":""), state.appGen);
 }
 
 function loadArt(gid,gname,key,tid,gen){
   if(!key){ err("请先填写 SteamGridDB API Key"); return; }
+  if(isGlobalKind(state.kind)) tid="GLOBAL";
   if(!tid) return;
   const kind=state.kind; const ck=tid+"_"+kind+"_"+gid;
   state.gid=gid; state.gname=gname; state.artTid=tid;
@@ -560,7 +564,7 @@ function loadArt(gid,gname,key,tid,gen){
   state.artGen++; const ag=state.artGen; progBusy("获取图片列表");
   setTimeout(async()=>{
     try{
-      const fk = kind==="custom" ? null : kind;
+      const fk = (kind==="custom" || isGlobalKind(kind)) ? null : kind;
       // SteamGridDB returns at most 50 items per page (0-based page). Fetch every
       // page (static + animated) so the list matches the website's full gallery.
       const fetchEp = async (ep) => {
@@ -587,7 +591,7 @@ function loadArt(gid,gname,key,tid,gen){
       else if(fk==="logo"){ raw=await fetchEp("logos"); }
       else if(fk==="icon"){ raw=await fetchEp("icons"); if(ag!==state.artGen) return; raw=raw.concat(await fetchEp("grids")); }
       else { raw=await fetchEp("grids"); }
-      if(ag!==state.artGen || state.sel!==tid || state.kind!==kind) return;
+      if(ag!==state.artGen || (state.sel||'GLOBAL')!==tid || state.kind!==kind) return;
       const ymap={poster:(w,h)=>h>w, gridWide:(w,h)=>w>h, icon:(w,h)=>(w===0||h===0||w===h)};
       const f = fk ? ymap[fk] : null;
       const cands=[]; const seen={};
@@ -599,7 +603,7 @@ function loadArt(gid,gname,key,tid,gen){
         cands.push({cid:im.id||0, url:im.url, thumb:im.thumb||im.url, w:w, h:h});
       });
       state.candsCache[ck]=cands; renderArt(cands);
-    }catch(e){ if(ag===state.artGen && state.sel===tid){ err("加载失败: "+e.message); progIdle(); } }
+    }catch(e){ if(ag===state.artGen && (state.sel||'GLOBAL')===tid){ err("加载失败: "+e.message); progIdle(); } }
   },10);
 }
 
@@ -678,8 +682,20 @@ function renderArt(cands){
   }
 }
 
+function applyGlobalSelected(){
+  if(!state.m || !state.selcand){ msg("先连接并选择图片"); return; }
+  const kind=state.kind, lbl=(kind==="wallpaper"?"壁纸":"锁屏");
+  msg("正在应用"+lbl+"..."); progBusy("应用"+lbl);
+  setTimeout(()=>{
+    try{ jcall(SU.applyGlobal(kind, state.selcand.url, "", keyVal())); }
+    catch(e){ err("应用失败: "+e.message); progIdle(); try{ alert("应用失败: "+e.message); }catch(_){}
+      setTimeout(()=>{ try{ jcall(SU.ftpConnect($("host").value.trim(), $("port").value.trim())); state.m=true; }catch(_){} },20); return; }
+    msg(lbl+"已应用并生效"); progDone("已应用 "+lbl);
+  },20);
+}
 function applySelected(){
   if(state.kind==="custom"){ applyOther(); return; }
+  if(isGlobalKind(state.kind)){ applyGlobalSelected(); return; }
   applyKind(state.kind);
 }
 function applyOther(){
@@ -711,6 +727,20 @@ function onLocalFile(ev){
   const f=ev.target.files && ev.target.files[0]; ev.target.value="";
   if(!f || !state.m || !state.sel){ msg("先连接并选择游戏"); return; }
   const target=$("target").value || state.kind;
+  if(isGlobalKind(state.kind)){
+    msg("正在应用本地图片为 "+(state.kind==="wallpaper"?"壁纸":"锁屏")+"..."); progBusy("应用本地图片");
+    const rd0=new FileReader();
+    rd0.onload=()=>{
+      const u8=new Uint8Array(rd0.result); let bin=""; const CH=0x8000;
+      for(let i=0;i<u8.length;i+=CH) bin+=String.fromCharCode.apply(null, u8.subarray(i,i+CH));
+      const b64=btoa(bin);
+      setTimeout(()=>{
+        try{ jcall(SU.applyGlobal(state.kind, "", b64, keyVal())); msg("已应用本地图片"); progDone("应用完成"); }
+        catch(e){ err("应用失败: "+e.message); progIdle(); try{ alert("应用失败: "+e.message); }catch(_){} }
+      },10);
+    };
+    rd0.readAsArrayBuffer(f); return;
+  }
   if(target==="custom"){ msg("请选择目标类别"); return; }
   const lbl=KIND_LABEL[target]||target;
   msg("正在应用本地图片为 "+lbl+"..."); progBusy("应用本地图片");

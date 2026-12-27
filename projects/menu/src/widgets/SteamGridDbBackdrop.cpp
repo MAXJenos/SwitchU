@@ -381,13 +381,17 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
     auto heroFileExists = [](std::uint64_t id) {
         return SteamGridDbManager::hasDisplayHero(id);
     };
+    (void)heroFileExists;
     auto logoFileExists = [](std::uint64_t id) {
         return SteamGridDbManager::hasLogoFile(id);
     };
     // hasArtwork() is true only when a current hero/logo file exists, so the
     // file checks already cover it. Skipping it avoids a metadata.json parse
     // on the UI thread when the focused title has no art.
-    const bool hasFiles = heroFileExists(heroTitleId) || logoFileExists(logoTitleId);
+    std::error_code heroFileEc;
+    const bool resolvedHeroExists = !requestedHeroPath.empty()
+        && std::filesystem::is_regular_file(requestedHeroPath, heroFileEc);
+    const bool hasFiles = resolvedHeroExists || logoFileExists(logoTitleId);
 
     if (forceReload) {
         m_waitForGpuBeforeUpload = true;

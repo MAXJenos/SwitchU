@@ -1413,6 +1413,7 @@ private:
     // True for AppletReturn after the title fully exited (not HOME suspend).
     bool m_heavyAppExitReturn = false;
     bool m_startLocked = false; // MenuStartMode::LockScreen with suspended game
+    bool m_startupBoot = false;
     bool m_parentalLockActive = false; // PlayGuard / stock pctl play-timer lockout
     void requestParentalUnlock(switchu::smi::ParentalAuthMode mode,
                                std::uint64_t titleId = 0,

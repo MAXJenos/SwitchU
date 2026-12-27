@@ -1596,6 +1596,20 @@ void WiiUMenuApp::openArtworkCustomize(std::uint64_t titleId,
         pushIf(std::move(slot));
     }
 
+    // Wide hero backdrop (wide/ultrawide tile background)
+    if (SteamGridDbManager::hasWideHeroFile(titleId)) {
+        ArtSlot slot;
+        slot.path = SteamGridDbManager::wideHeroPath(titleId);
+        slot.label = i18n.tr("game.steamgriddb.wide_hero", "宽幅头图");
+        slot.detail = i18n.tr("game.artwork.wide_hero_desc",
+                              "用于宽幅图块游戏在 HOME 上的背景头图。");
+        slot.hero = true;
+        slot.wideHero = true;
+        slot.presentation = SteamGridDbManager::heroPresentation(titleId, false);
+        slot.heroPortrait = SteamGridDbManager::heroPresentation(titleId, true);
+        pushIf(std::move(slot));
+    }
+
     if (slots.empty()) {
         showArtworkToast(i18n.tr("game.artwork.no_source", "No artwork to adjust."), 2.6f);
         return;
@@ -1607,7 +1621,9 @@ void WiiUMenuApp::openArtworkCustomize(std::uint64_t titleId,
         const auto& s = slots[(size_t)i];
         bool match = false;
         if (initial.kind == Kind::Hero)
-            match = s.hero;
+            match = s.hero && !s.wideHero;
+        else if (initial.kind == Kind::WideHero)
+            match = s.wideHero;
         else if (initial.slot())
             match = !s.hero && !s.posterPresentation && !s.wideParent
                 && s.cols == initial.cols && s.rows == initial.rows;

@@ -594,11 +594,12 @@ void WiiUMenuApp::setStartupStatus(const switchu::smi::SystemStatus& status, boo
     m_launcher.setStartupStatus(status.suspended_app_id, status.app_running);
     m_startupFailure = status.last_failure;
     m_parentalLockActive = status.parental_lock != 0;
+    m_startupBoot = startupBoot;
     // Parental lockout shows Lock even with no suspended title.
     m_startLocked = (startLocked && status.suspended_app_id != 0) || m_parentalLockActive;
-    // Wake→Lock must not reuse the HOME leave_frame.bin (stale grid capture).
-    // Keep fast-return splash for normal AppletReturn / title resume only.
-    m_fastReturnRequested = !m_startLocked
+    // Wake→Lock / cold boot must not reuse a stale HOME leave_frame session
+    // (that re-opened an old folder after unlock/boot).
+    m_fastReturnRequested = !m_startLocked && !startupBoot
         && (fastReturn || status.suspended_app_id != 0);
     // AppletReturn after Close Software / homebrew Exit has no suspended title.
     // HOME return keeps the game resident; app-exit return contends with FS
@@ -10400,7 +10401,7 @@ void WiiUMenuApp::buildGrid() {
     // LockScreen wake must not restore HOME leave session under the Lock cover.
     bool restoredLeaveSession = false;
 #ifdef SWITCHU_MENU
-    if (m_leaveSession.valid && !m_startLocked) {
+    if (m_leaveSession.valid && !m_startLocked && !(m_startupBoot && m_config.lockScreenEnabled)) {
         restoreLeaveSession();
         restoredLeaveSession = true;
     } else if (m_launcher.suspendedTitleId() != 0) {
@@ -11609,18 +11610,40 @@ void WiiUMenuApp::applyLockScreenClockFont() {
 }
 
 void WiiUMenuApp::restoreFocusAfterLock() {
-    if (m_lockReturnTitleId != 0 && focusTitle(m_lockReturnTitleId, true)) {
-        if (auto* cur = focusManager().current();
-            cur && cur->isFocusable() && isCurrentFocusableWidget(cur))
-            return;
-    }
+    // Only focus a title that is already visible in the current view. Never
+    // let unlock open a folder (focusTitle would open the folder containing a
+    // title that is not on the current page/root).
+    auto focusVisibleTitle = [this](std::uint64_t titleId) -> bool {
+        if (!m_grid || titleId == 0) return false;
+        const int idx = findTitleIndex(titleId);
+        if (idx < 0) return false;
+        if (!m_grid->focusGlobalIndex(idx, true)) return false;
+        if (auto* cur = m_grid->focusManager().current())
+            focusManager().setFocus(cur);
+        return true;
+    };
+    if (focusVisibleTitle(m_lockReturnTitleId))
+        return;
     if (isCurrentFocusableWidget(m_lockReturnFocus)) {
         focusManager().setFocus(m_lockReturnFocus);
         if (auto* cur = focusManager().current();
             cur && cur->tag() == "glossy_icon")
             return;
     }
-    ensureHomeTitleFocus(m_lockReturnTitleId);
+    if (m_grid) {
+        if (auto* gridCur = m_grid->focusManager().current();
+            gridCur && gridCur->isFocusable()) {
+            focusManager().setFocus(gridCur);
+            return;
+        }
+        for (int i = 0; i < static_cast<int>(m_grid->allIcons().size()); ++i) {
+            if (!m_grid->focusGlobalIndex(i, true)) continue;
+            if (auto* cur = m_grid->focusManager().current()) {
+                focusManager().setFocus(cur);
+                return;
+            }
+        }
+    }
 }
 
 void WiiUMenuApp::syncLockAuthToThemeShop() {

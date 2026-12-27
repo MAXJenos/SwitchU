@@ -270,7 +270,7 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
             "用于宽幅图块游戏在 HOME 上的背景头图。");
         wideHero.previewThumb = state.wideHeroThumb;
         wideHero.extraHeight = 4.f;
-        applyChips(wideHero, state.hasWideHero, state.hasWideHero, false);
+        applyChips(wideHero, state.hasWideHero, state.hasWideHero);
         bindTarget(wideHero, {ArtworkKind::WideHero, 0, 0}, callbacks);
         items.push_back(std::move(wideHero));
     }

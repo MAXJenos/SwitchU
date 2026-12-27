@@ -42,6 +42,7 @@ public:
         bool wideParent = false;
         bool railPresentation = false;
         bool hero = false;
+        bool wideHero = false;
         Presentation presentation{};
         Presentation heroPortrait{}; // used only when hero == true
         // "Custom {size}" tile slot: choose source category, optional logo overlay,
