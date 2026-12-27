@@ -41,6 +41,12 @@ input:focus, select:focus { border-color: #3b82f6; }
 /* ---------- games list ---------- */
 .scroll { flex: 1; overflow-y: auto; min-height: 0; -webkit-overflow-scrolling: touch; }
 #list { padding: 6px 10px 14px; }
+.pageHeader { display: flex; align-items: center; gap: 8px; padding: 9px 12px; margin: 6px 0 6px;
+  background: #1c2330; border: 1px solid #2b3444; border-radius: 12px; cursor: pointer; user-select: none; }
+.pageHeader:active { background: #252f40; }
+.pageHeader .phArrow { font-size: 14px; color: #8b949e; width: 16px; text-align: center; }
+.pageHeader .phTitle { font-size: 14px; font-weight: 700; color: #e8edf5; }
+.pageHeader .phCount { font-size: 11px; color: #8b949e; margin-left: auto; }
 .gameCard { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; margin-bottom: 8px;
   background: #161b22; border: 1px solid #2b3444; border-radius: 14px; cursor: pointer; }
 .gameCard:active { background: #1c2635; }
@@ -174,7 +180,7 @@ const FILES = {icon:"icon.img", poster:"poster.img", hero:"hero.img", gridWide:"
 const FLAGS = {icon:["icon","selectedIconId"], poster:["poster","selectedPosterId"], hero:["hero","selectedHeroId"], gridWide:["gridWide","selectedGridWideId"], wideHero:["wideHero","selectedWideHeroId"], logo:["logo","selectedLogoId"]};
 const BASE = "config/SwitchU/steamgriddb/";
 const state = { m:false, apps:[], existing:{}, visible:[], sel:null, selname:"", kind:"icon", gid:0, gname:"", artTid:null,
-  cands:[], selcand:null, candsCache:{}, matches:[], thumbCache:{}, thumbPending:{}, thumbQueue:[], thumbRunning:false, thumbData:{}, thumbJobSeq:0, thumbMap:{}, activeThumbToken:"", scanPaused:false, pageInfo:{},
+  cands:[], selcand:null, candsCache:{}, matches:[], thumbCache:{}, thumbPending:{}, thumbQueue:[], thumbRunning:false, thumbData:{}, thumbJobSeq:0, thumbMap:{}, activeThumbToken:"", scanPaused:false, pageInfo:{}, collapsedPages:{},
   appGen:0, artGen:0, searchGen:0, stripGen:0, scanGen:0, progToken:0, view:"games" };
 const $ = id => document.getElementById(id);
 
@@ -296,7 +302,8 @@ function connect(){
 function refreshTap(){ if(!state.m){ msg("请先连接 Switch"); openSettings(); return; } scanExisting(); }
 
 function pageTag(tid){ const p=state.pageInfo && state.pageInfo[tid]; return p?("第"+p+"页 · "):""; }
-function badgeText(tid, ks){ return pageTag(tid) + (ks.length ? ("已修改 "+ks.length+"/6") : "未修改"); }
+function badgeText(tid, ks){ return (ks.length ? ("已修改 "+ks.length+"/6") : "未修改"); }
+function togglePage(pg){ state.collapsedPages[pg] = !state.collapsedPages[pg]; renderRows(); }
 function parsePageOrder(layoutB64, settingsB64, foldersB64){
   let layout={}, settings={}, foldersJ={};
   try{ if(layoutB64) layout=JSON.parse(bytesToStr(b64bytes(layoutB64))); }catch(e){}
@@ -324,28 +331,45 @@ function renderRows(){
   const list=$("list"); list.innerHTML="";
   if(!state.m){ list.innerHTML='<div class="empty">尚未连接 Switch<br>点右上角“未连接”填写 IP，连接 FTP 后开始</div>'; return; }
   if(!vis.length){ list.innerHTML='<div class="empty">没有匹配的游戏</div>'; return; }
-  vis.forEach(([tid,name])=>{
-    const card=document.createElement("div"); card.className="gameCard"; card.dataset.tid=tid;
-    const top=document.createElement("div"); top.className="gTop";
-    const nm=document.createElement("div"); nm.className="gName"; nm.textContent=name;
-    const ks=(state.existing[tid]||[]);
-    const badge=document.createElement("div"); badge.className="gBadge"+(ks.length?"":" none"); badge.textContent=badgeText(tid,ks);
-    badge.dataset.badge=tid;
-    top.appendChild(nm); top.appendChild(badge); card.appendChild(top);
-    const th=document.createElement("div"); th.className="gThumbs"; th.dataset.thumbs=tid;
-    KIND_ORDER.forEach(k=>{
-      const c=document.createElement("div"); c.className="gCell"; c.dataset.cell=tid+"_"+k; c.textContent=KIND_LABEL[k].slice(0,1);
-      if(ks.indexOf(k)>=0){
-        c.classList.add("has"); c.textContent="";
-        const cached=state.thumbCache[tid+"_"+k];
-        if(cached){ const img=document.createElement("img"); img.src=cached; c.appendChild(img); }
-        else queueThumb(tid,k);
-      }
-      th.appendChild(c);
+  const groups=[]; const gmap={};
+  vis.forEach(item=>{
+    const pg=state.pageInfo[item[0]]||0;
+    if(!(pg in gmap)){ gmap[pg]=[]; groups.push(pg); }
+    gmap[pg].push(item);
+  });
+  groups.forEach(pg=>{
+    const items=gmap[pg]; const collapsed=!!state.collapsedPages[pg];
+    const hdr=document.createElement("div"); hdr.className="pageHeader";
+    const ar=document.createElement("span"); ar.className="phArrow"; ar.textContent=collapsed?"▸":"▾";
+    const ti=document.createElement("span"); ti.className="phTitle"; ti.textContent=(pg?("第 "+pg+" 页"):"未放置");
+    const ct=document.createElement("span"); ct.className="phCount"; ct.textContent=items.length+" 个游戏";
+    hdr.appendChild(ar); hdr.appendChild(ti); hdr.appendChild(ct);
+    hdr.onclick=()=>togglePage(pg);
+    list.appendChild(hdr);
+    if(collapsed) return;
+    items.forEach(([tid,name])=>{
+      const card=document.createElement("div"); card.className="gameCard"; card.dataset.tid=tid;
+      const top=document.createElement("div"); top.className="gTop";
+      const nm=document.createElement("div"); nm.className="gName"; nm.textContent=name;
+      const ks=(state.existing[tid]||[]);
+      const badge=document.createElement("div"); badge.className="gBadge"+(ks.length?"":" none"); badge.textContent=badgeText(tid,ks);
+      badge.dataset.badge=tid;
+      top.appendChild(nm); top.appendChild(badge); card.appendChild(top);
+      const th=document.createElement("div"); th.className="gThumbs"; th.dataset.thumbs=tid;
+      KIND_ORDER.forEach(k=>{
+        const c=document.createElement("div"); c.className="gCell"; c.dataset.cell=tid+"_"+k; c.textContent=KIND_LABEL[k].slice(0,1);
+        if(ks.indexOf(k)>=0){
+          c.classList.add("has"); c.textContent="";
+          const cached=state.thumbCache[tid+"_"+k];
+          if(cached){ const img=document.createElement("img"); img.src=cached; c.appendChild(img); }
+          else queueThumb(tid,k);
+        }
+        th.appendChild(c);
+      });
+      card.appendChild(th);
+      card.onclick=()=>selectGame(tid);
+      list.appendChild(card);
     });
-    card.appendChild(th);
-    card.onclick=()=>selectGame(tid);
-    list.appendChild(card);
   });
 }
 
