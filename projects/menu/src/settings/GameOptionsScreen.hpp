@@ -25,6 +25,8 @@ public:
         nxui::Texture* icon = nullptr;
         bool gameCard = false;
         bool suspended = false;
+        /// Software data was deleted while keeping only the HOME icon tile.
+        bool iconOnly = false;
         bool canMove = true;
         bool canResize = true;
         /// Mirrors Theme Shop → Interface → Gift wrap new installs.
@@ -101,6 +103,7 @@ public:
     void onFolderSortChange(IntCb cb) { m_folderSortCb = std::move(cb); }
     void onCloseSoftware(VoidCb cb) { m_closeSoftwareCb = std::move(cb); }
     void onDeleteSoftware(VoidCb cb) { m_deleteSoftwareCb = std::move(cb); }
+    void onDeleteDataKeepIcon(VoidCb cb) { m_deleteDataCb = std::move(cb); }
     void onSelectArtwork(std::function<void(const ArtTarget&)> cb) {
         m_selectArtworkCb = std::move(cb);
     }
@@ -148,6 +151,7 @@ private:
     IntCb m_folderSortCb;
     VoidCb m_closeSoftwareCb;
     VoidCb m_deleteSoftwareCb;
+    VoidCb m_deleteDataCb;
     std::function<void(const ArtTarget&)> m_selectArtworkCb;
     std::function<void(const ArtTarget&)> m_adjustArtworkCb;
     std::function<void(const ArtTarget&)> m_clearArtworkCb;

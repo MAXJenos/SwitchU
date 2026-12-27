@@ -422,7 +422,7 @@ private:
     ThemePreset* findPresetPtr(const std::string& name);
     void deletePreset(const std::string& presetId);
     void startSoftwareDeletion(uint64_t titleId, const std::string& title,
-                               bool closeGameOptionsOnSuccess);
+                               bool closeGameOptionsOnSuccess, bool keepIcon = false);
     void syncSoftwareDeletion();
     // Drop a title from the local HOME model immediately after uninstall so the
     // tile does not linger until the daemon catalog rebuild finishes.
@@ -1437,6 +1437,7 @@ private:
     std::uint64_t m_softwareDeleteTitleId = 0;
     std::string m_softwareDeleteTitle;
     bool m_softwareDeleteClosesGameOptions = false;
+    bool m_softwareDeleteKeepIcon = false;
     // Titles deleted locally while the daemon catalog may still list them.
     // Filtered out of composeRootPending until a refresh no longer reports them.
     std::unordered_set<std::uint64_t> m_pendingUninstalledIds;

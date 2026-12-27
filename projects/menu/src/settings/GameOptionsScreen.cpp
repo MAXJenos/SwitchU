@@ -327,15 +327,37 @@ void GameOptionsScreen::buildTabs() {
     }
 
     SettingItem erase;
-    erase.label = i18n.tr("game.delete_software", "Delete Software");
-    erase.buttonLabel = i18n.tr("button.uninstall", "Uninstall");
-    erase.description = m_game.gameCard
-        ? i18n.tr("game.delete_gamecard_unavailable", "Game card software cannot be deleted from the console.")
-        : i18n.tr("game.delete_software_desc", "Delete software from the console.");
-    erase.type = m_game.gameCard ? ItemType::Info : ItemType::Action;
-    erase.destructive = !m_game.gameCard;
+    if (m_game.iconOnly) {
+        erase.label = i18n.tr("game.remove_icon_only", "移除图标");
+        erase.buttonLabel = i18n.tr("button.remove", "移除");
+        erase.description = i18n.tr("game.remove_icon_only_desc",
+            "从桌面移除此游戏仅保留的图标。");
+        erase.type = ItemType::Action;
+        erase.destructive = true;
+    } else {
+        erase.label = i18n.tr("game.delete_software", "Delete Software");
+        erase.buttonLabel = i18n.tr("button.uninstall", "Uninstall");
+        erase.description = m_game.gameCard
+            ? i18n.tr("game.delete_gamecard_unavailable", "Game card software cannot be deleted from the console.")
+            : i18n.tr("game.delete_software_desc", "Delete software from the console.");
+        erase.type = m_game.gameCard ? ItemType::Info : ItemType::Action;
+        erase.destructive = !m_game.gameCard;
+    }
     erase.onChange = [this](SettingItem&) { if (m_deleteSoftwareCb) m_deleteSoftwareCb(); };
     data.items.push_back(std::move(erase));
+    if (!m_game.gameCard && !m_game.iconOnly) {
+        SettingItem keepIcon;
+        keepIcon.label = i18n.tr("game.delete_data_keep_icon", "删除数据（保留图标）");
+        keepIcon.buttonLabel = i18n.tr("button.delete", "删除");
+        keepIcon.description = i18n.tr("game.delete_data_keep_icon_desc",
+            "删除游戏数据，只在桌面保留图标（显示为未安装）。");
+        keepIcon.type = ItemType::Action;
+        keepIcon.destructive = true;
+        keepIcon.onChange = [this](SettingItem&) {
+            if (m_deleteDataCb) m_deleteDataCb();
+        };
+        data.items.push_back(std::move(keepIcon));
+    }
     m_tabs.push_back(std::move(data));
 
     if (m_game.canResize) {

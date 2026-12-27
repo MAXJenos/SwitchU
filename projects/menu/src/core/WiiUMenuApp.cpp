@@ -3935,6 +3935,66 @@ void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
         syncGiftWrapFromCatalog(catalogIds);
     }
 
+    // Icon-only entries: software data deleted while keeping the HOME tile as
+    // a non-launchable (black & white, "Not Installed") placeholder. Existing
+    // catalog rows are overridden until the daemon drops them; absent rows are
+    // synthesized so the icon survives reboots/catalog refreshes. A later
+    // reinstall after the catalog had dropped the title restores it normally.
+    if (!m_config.iconOnlyTitles.empty()) {
+        bool configChanged = false;
+        std::vector<std::uint64_t> restoreNormal;
+        for (const auto& kept : m_config.iconOnlyTitles) {
+            const std::uint64_t tid = kept.first;
+            PendingApp* found = nullptr;
+            for (auto& pending : apps) {
+                if (pending.titleId == tid) {
+                    found = &pending;
+                    break;
+                }
+            }
+            if (found) {
+                const uint32_t vf = found->viewFlags;
+                const bool launchable = (vf == 0)
+                    || ((vf & switchu::ns::AppViewFlag_CanLaunch) != 0);
+                if (launchable && m_config.iconOnlyAbsent.count(tid)) {
+                    restoreNormal.push_back(tid);
+                    continue;
+                }
+                found->viewFlags = switchu::ns::AppViewFlag_IsValid;
+                if (!kept.second.empty())
+                    found->title = kept.second;
+            } else {
+                if (m_config.iconOnlyAbsent.insert(tid).second)
+                    configChanged = true;
+                PendingApp placeholder;
+                char hex[17];
+                std::snprintf(hex, sizeof(hex), "%016llX",
+                              static_cast<unsigned long long>(tid));
+                placeholder.id = hex;
+                placeholder.title = kept.second.empty() ? std::string(hex) : kept.second;
+                placeholder.titleId = tid;
+                placeholder.viewFlags = switchu::ns::AppViewFlag_IsValid;
+                placeholder.kind = GridEntryKind::Application;
+                placeholder.userRequired = true;
+                placeholder.startupUserKnown = true;
+                placeholder.startupUserAccount = 1;
+                apps.push_back(std::move(placeholder));
+            }
+        }
+        for (std::uint64_t tid : restoreNormal) {
+            m_config.iconOnlyTitles.erase(tid);
+            m_config.iconOnlyAbsent.erase(tid);
+            configChanged = true;
+            DebugLog::log("[icon-only] title=%016llX reinstalled — restored normal tile",
+                          static_cast<unsigned long long>(tid));
+        }
+        if (configChanged) {
+            if (m_configSaveFuture.valid())
+                m_configSaveFuture.wait();
+            m_configSaveFuture = m_threadPool.submit([cfg = m_config]() { cfg.save(); });
+        }
+    }
+
     m_allApps.clear();
     m_allApps.reserve(apps.size());
     for (const auto& pending : apps) {

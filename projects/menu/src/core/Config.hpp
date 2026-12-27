@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cmath>
 #include <unordered_map>
+#include <unordered_set>
 #include <limits>
 #include <string>
 #include <utility>
@@ -206,6 +207,12 @@ struct AppConfig {
     }
     std::vector<std::pair<std::uint64_t, std::uint64_t>> lastOpened;
     std::uint64_t lastOpenedSequence = 0;
+    // Games whose software data was deleted while keeping the HOME icon tile
+    // ("delete data, keep icon"). titleId -> display name.
+    std::unordered_map<std::uint64_t, std::string> iconOnlyTitles;
+    // titleIds that disappeared from the installed catalog at least once while
+    // icon-only (lets a later reinstall restore a normal launchable entry).
+    std::unordered_set<std::uint64_t> iconOnlyAbsent;
 
     std::uint64_t lastOpenedAt(std::uint64_t titleId) const {
         for (const auto& entry : lastOpened)

@@ -4738,6 +4738,7 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon, bool preferArtworkTab) {
         : i18n.tr("game.publisher_unknown", "Unknown publisher");
     game.icon = icon->texture();
     game.gameCard = icon->isGameCard();
+    game.iconOnly = m_config.iconOnlyTitles.count(titleId) > 0;
     game.suspended = m_launcher.isAppSuspended(titleId);
     game.canMove = m_openFolderId == 0;
     // Tile Size only applies on the HOME grid — folders force 1×1 slots, and
@@ -4894,15 +4895,40 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon, bool preferArtworkTab) {
     });
     m_gameOptions->onDeleteSoftware([this, titleId, title]() {
         auto& localI18n = nxui::I18n::instance();
+        const bool iconOnly = m_config.iconOnlyTitles.count(titleId) > 0;
         m_dialogReturnFocus = m_gameOptions.get();
         m_dialog->show(
-            localI18n.tr("game.uninstall_title", "Delete software"),
-            localI18n.tr("game.delete_confirmation", "The software will be deleted. Save data will remain.")
+            iconOnly
+                ? localI18n.tr("game.remove_icon_only", "移除图标")
+                : localI18n.tr("game.uninstall_title", "Delete software"),
+            (iconOnly
+                ? localI18n.tr("game.remove_icon_only_confirm",
+                               "从桌面移除此游戏保留的图标？")
+                : localI18n.tr("game.delete_confirmation",
+                               "The software will be deleted. Save data will remain."))
+                + std::string("\n") + title,
+            {
+                {localI18n.tr("button.cancel", "Cancel"), []() {}, true},
+                {iconOnly ? localI18n.tr("button.remove", "移除")
+                          : localI18n.tr("button.delete", "Delete"),
+                 [this, titleId, title]() {
+                     startSoftwareDeletion(titleId, title, true);
+                 }, true},
+            }, 0, {});
+        focusManager().setFocus(m_dialog.get());
+    });
+    m_gameOptions->onDeleteDataKeepIcon([this, titleId, title]() {
+        auto& localI18n = nxui::I18n::instance();
+        m_dialogReturnFocus = m_gameOptions.get();
+        m_dialog->show(
+            localI18n.tr("game.delete_data_keep_icon_title", "删除数据（保留图标）"),
+            localI18n.tr("game.delete_data_keep_icon_confirm",
+                         "将删除此游戏的软件数据，只在桌面保留图标。继续？")
                 + std::string("\n") + title,
             {
                 {localI18n.tr("button.cancel", "Cancel"), []() {}, true},
                 {localI18n.tr("button.delete", "Delete"), [this, titleId, title]() {
-                    startSoftwareDeletion(titleId, title, true);
+                    startSoftwareDeletion(titleId, title, true, /*keepIcon=*/true);
                 }, true},
             }, 0, {});
         focusManager().setFocus(m_dialog.get());

@@ -6865,9 +6865,23 @@ void WiiUMenuApp::forgetUninstalledTitle(std::uint64_t titleId) {
 }
 
 void WiiUMenuApp::startSoftwareDeletion(uint64_t titleId, const std::string& title,
-                                        bool closeGameOptionsOnSuccess) {
+                                        bool closeGameOptionsOnSuccess, bool keepIcon) {
     if (m_softwareDeleteFuture.valid()
         && m_softwareDeleteFuture.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+        return;
+    }
+
+    // Icon-only placeholder: "delete" simply removes the kept tile.
+    if (!keepIcon && titleId != 0 && m_config.iconOnlyTitles.count(titleId) > 0) {
+        m_config.iconOnlyTitles.erase(titleId);
+        m_config.iconOnlyAbsent.erase(titleId);
+        if (m_configSaveFuture.valid())
+            m_configSaveFuture.wait();
+        m_configSaveFuture = m_threadPool.submit([cfg = m_config]() { cfg.save(); });
+        switchu::control_cache::remove(titleId);
+        if (closeGameOptionsOnSuccess && m_gameOptions)
+            m_gameOptions->hide();
+        forgetUninstalledTitle(titleId);
         return;
     }
 
@@ -6875,6 +6889,7 @@ void WiiUMenuApp::startSoftwareDeletion(uint64_t titleId, const std::string& tit
     m_softwareDeleteTitleId = titleId;
     m_softwareDeleteTitle = title;
     m_softwareDeleteClosesGameOptions = closeGameOptionsOnSuccess;
+    m_softwareDeleteKeepIcon = keepIcon;
     m_dialogReturnFocus = closeGameOptionsOnSuccess
         ? static_cast<nxui::Widget*>(m_gameOptions.get())
         : static_cast<nxui::Widget*>(m_settings.get());
@@ -6883,7 +6898,9 @@ void WiiUMenuApp::startSoftwareDeletion(uint64_t titleId, const std::string& tit
         m_progressDialog->setCancellable(false);
         raiseProgressDialogAboveOverlays();
         m_progressDialog->show(
-            i18n.tr("game.uninstall_progress_title", "Deleting software"),
+            keepIcon
+                ? i18n.tr("game.delete_data_progress_title", "Deleting game data")
+                : i18n.tr("game.uninstall_progress_title", "Deleting software"),
             i18n.tr("game.uninstall_progress", "Please wait. Do not turn off the console.")
                 + std::string("\n") + title,
             -1.f);
@@ -6919,30 +6936,79 @@ void WiiUMenuApp::syncSoftwareDeletion() {
 
     auto& i18n = nxui::I18n::instance();
     if (R_SUCCEEDED(rc)) {
-        DebugLog::log("[software-delete] complete: %s", m_softwareDeleteTitle.c_str());
+        DebugLog::log("[software-delete] complete: %s keepIcon=%d",
+                      m_softwareDeleteTitle.c_str(), m_softwareDeleteKeepIcon ? 1 : 0);
         const std::uint64_t deletedId = m_softwareDeleteTitleId;
-        // Drop NACP/icon cache so a reinstall with a new icon is not stuck
-        // on the previous control_cache entry.
-        if (deletedId != 0)
-            switchu::control_cache::remove(deletedId);
-        m_audio.playSfx(Sfx::ConfirmPositive);
-        if (m_softwareDeleteClosesGameOptions && m_gameOptions) {
-            m_gameOptions->hide();
-        } else if (m_settings) {
-            m_settings->requestToast(
-                i18n.tr("settings.storage.uninstall_success", "Uninstalled successfully."), 2.8f);
-            m_settings->rebuildCurrentTab();
-            focusManager().setFocus(m_settings.get());
+        const std::string deletedTitle = m_softwareDeleteTitle;
+        if (m_softwareDeleteKeepIcon && deletedId != 0) {
+            // Keep the HOME tile + artwork + folders/layout + control_cache
+            // (icon/meta), but mark the entry as an uninstalled placeholder.
+            m_config.iconOnlyTitles[deletedId] = deletedTitle;
+            m_config.iconOnlyAbsent.erase(deletedId);
+            if (m_configSaveFuture.valid())
+                m_configSaveFuture.wait();
+            m_configSaveFuture = m_threadPool.submit([cfg = m_config]() { cfg.save(); });
+            m_giftStore.unwrap(deletedId);
+            bool updated = false;
+            for (auto& app : m_allApps) {
+                if (app.titleId == deletedId) {
+                    app.viewFlags = switchu::ns::AppViewFlag_IsValid;
+                    if (!deletedTitle.empty())
+                        app.title = deletedTitle;
+                    updated = true;
+                    break;
+                }
+            }
+            if (!updated) {
+                AppEntry entry;
+                char hex[17];
+                std::snprintf(hex, sizeof(hex), "%016llX",
+                              static_cast<unsigned long long>(deletedId));
+                entry.id = hex;
+                entry.title = deletedTitle.empty() ? std::string(hex) : deletedTitle;
+                entry.titleId = deletedId;
+                entry.viewFlags = switchu::ns::AppViewFlag_IsValid;
+                entry.kind = GridEntryKind::Application;
+                entry.userRequired = true;
+                entry.startupUserKnown = true;
+                m_allApps.push_back(std::move(entry));
+            }
+            m_audio.playSfx(Sfx::ConfirmPositive);
+            if (m_softwareDeleteClosesGameOptions && m_gameOptions)
+                m_gameOptions->hide();
+            if (m_openFolderId != 0)
+                applyDisplayModel(buildOpenFolderModel(m_openFolderId), deletedId,
+                                  false, {}, true);
+            else
+                applyDisplayModel(buildRootFolderModel(), deletedId, false, {}, true);
+            focusTitle(deletedId, true);
+            updateCursor();
+            m_refreshQueued = true;
+            m_deferredRefreshFrames = std::max(m_deferredRefreshFrames, 45);
+        } else {
+            // Drop NACP/icon cache so a reinstall with a new icon is not stuck
+            // on the previous control_cache entry.
+            if (deletedId != 0)
+                switchu::control_cache::remove(deletedId);
+            m_audio.playSfx(Sfx::ConfirmPositive);
+            if (m_softwareDeleteClosesGameOptions && m_gameOptions) {
+                m_gameOptions->hide();
+            } else if (m_settings) {
+                m_settings->requestToast(
+                    i18n.tr("settings.storage.uninstall_success", "Uninstalled successfully."), 2.8f);
+                m_settings->rebuildCurrentTab();
+                focusManager().setFocus(m_settings.get());
+            }
+            // Optimistic local drop — daemon catalog rebuild is async and an early
+            // refresh can still see the old applist. forgetUninstalledTitle keeps
+            // the id filtered until the daemon catches up.
+            if (deletedId != 0)
+                forgetUninstalledTitle(deletedId);
+            m_refreshQueued = true;
+            // Give the daemon a beat to finish the record-event rebuild; the local
+            // grid is already updated. AppRecordsChanged will refresh again too.
+            m_deferredRefreshFrames = std::max(m_deferredRefreshFrames, 45);
         }
-        // Optimistic local drop — daemon catalog rebuild is async and an early
-        // refresh can still see the old applist. forgetUninstalledTitle keeps
-        // the id filtered until the daemon catches up.
-        if (deletedId != 0)
-            forgetUninstalledTitle(deletedId);
-        m_refreshQueued = true;
-        // Give the daemon a beat to finish the record-event rebuild; the local
-        // grid is already updated. AppRecordsChanged will refresh again too.
-        m_deferredRefreshFrames = std::max(m_deferredRefreshFrames, 45);
     } else {
         DebugLog::log("[software-delete] failed rc=0x%08X module=%u description=%u",
                       rc, R_MODULE(rc), R_DESCRIPTION(rc));
@@ -6962,6 +7028,7 @@ void WiiUMenuApp::syncSoftwareDeletion() {
     m_softwareDeleteTitleId = 0;
     m_softwareDeleteTitle.clear();
     m_softwareDeleteClosesGameOptions = false;
+    m_softwareDeleteKeepIcon = false;
 }
 
 void WiiUMenuApp::rematchIconPackTintsToTheme(bool syncSidebar) {
