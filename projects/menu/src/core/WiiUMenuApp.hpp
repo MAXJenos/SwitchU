@@ -1444,6 +1444,7 @@ private:
     std::string m_softwareDeleteTitle;
     bool m_softwareDeleteClosesGameOptions = false;
     bool m_softwareDeleteKeepIcon = false;
+    bool m_giftWrapChangedThisRefresh = false;
     // Titles deleted locally while the daemon catalog may still list them.
     // Filtered out of composeRootPending until a refresh no longer reports them.
     std::unordered_set<std::uint64_t> m_pendingUninstalledIds;

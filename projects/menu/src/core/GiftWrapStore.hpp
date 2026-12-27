@@ -1,10 +1,16 @@
 #pragma once
 
 #include <cstdint>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 namespace switchu::gifts {
+
+struct TitleRecordStamp {
+    std::uint64_t updated = 0;
+    std::uint8_t lastEvent = 0;
+};
 
 // Persists which title IDs HOME has already seen, and which are still wrapped.
 // First catalog seed grandfathers the current library (seen, not gifted) so
@@ -24,8 +30,12 @@ public:
 
     // Diff catalog against seen. First call seeds all as seen (no gifts).
     // Later: brand-new IDs become gifted when wrapNew is true; always marked seen.
+    // records: NS application record stamps; a LocalInstalled event with a
+    // changed stamp re-wraps updated/reinstalled titles (also when wrapNew).
     // Returns true if the store changed.
-    bool noteCatalogTitles(const std::vector<std::uint64_t>& titleIds, bool wrapNew);
+    bool noteCatalogTitles(const std::vector<std::uint64_t>& titleIds, bool wrapNew,
+                           const std::unordered_map<std::uint64_t, TitleRecordStamp>* records = nullptr,
+                           bool* outGiftStateChanged = nullptr);
 
     bool unwrap(std::uint64_t titleId);
     bool unwrapAll();
@@ -37,7 +47,9 @@ public:
 private:
     std::unordered_set<std::uint64_t> m_seen;
     std::unordered_set<std::uint64_t> m_gifted;
+    std::unordered_map<std::uint64_t, TitleRecordStamp> m_records;
     bool m_seeded = false;
+    bool m_recordsPresent = false;
 };
 
 } // namespace switchu::gifts

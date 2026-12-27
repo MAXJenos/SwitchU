@@ -3010,14 +3010,46 @@ void WiiUMenuApp::updateHeroSwitchDirectionFromFocus(nxui::Widget* focused) {
     const float cy = rr.y + rr.height * 0.5f;
     if (m_hasLastHeroFocus && isGameIcon && tid != 0
         && tid != m_lastHeroFocusTitleId) {
-        const float dx = cx - m_lastHeroFocusX;
-        const float dy = cy - m_lastHeroFocusY;
-        if (std::abs(dx) > 1.f || std::abs(dy) > 1.f) {
-            if (std::abs(dx) >= std::abs(dy))
-                m_steamGridDbBackdrop->setHeroSwitchDirection(dx > 0.f ? 1.f : -1.f, 0.f);
-            else
-                m_steamGridDbBackdrop->setHeroSwitchDirection(0.f, dy > 0.f ? 1.f : -1.f);
+        int dirX = 0, dirY = 0;
+        const bool fromChrome = m_lastHeroFocusTitleId == 0;
+        if (fromChrome) {
+            // Returning from top buttons / side rails: follow the actual
+            // navigation direction the cursor is moving this frame.
+            const auto& input = app().input();
+            auto down = [&input](nxui::Button a, nxui::Button b) {
+                return input.isDown(a) || input.isDown(b)
+                    || input.isHeld(a) || input.isHeld(b);
+            };
+            if (down(nxui::Button::DDown, nxui::Button::LStickD)) dirY = 1;
+            else if (down(nxui::Button::DUp, nxui::Button::LStickU)) dirY = -1;
+            else if (down(nxui::Button::DLeft, nxui::Button::LStickL)) dirX = -1;
+            else if (down(nxui::Button::DRight, nxui::Button::LStickR)) dirX = 1;
+            if (dirX == 0 && dirY == 0 && m_grid) {
+                // Chained focus moves can change without a fresh isDown frame.
+                const nxui::Rect gr = m_grid->rect();
+                const bool above = m_lastHeroFocusY < gr.y;
+                const bool below = m_lastHeroFocusY > gr.y + gr.height;
+                const bool left = m_lastHeroFocusX < gr.x;
+                const bool right = m_lastHeroFocusX > gr.x + gr.width;
+                if (above) dirY = 1;          // top bar -> grid: slide down
+                else if (below) dirY = -1;
+                else if (left) dirX = 1;      // side rail -> grid: slide right
+                else if (right) dirX = -1;
+            }
         }
+        if (dirX == 0 && dirY == 0) {
+            const float dx = cx - m_lastHeroFocusX;
+            const float dy = cy - m_lastHeroFocusY;
+            if (std::abs(dx) > 1.f || std::abs(dy) > 1.f) {
+                if (std::abs(dx) >= std::abs(dy))
+                    dirX = dx > 0.f ? 1 : -1;
+                else
+                    dirY = dy > 0.f ? 1 : -1;
+            }
+        }
+        if (dirX != 0 || dirY != 0)
+            m_steamGridDbBackdrop->setHeroSwitchDirection(
+                static_cast<float>(dirX), static_cast<float>(dirY));
     }
     // Non-game chrome (rail, avatar, clock, switch-view, quick settings) is
     // recorded with titleId 0 so returning from it to any game — even the same

@@ -26,6 +26,7 @@
 #ifdef SWITCHU_MENU
 #include "smi_commands.hpp"
 #include <switchu/pctl_honor.hpp>
+#include <switchu/ns_ext.hpp>
 #endif
 #include <cstdio>
 #include <cstdlib>
@@ -11323,6 +11324,7 @@ void WiiUMenuApp::refreshAppList() {
 void WiiUMenuApp::finalizeRefresh() {
     DebugLog::log("[refresh] finalizing (GPU upload)");
     m_asyncRefreshPending = false;
+    m_giftWrapChangedThisRefresh = false;
 
     GridModel refreshedModel;
     IconStreamer refreshedStreamer;
@@ -11333,7 +11335,8 @@ void WiiUMenuApp::finalizeRefresh() {
     }
     DebugLog::log("[refresh] found %d apps", refreshedModel.count());
 
-    if (gridModelsRefreshEquivalent(m_model, refreshedModel)) {
+    if (gridModelsRefreshEquivalent(m_model, refreshedModel)
+        && !m_giftWrapChangedThisRefresh) {
         DebugLog::log("[refresh] unchanged, keeping existing grid");
         m_refreshCooldownFrames = 20;
         if (m_layoutDirty)
@@ -15628,8 +15631,56 @@ int removeEmptySlotPages(std::vector<std::uint64_t>& slots, int perPage) {
 
 } // namespace
 
+#ifdef SWITCHU_MENU
+namespace {
+
+bool queryGiftRecordStamps(
+    std::unordered_map<std::uint64_t, switchu::gifts::TitleRecordStamp>& out) {
+    out.clear();
+    constexpr s32 kChunk = 30;
+    constexpr s32 kMaxRecords = 1024;
+    switchu::ns::ExtApplicationRecord chunk[kChunk] = {};
+    s32 offset = 0;
+    while (offset < kMaxRecords) {
+        s32 readCount = 0;
+        if (R_FAILED(nsListApplicationRecord(
+                reinterpret_cast<NsApplicationRecord*>(chunk),
+                kChunk, offset, &readCount)))
+            return false;
+        if (readCount <= 0)
+            break;
+        const s32 append = std::min(readCount, kMaxRecords - offset);
+        for (s32 i = 0; i < append; ++i) {
+            if (chunk[i].id == 0)
+                continue;
+            switchu::gifts::TitleRecordStamp stamp;
+            stamp.updated = chunk[i].last_updated;
+            stamp.lastEvent = chunk[i].last_event;
+            out[chunk[i].id] = stamp;
+        }
+        offset += readCount;
+        if (readCount < kChunk)
+            break;
+    }
+    return true;
+}
+
+} // namespace
+#endif
+
 void WiiUMenuApp::syncGiftWrapFromCatalog(const std::vector<std::uint64_t>& titleIds) {
-    m_giftStore.noteCatalogTitles(titleIds, m_config.giftWrapNewInstalls);
+    bool giftChanged = false;
+#ifdef SWITCHU_MENU
+    std::unordered_map<std::uint64_t, switchu::gifts::TitleRecordStamp> stamps;
+    const bool haveStamps = queryGiftRecordStamps(stamps);
+    m_giftStore.noteCatalogTitles(titleIds, m_config.giftWrapNewInstalls,
+                                  haveStamps ? &stamps : nullptr, &giftChanged);
+#else
+    m_giftStore.noteCatalogTitles(titleIds, m_config.giftWrapNewInstalls,
+                                  nullptr, &giftChanged);
+#endif
+    if (giftChanged)
+        m_giftWrapChangedThisRefresh = true;
 }
 
 void WiiUMenuApp::setGiftWrapNewInstalls(bool enabled) {
