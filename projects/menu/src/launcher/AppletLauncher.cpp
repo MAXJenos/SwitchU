@@ -240,6 +240,7 @@ void AppletLauncher::launchAlbum()             {}
 void AppletLauncher::launchMiiEditor()         {}
 void AppletLauncher::launchControllerPairing() {}
 void AppletLauncher::launchControllerRemapping() {}
+void AppletLauncher::launchNativeSettings()    {}
 void AppletLauncher::launchNetConnect()        {}
 void AppletLauncher::launchUserPage(AccountUid) {}
 void AppletLauncher::launchUserCreator()       {}
