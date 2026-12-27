@@ -135,8 +135,10 @@ input:focus, select:focus { border-color: #3b82f6; }
   <section id="viewEditor" class="view">
     <div id="editorTop">
       <div id="gameTitle">请选择游戏</div>
-      <div class="sectionLabel" id="stripTitle">当前已修改（0/6）</div>
-      <div id="strip"></div>
+      <div id="stripWrap">
+        <div class="sectionLabel" id="stripTitle">当前已修改（0/6）</div>
+        <div id="strip"></div>
+      </div>
       <div id="kinds"></div>
       <div id="searchRow">
         <input id="query" placeholder="搜索名">
@@ -308,23 +310,55 @@ function connect(){
       try{ layoutB=jcall(SU.ftpReadBase64("config/SwitchU/layout.json")); }catch(e){}
       try{ settingsB=jcall(SU.ftpReadBase64("config/SwitchU/settings.json")); }catch(e){}
       try{ foldersB=jcall(SU.ftpReadBase64("config/SwitchU/folders.json")); }catch(e){}
-      const order=parsePageOrder(layoutB,settingsB,foldersB);
-      state.pageInfo={}; Object.keys(order).forEach(t=>{ state.pageInfo[t]=order[t].page; });
-      const placed=[], rest=[];
-      apps.forEach(a=>{ if(order[a[0]]) placed.push(a); else rest.push(a); });
-      placed.sort((a,b)=>order[a[0]].pos-order[b[0]].pos);
-      apps=placed.concat(rest);
-      state.m=true; state.apps=apps; state.existing={}; state.sel=null; state.selname=""; state.artTid=null; state.gid=0; state.gname="";
+      state.apps=apps;
+      applyLayoutOrder(layoutB,settingsB,foldersB);
+      apps=state.apps;
+      state.m=true; state.existing={}; state.sel=null; state.selname=""; state.artTid=null; state.gid=0; state.gname="";
       state.cands=[]; state.selcand=null; state.candsCache={}; state.thumbCache={}; state.thumbPending={}; state.thumbQueue=[]; state.thumbData={}; state.collapsedPages=null;
       $("connChip").textContent="已连接"; $("connChip").classList.add("on");
       showGames(); renderRows();
       if(!apps.length){ err("已连接，但没有读取到游戏列表"); progIdle(); return; }
       msg("已连接 FTP，"+apps.length+" 个游戏"); scanExisting();
+      startLayoutWatch();
     }catch(e){ state.m=false; $("connChip").textContent="未连接"; $("connChip").classList.remove("on");
       err("连接失败: "+(e.message||e)); progIdle(); try{ alert("连接失败: "+(e.message||e)); }catch(_){} }
   },30);
 }
 function refreshTap(){ if(!state.m){ msg("请先连接 Switch"); openSettings(); return; } scanExisting(); }
+function applyLayoutOrder(layoutB64, settingsB64, foldersB64){
+  const order=parsePageOrder(layoutB64,settingsB64,foldersB64);
+  state.pageInfo={}; Object.keys(order).forEach(t=>{ state.pageInfo[t]=order[t].page; });
+  const placed=[], rest=[];
+  state.apps.forEach(a=>{ if(order[a[0]]) placed.push(a); else rest.push(a); });
+  placed.sort((a,b)=>order[a[0]].pos-order[b[0]].pos);
+  rest.sort((a,b)=>a[1].toLowerCase().localeCompare(b[1].toLowerCase()));
+  state.apps=placed.concat(rest);
+  state.layoutRaw=[layoutB64||"",settingsB64||"",foldersB64||""].join("|");
+}
+function reloadLayoutFromFtp(){
+  if(!state.m) return false;
+  let layoutB="",settingsB="",foldersB="";
+  try{ layoutB=jcall(SU.ftpReadBase64("config/SwitchU/layout.json")); }catch(e){}
+  try{ settingsB=jcall(SU.ftpReadBase64("config/SwitchU/settings.json")); }catch(e){}
+  try{ foldersB=jcall(SU.ftpReadBase64("config/SwitchU/folders.json")); }catch(e){}
+  const raw=[layoutB||"",settingsB||"",foldersB||""].join("|");
+  if(raw===state.layoutRaw) return false;
+  applyLayoutOrder(layoutB,settingsB,foldersB);
+  return true;
+}
+function startLayoutWatch(){
+  if(state.layoutTimer) clearInterval(state.layoutTimer);
+  state.layoutTimer=setInterval(()=>{
+    if(!state.m) return;
+    try{
+      if(reloadLayoutFromFtp()){
+        renderRows();
+        if(state.sel) renderStrip();
+        msg("已同步桌面布局与页码顺序");
+      }
+    }catch(e){}
+  },4000);
+}
 
 function pageTag(tid){ const p=state.pageInfo && state.pageInfo[tid]; return p?("第"+p+"页 · "):""; }
 function badgeText(tid, ks){ return (ks.length ? ("已修改 "+ks.length+"/6") : "未修改"); }
@@ -435,6 +469,7 @@ function existingKinds(tid){
 
 function scanExisting(){
   if(!state.m) return;
+  try{ reloadLayoutFromFtp(); }catch(e){}
   state.scanGen++; const g=state.scanGen; progBusy("正在扫描已修改图片");
   setTimeout(async()=>{
     let dirs;
