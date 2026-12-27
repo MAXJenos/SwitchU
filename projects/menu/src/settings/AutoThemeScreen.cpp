@@ -14,7 +14,7 @@ AutoThemeScreen::AutoThemeScreen()
 
 void AutoThemeScreen::configure(const State& state, std::vector<PresetOption> presets) {
     m_state = state;
-    m_state.mode = std::clamp(m_state.mode, 0, 2);
+    m_state.mode = std::clamp(m_state.mode, 0, 3);
     m_state.dayStartHour = std::clamp(m_state.dayStartHour, 0, 23);
     m_state.nightStartHour = std::clamp(m_state.nightStartHour, 0, 23);
     m_presets = std::move(presets);
@@ -48,6 +48,8 @@ std::string AutoThemeScreen::modeSummary() const {
             if (m_state.geoResolved && !m_state.geoCity.empty())
                 return m_state.geoCity;
             return i18n.tr("autotheme.summary.geo", "Geolocation (IP)");
+        case 3:
+            return i18n.tr("autotheme.summary.native", "Native Switch theme");
         default:
             return i18n.tr("autotheme.summary.off", "Off");
     }
@@ -89,19 +91,22 @@ void AutoThemeScreen::buildTabs() {
             i18n.tr("autotheme.mode_desc",
                     "Off keeps your chosen theme. Manual uses fixed hours. ")
             + i18n.tr("autotheme.mode_desc_geo",
-                      "Geolocation uses your approximate location (needs internet).");
+                      "Geolocation uses your approximate location (needs internet).")
+            + i18n.tr("autotheme.mode_desc_native",
+                      " Native theme follows the console's system Light/Dark setting.");
         it.type = ItemType::Selector;
         it.options = {
             i18n.tr("autotheme.mode_off", "Off"),
             i18n.tr("autotheme.mode_manual", "Manual hours"),
-            i18n.tr("autotheme.mode_geo", "Geolocation (IP)")
+            i18n.tr("autotheme.mode_geo", "Geolocation (IP)"),
+            i18n.tr("autotheme.mode_native", "Native Switch theme")
         };
-        it.intVal = std::clamp(m_state.mode, 0, 2);
+        it.intVal = std::clamp(m_state.mode, 0, 3);
         // Changing the mode reshapes the rest of the window (manual hours vs
         // geolocation info), so request a deferred rebuild — done outside the
         // item iteration in onContentUpdate() to stay safe.
         it.onChange = [this](SettingItem& self) {
-            m_state.mode = std::clamp(self.intVal, 0, 2);
+            m_state.mode = std::clamp(self.intVal, 0, 3);
             notifyChanged();
             requestRebuild();
         };

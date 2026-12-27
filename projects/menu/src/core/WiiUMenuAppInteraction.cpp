@@ -2081,7 +2081,7 @@ bool WiiUMenuApp::focusSideRailTitle(std::uint64_t titleId) {
 
 void WiiUMenuApp::markSuspendedIcon(uint64_t titleId) {
     setSuspendedIconVisuals(titleId);
-    if (titleId != 0)
+    if (titleId != 0 && findTitleIndex(titleId) >= 0)
         focusTitle(titleId);
 
     auto* cur = focusManager().current();

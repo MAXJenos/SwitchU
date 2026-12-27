@@ -620,11 +620,13 @@ SettingsScreen::Tab settings::tabs::SystemTab::build(SettingsScreen& screen) {
             "settings.system.native_theme_desc",
             "直接切换 Switch 系统原生主题（setsys ColorSetId）。");
         it.type = ItemType::Action;
-        it.onChange = [](SettingItem&) {
+        it.onChange = [&screen](SettingItem&) {
             ColorSetId cur = ColorSetId_Light;
             setsysGetColorSetId(&cur);
             ColorSetId next = (cur == ColorSetId_Dark) ? ColorSetId_Light : ColorSetId_Dark;
             setsysSetColorSetId(next);
+            if (screen.m_nativeThemeCb)
+                screen.m_nativeThemeCb(next == ColorSetId_Dark);
         };
         t.items.push_back(std::move(it));
     }

@@ -905,7 +905,8 @@ bool WiiUMenuApp::saveLeaveFrame(nxui::Renderer& ren) {
         return false;
     }
 
-    const LeaveFrameSession session = captureLeaveSession();
+    LeaveFrameSession session = captureLeaveSession();
+    session.openFolderId = 0;
     m_leaveCaptureFocusTitleId = 0;
     m_leaveCaptureLockCursor = false;
     // Keep forced teleport through leave-splash folder restore; splash handoff
@@ -946,11 +947,12 @@ void WiiUMenuApp::restoreLeaveSession() {
     if (!m_leaveSession.valid || !m_grid)
         return;
 
-    const LeaveFrameSession session = m_leaveSession;
+    LeaveFrameSession session = m_leaveSession;
+    session.openFolderId = 0; // never auto-open a folder from cached leave sessions
     m_leaveSession.valid = false;
 
     m_leaveRestoreRailTitleId = 0;
-    if (session.openFolderId != 0 && m_folderStore.find(session.openFolderId)) {
+    if (false && session.openFolderId != 0 && m_folderStore.find(session.openFolderId)) {
         // Do NOT openCapturedFolder here — HUD/header/sidebars/offscreen blur
         // are not built yet. Defer through requestOpenFolder after layers exist
         // so the frosted root capture runs under the leave splash.
@@ -2493,17 +2495,20 @@ void WiiUMenuApp::ensureHomeTitleFocus(std::uint64_t preferredTitleId) {
             && isCurrentFocusableWidget(cur);
     };
 
-    if (preferredTitleId != 0 && focusTitle(preferredTitleId, true) && focusOk())
+    if (preferredTitleId != 0 && findTitleIndex(preferredTitleId) >= 0
+        && focusTitle(preferredTitleId, true) && focusOk())
         return;
 
 #ifdef SWITCHU_MENU
     const std::uint64_t suspended = m_launcher.suspendedTitleId();
-    if (suspended != 0 && focusTitle(suspended, true) && focusOk())
+    if (suspended != 0 && findTitleIndex(suspended) >= 0
+        && focusTitle(suspended, true) && focusOk())
         return;
 #endif
 
     const std::uint64_t recent = mostRecentlyOpenedTitleId();
-    if (recent != 0 && focusTitle(recent, true) && focusOk())
+    if (recent != 0 && findTitleIndex(recent) >= 0
+        && focusTitle(recent, true) && focusOk())
         return;
 
     if (auto* gridCur = m_grid->focusManager().current();
@@ -13943,7 +13948,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
                     (!m_quickSettings || !m_quickSettings->isActive()) &&
                     (!m_themeShop || !m_themeShop->isActive()) &&
                     (!m_dialog || !m_dialog->isActive())) {
-                    if (focusTitle(tid)) {
+                    if (findTitleIndex(tid) >= 0 && focusTitle(tid)) {
                         DebugLog::log("[gamecard] auto-focusing inserted gamecard 0x%016lX",
                                       static_cast<unsigned long>(tid));
                     }

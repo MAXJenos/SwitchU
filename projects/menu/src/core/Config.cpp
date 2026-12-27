@@ -317,7 +317,7 @@ bool AppConfig::load() {
     }
     folderStyle = switchu::folders::normalizeFolderStyle(folderStyle);
 
-    if (autoThemeMode != "off" && autoThemeMode != "manual" && autoThemeMode != "geo")
+    if (autoThemeMode != "off" && autoThemeMode != "manual" && autoThemeMode != "geo" && autoThemeMode != "native")
         autoThemeMode = "off";
     autoThemeDayStartHour = std::clamp(autoThemeDayStartHour, 0, 23);
     autoThemeNightStartHour = std::clamp(autoThemeNightStartHour, 0, 23);
@@ -461,7 +461,7 @@ bool AppConfig::save() const {
     }
     j["themePreset"] = themePreset;
     j["iconPack"] = iconPack.empty() ? "default" : iconPack;
-    j["autoThemeMode"] = (autoThemeMode == "manual" || autoThemeMode == "geo") ? autoThemeMode : "off";
+    j["autoThemeMode"] = (autoThemeMode == "manual" || autoThemeMode == "geo" || autoThemeMode == "native") ? autoThemeMode : "off";
     j["autoThemeDayPreset"] = autoThemeDayPreset;
     j["autoThemeNightPreset"] = autoThemeNightPreset;
     j["autoThemeDayStartHour"] = std::clamp(autoThemeDayStartHour, 0, 23);

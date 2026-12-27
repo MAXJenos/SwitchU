@@ -1,4 +1,5 @@
 #include "services/AutoThemeService.hpp"
+#include <switch.h>
 
 #include <algorithm>
 #include <cmath>
@@ -181,6 +182,7 @@ const DaylightProvider* AutoThemeService::activeProvider() const {
             return &m_manual;
         case AutoThemeMode::Geolocation:
             return &m_geo;
+        case AutoThemeMode::NativeInterface:
         case AutoThemeMode::Off:
         default:
             return nullptr;
@@ -191,14 +193,20 @@ std::optional<std::string> AutoThemeService::evaluate(const CalendarSnapshot& no
     if (m_settings.mode == AutoThemeMode::Off)
         return std::nullopt;
 
-    if (!now.valid)
-        return std::nullopt;
-
-    const DaylightProvider* provider = activeProvider();
-    if (!provider || !provider->available())
-        return std::nullopt;
-
-    const DayPhase phase = provider->phaseFor(now);
+    DayPhase phase = DayPhase::Day;
+    if (m_settings.mode == AutoThemeMode::NativeInterface) {
+        ColorSetId cs = ColorSetId_Light;
+        if (R_FAILED(setsysGetColorSetId(&cs)))
+            return std::nullopt;
+        phase = (cs == ColorSetId_Dark) ? DayPhase::Night : DayPhase::Day;
+    } else {
+        if (!now.valid)
+            return std::nullopt;
+        const DaylightProvider* provider = activeProvider();
+        if (!provider || !provider->available())
+            return std::nullopt;
+        phase = provider->phaseFor(now);
+    }
     if (m_lastPhase && *m_lastPhase == phase)
         return std::nullopt;
 

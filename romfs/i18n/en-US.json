@@ -585,6 +585,7 @@
       "remapping_desc": "Open the system controller button mapping tool.",
       "calibration": "Stick Calibration (Switch System Settings)",
       "calibration_desc": "Open the native Switch System Settings; choose Controllers → Calibrate Control Sticks.",
+      "calibration_hint": "SwitchU replaces the system home menu, so the native Calibrate Control Sticks screen cannot be opened directly. Use Test Input Devices on this page to inspect sticks; for native calibration, reboot to the stock system and calibrate there.",
       "vibration": "Vibration",
       "usb_wired": "Pro Controller Wired Communication",
       "usb_wired_desc": "Allow Pro Controllers over USB or a 2.4 GHz dongle.",
@@ -1757,6 +1758,8 @@
     "mode": "Switching",
     "mode_desc": "Off keeps your chosen theme. Manual uses fixed hours. ",
     "mode_geo": "Geolocation (IP)",
+      "mode_native": "Native Switch theme",
+      "mode_desc_native": " Native theme follows the console's system Light/Dark setting.",
     "mode_manual": "Manual hours",
     "mode_off": "Off",
     "night_starts": "Night Starts At",
@@ -1770,6 +1773,7 @@
     },
     "summary": {
       "geo": "Geolocation (IP)",
+      "native": "Native Switch theme",
       "manual": "Manual hours",
       "off": "Off"
     },

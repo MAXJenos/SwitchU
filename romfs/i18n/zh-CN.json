@@ -585,6 +585,7 @@
       "remapping_desc": "打开系统手柄按键设置工具。",
       "calibration": "摇杆校准（Switch 原生设置）",
       "calibration_desc": "打开 Switch 原生系统设置，在其中选择 手柄 → 校准摇杆。",
+      "calibration_hint": "SwitchU 已替换系统主菜单，无法直接打开 Switch 原生系统设置中的摇杆校准。可先用本页的“测试输入设备”查看摇杆数值；如需原生校准，请重启进入原生系统后操作。",
       "vibration": "振动",
       "usb_wired": "USB 有线通信",
       "usb_wired_desc": "使用 USB 有线模式降低延迟。",
@@ -1603,6 +1604,9 @@
     "mode_off": "关闭",
     "mode_manual": "手动时间",
     "mode_geo": "地理位置（IP）",
+      "mode_native": "原生界面主题",
+      "summary_native": "原生界面主题",
+      "mode_desc_native": "原生界面主题：跟随 Switch 系统原生浅色/深色主题切换。",
     "section": {
       "mode": "模式",
       "schedule": "时间表",

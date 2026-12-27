@@ -723,6 +723,10 @@ void WiiUMenuApp::createSettings() {
         m_navigator.resetToHome();
         scheduleLeaveCapture([this]() { m_launcher.launchControllerRemapping(); });
     });
+    m_settings->onNativeThemeChanged([this](bool dark) {
+        if (ThemePreset* p = findPresetPtr(dark ? "Default Dark" : "Default Light"))
+            activateThemePreset(p, false);
+    });
     m_settings->onNativeSettings([this]() {
         if (m_settings) m_settings->hide();
         m_navigator.resetToHome();
@@ -3278,7 +3282,7 @@ void WiiUMenuApp::createAutoThemeScreen() {
         });
     m_autoThemeScreen->onChanged([this](const AutoThemeScreen::State& st) {
         m_config.autoThemeMode = st.mode == 1 ? "manual"
-                               : (st.mode == 2 ? "geo" : "off");
+                               : (st.mode == 2 ? "geo" : (st.mode == 3 ? "native" : "off"));
         m_config.autoThemeDayPreset = st.dayPreset;
         m_config.autoThemeNightPreset = st.nightPreset;
         m_config.autoThemeDayStartHour = std::clamp(st.dayStartHour, 0, 23);
@@ -3320,7 +3324,8 @@ void WiiUMenuApp::openAutoThemeSettings() {
 
     AutoThemeScreen::State st;
     st.mode = m_config.autoThemeMode == "manual" ? 1
-            : (m_config.autoThemeMode == "geo" ? 2 : 0);
+            : (m_config.autoThemeMode == "geo" ? 2
+            : (m_config.autoThemeMode == "native" ? 3 : 0));
     st.dayPreset = m_config.autoThemeDayPreset;
     st.nightPreset = m_config.autoThemeNightPreset;
     st.dayStartHour = m_config.autoThemeDayStartHour;
@@ -5384,6 +5389,8 @@ void WiiUMenuApp::applyAutoThemeConfig() {
         settings.mode = AutoThemeMode::ManualHours;
     else if (m_config.autoThemeMode == "geo")
         settings.mode = AutoThemeMode::Geolocation;
+    else if (m_config.autoThemeMode == "native")
+        settings.mode = AutoThemeMode::NativeInterface;
     else
         settings.mode = AutoThemeMode::Off;
 

@@ -13,6 +13,7 @@ enum class AutoThemeMode {
     Off,          // feature disabled, manual theme selection stays authoritative
     ManualHours,  // fixed day/night hours configured by the user
     Geolocation,  // IP-based geolocation -> sunrise/sunset (placeholder for now)
+    NativeInterface, // follow the Switch native ColorSetId (Light/Dark)
 };
 
 enum class DayPhase {
