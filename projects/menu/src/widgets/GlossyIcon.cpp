@@ -372,6 +372,10 @@ GlossyIcon::GlossyIcon() {
     setCornerRadius(16.f);
     setPadding(8.f);
     setLiquidGlassEnabled(true);
+    // Do not capture/refract the framebuffer behind each tile: with a custom
+    // wallpaper this glass shader blurred the wallpaper showing through the
+    // transparent icon borders. Frosted inset keeps the glass look sharp.
+    setLiquidGlassShaderEnabled(false);
     setBlurEnabled(false);
 }
 
