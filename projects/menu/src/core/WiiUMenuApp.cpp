@@ -3935,66 +3935,6 @@ void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
         syncGiftWrapFromCatalog(catalogIds);
     }
 
-    // Icon-only entries: software data deleted while keeping the HOME tile as
-    // a non-launchable (black & white, "Not Installed") placeholder. Existing
-    // catalog rows are overridden until the daemon drops them; absent rows are
-    // synthesized so the icon survives reboots/catalog refreshes. A later
-    // reinstall after the catalog had dropped the title restores it normally.
-    if (!m_config.iconOnlyTitles.empty()) {
-        bool configChanged = false;
-        std::vector<std::uint64_t> restoreNormal;
-        for (const auto& kept : m_config.iconOnlyTitles) {
-            const std::uint64_t tid = kept.first;
-            PendingApp* found = nullptr;
-            for (auto& pending : apps) {
-                if (pending.titleId == tid) {
-                    found = &pending;
-                    break;
-                }
-            }
-            if (found) {
-                const uint32_t vf = found->viewFlags;
-                const bool launchable = (vf == 0)
-                    || ((vf & switchu::ns::AppViewFlag_CanLaunch) != 0);
-                if (launchable && m_config.iconOnlyAbsent.count(tid)) {
-                    restoreNormal.push_back(tid);
-                    continue;
-                }
-                found->viewFlags = switchu::ns::AppViewFlag_IsValid;
-                if (!kept.second.empty())
-                    found->title = kept.second;
-            } else {
-                if (m_config.iconOnlyAbsent.insert(tid).second)
-                    configChanged = true;
-                PendingApp placeholder;
-                char hex[17];
-                std::snprintf(hex, sizeof(hex), "%016llX",
-                              static_cast<unsigned long long>(tid));
-                placeholder.id = hex;
-                placeholder.title = kept.second.empty() ? std::string(hex) : kept.second;
-                placeholder.titleId = tid;
-                placeholder.viewFlags = switchu::ns::AppViewFlag_IsValid;
-                placeholder.kind = GridEntryKind::Application;
-                placeholder.userRequired = true;
-                placeholder.startupUserKnown = true;
-                placeholder.startupUserAccount = 1;
-                apps.push_back(std::move(placeholder));
-            }
-        }
-        for (std::uint64_t tid : restoreNormal) {
-            m_config.iconOnlyTitles.erase(tid);
-            m_config.iconOnlyAbsent.erase(tid);
-            configChanged = true;
-            DebugLog::log("[icon-only] title=%016llX reinstalled — restored normal tile",
-                          static_cast<unsigned long long>(tid));
-        }
-        if (configChanged) {
-            if (m_configSaveFuture.valid())
-                m_configSaveFuture.wait();
-            m_configSaveFuture = m_threadPool.submit([cfg = m_config]() { cfg.save(); });
-        }
-    }
-
     m_allApps.clear();
     m_allApps.reserve(apps.size());
     for (const auto& pending : apps) {
@@ -4840,7 +4780,7 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeDisplayIcon(const AppEntry& entry) 
                 icon->setGridSpan(entry.widgetColumns, entry.widgetRows);
         }
     }
-    if (!icon && entry.titleId != 0) {
+    if (!icon && entry.titleId != 0 && m_usingHomeReturnIcons) {
         auto stashed = m_homeReturnIcons.find(entry.titleId);
         if (stashed != m_homeReturnIcons.end() && stashed->second) {
             icon = stashed->second;
@@ -8289,7 +8229,9 @@ void WiiUMenuApp::finishCloseFolder(std::uint32_t oldId, bool preserveEditMode) 
     if (m_pageIndicator)
         m_pageIndicator->clearActiveColor();
     m_grid->setRect(homeGridRect());
+    m_usingHomeReturnIcons = true;
     applyDisplayModel(buildRootFolderModel(), folderTitleId(oldId), false, {}, true);
+    m_usingHomeReturnIcons = false;
     m_homeReturnIcons.clear();
     configureDynamicLineNavigation();
     syncPageIndicator();
@@ -8645,10 +8587,15 @@ nxui::Texture* WiiUMenuApp::folderCoverTexture(std::uint64_t titleId,
     auto it = m_folderCoverCache.find(titleId);
     if (it != m_folderCoverCache.end()
         && it->second.preferPoster == preferPoster) {
-        if (it->second.missing)
-            return nullptr;
-        if (it->second.texture)
+        if (it->second.missing) {
+            if (it->second.retryAfter.time_since_epoch().count() == 0
+                || std::chrono::steady_clock::now() < it->second.retryAfter)
+                return nullptr;
+            // Cooldown elapsed: retry the load (e.g. SD was busy earlier).
+            m_folderCoverCache.erase(it);
+        } else if (it->second.texture) {
             return it->second.texture.get();
+        }
     }
     // Layout toggles ask for covers on the morph frame. A miss there would mean
     // an icon-data read plus decode and upload inside that one frame; the
@@ -8672,7 +8619,7 @@ nxui::Texture* WiiUMenuApp::folderCoverTexture(std::uint64_t titleId,
                     && upTex->valid()) {
                     nxui::Texture* uploaded = upTex.get();
                     m_folderCoverCache[titleId] =
-                        FolderCoverCacheEntry{std::move(upTex), preferPoster, false};
+                        FolderCoverCacheEntry{std::move(upTex), preferPoster, false, {}};
                     return uploaded;
                 }
             }
@@ -8689,16 +8636,17 @@ nxui::Texture* WiiUMenuApp::folderCoverTexture(std::uint64_t titleId,
         !tex->loadFromMemory(app().gpu(), app().renderer(), data.data(), data.size(),
                              maxSide) ||
         !tex->valid()) {
-        // Remember the miss so the outward fill does not re-stat/decode the
-        // same title every frame on slow SD (#251). App-list refresh clears
-        // m_folderCoverCache and can try again.
+        // Remember the miss with a short cooldown so the outward fill does not
+        // re-stat/decode every frame, but transient SD failures recover.
         m_folderCoverCache[titleId] =
-            FolderCoverCacheEntry{nullptr, preferPoster, true};
+            FolderCoverCacheEntry{nullptr, preferPoster, true,
+                                  std::chrono::steady_clock::now() +
+                                      std::chrono::seconds(2)};
         return nullptr;
     }
     nxui::Texture* raw = tex.get();
     m_folderCoverCache[titleId] =
-        FolderCoverCacheEntry{std::move(tex), preferPoster, false};
+        FolderCoverCacheEntry{std::move(tex), preferPoster, false, {}};
     // A prefetch still in flight for this id is now redundant; drop our handle
     // (the worker's reference frees the pixels when it finishes).
     m_folderCoverPrefetch.erase(titleId);
@@ -9622,7 +9570,7 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
                 icon->setFolderCoverTexture(face);
                 icon->setFolderCoverIsPoster(preferPosterFace && face != nullptr);
                 icon->setPosterFrame(preferPosterFace && face != nullptr);
-                if (face || allowColdLoad || faceId == 0)
+                if (face || faceId == 0)
                     markFolderCoverFilled(i);
             };
 
@@ -9847,7 +9795,7 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
         icon->setFolderCoverTexture(coverTex);
         // Deferred art stays queued for the incremental fill; a cold load that
         // failed gives up instead of retrying the same read every frame.
-        if (coverTex || allowColdLoad || !styleAllowsCover || coverId == 0)
+        if (coverTex || !styleAllowsCover || coverId == 0)
             markFolderCoverFilled(i);
     }
 }

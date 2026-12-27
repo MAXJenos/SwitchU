@@ -692,7 +692,7 @@ void WiiUMenuApp::createSettings() {
         applySteamGridDbHeroPresentation();
     });
     m_settings->onSteamGridDbHeroSwitchEffectChange([this](int effect) {
-        m_config.heroSwitchEffect = std::clamp(effect, 0, 4);
+        m_config.heroSwitchEffect = std::clamp(effect, 0, 9);
         m_config.save();
         applySteamGridDbHeroPresentation();
     });
@@ -2975,7 +2975,7 @@ void WiiUMenuApp::applySteamGridDbHeroPresentation() {
     m_steamGridDbBackdrop->setGridHeroMaskOpacity(
         static_cast<float>(std::clamp(m_config.steamGridDbHeroGridMask, 0, 100)) / 100.f);
     m_steamGridDbBackdrop->setHeroSwitchEffect(
-        std::clamp(m_config.heroSwitchEffect, 0, 4));
+        std::clamp(m_config.heroSwitchEffect, 0, 9));
 }
 
 bool WiiUMenuApp::steamGridDbArtworkAllowedHere() const {
@@ -6871,20 +6871,6 @@ void WiiUMenuApp::startSoftwareDeletion(uint64_t titleId, const std::string& tit
         return;
     }
 
-    // Icon-only placeholder: "delete" simply removes the kept tile.
-    if (!keepIcon && titleId != 0 && m_config.iconOnlyTitles.count(titleId) > 0) {
-        m_config.iconOnlyTitles.erase(titleId);
-        m_config.iconOnlyAbsent.erase(titleId);
-        if (m_configSaveFuture.valid())
-            m_configSaveFuture.wait();
-        m_configSaveFuture = m_threadPool.submit([cfg = m_config]() { cfg.save(); });
-        switchu::control_cache::remove(titleId);
-        if (closeGameOptionsOnSuccess && m_gameOptions)
-            m_gameOptions->hide();
-        forgetUninstalledTitle(titleId);
-        return;
-    }
-
     auto& i18n = nxui::I18n::instance();
     m_softwareDeleteTitleId = titleId;
     m_softwareDeleteTitle = title;
@@ -6910,8 +6896,13 @@ void WiiUMenuApp::startSoftwareDeletion(uint64_t titleId, const std::string& tit
     DebugLog::log("[software-delete] queued title=%016llX",
                   static_cast<unsigned long long>(titleId));
     m_softwareDeleteResult = MAKERESULT(Module_Libnx, LibnxError_BadInput);
-    m_softwareDeleteFuture = m_threadPool.submit([this, titleId]() {
-        m_softwareDeleteResult = nsDeleteApplicationCompletely(titleId);
+    m_softwareDeleteFuture = m_threadPool.submit([this, titleId, keepIcon]() {
+        // keepIcon = official "Clear Data" path: delete only the application
+        // content entity, keeping the NS application record / HOME icon and
+        // save data. Full uninstall removes the record/icon as well.
+        m_softwareDeleteResult = keepIcon
+            ? nsDeleteApplicationEntity(titleId)
+            : nsDeleteApplicationCompletely(titleId);
     });
 }
 
@@ -6941,13 +6932,10 @@ void WiiUMenuApp::syncSoftwareDeletion() {
         const std::uint64_t deletedId = m_softwareDeleteTitleId;
         const std::string deletedTitle = m_softwareDeleteTitle;
         if (m_softwareDeleteKeepIcon && deletedId != 0) {
-            // Keep the HOME tile + artwork + folders/layout + control_cache
-            // (icon/meta), but mark the entry as an uninstalled placeholder.
-            m_config.iconOnlyTitles[deletedId] = deletedTitle;
-            m_config.iconOnlyAbsent.erase(deletedId);
-            if (m_configSaveFuture.valid())
-                m_configSaveFuture.wait();
-            m_configSaveFuture = m_threadPool.submit([cfg = m_config]() { cfg.save(); });
+            // Official Clear Data: content entity deleted, NS application
+            // record/icon kept. Keep HOME tile, artwork, layout/folders and
+            // control_cache; mark the local entry non-launchable until the
+            // next catalog refresh reports the new view flags.
             m_giftStore.unwrap(deletedId);
             bool updated = false;
             for (auto& app : m_allApps) {

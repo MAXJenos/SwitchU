@@ -107,7 +107,7 @@ public:
         m_steamGridDbHeroSwitchEffectCb = std::move(cb);
     }
     void setHeroSwitchEffectState(int effect) {
-        m_steamGridDbHeroSwitchEffect = std::clamp(effect, 0, 4);
+        m_steamGridDbHeroSwitchEffect = std::clamp(effect, 0, 9);
     }
     void onSteamGridDbHeroBlurPreviewChange(BoolCb cb) {
         m_steamGridDbHeroBlurPreviewCb = std::move(cb);

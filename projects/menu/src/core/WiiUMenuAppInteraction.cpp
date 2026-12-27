@@ -1828,9 +1828,23 @@ bool WiiUMenuApp::moveFocusedIcon(nxui::FocusDirection dir) {
 }
 
 void WiiUMenuApp::wireFocusCallback() {
-    focusManager().onFocusChanged([this](nxui::Widget*, nxui::Widget* cur) {
+    focusManager().onFocusChanged([this](nxui::Widget* prev, nxui::Widget* cur) {
         updateCursor();
         announceFocusedWidget(cur);
+
+        // Cursor-relative slide direction for hero transitions (effect 7).
+        if (m_steamGridDbBackdrop && prev && cur && prev != cur) {
+            const nxui::Rect pr = prev->focusRect();
+            const nxui::Rect cr = cur->focusRect();
+            const float dx = (cr.x + cr.width * 0.5f) - (pr.x + pr.width * 0.5f);
+            const float dy = (cr.y + cr.height * 0.5f) - (pr.y + pr.height * 0.5f);
+            if (std::abs(dx) > 1.f || std::abs(dy) > 1.f) {
+                if (std::abs(dx) >= std::abs(dy))
+                    m_steamGridDbBackdrop->setHeroSwitchDirection(dx > 0.f ? 1.f : -1.f, 0.f);
+                else
+                    m_steamGridDbBackdrop->setHeroSwitchDirection(0.f, dy > 0.f ? 1.f : -1.f);
+            }
+        }
 
         if ((m_contextMenu && m_contextMenu->isActive()) ||
             (m_dialog && m_dialog->isActive()) ||
@@ -4738,7 +4752,7 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon, bool preferArtworkTab) {
         : i18n.tr("game.publisher_unknown", "Unknown publisher");
     game.icon = icon->texture();
     game.gameCard = icon->isGameCard();
-    game.iconOnly = m_config.iconOnlyTitles.count(titleId) > 0;
+    game.iconOnly = !game.gameCard && icon->isNotLaunchable();
     game.suspended = m_launcher.isAppSuspended(titleId);
     game.canMove = m_openFolderId == 0;
     // Tile Size only applies on the HOME grid — folders force 1×1 slots, and
@@ -4895,7 +4909,13 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon, bool preferArtworkTab) {
     });
     m_gameOptions->onDeleteSoftware([this, titleId, title]() {
         auto& localI18n = nxui::I18n::instance();
-        const bool iconOnly = m_config.iconOnlyTitles.count(titleId) > 0;
+        bool iconOnly = false;
+        for (const auto& app : m_allApps) {
+            if (app.titleId == titleId) {
+                iconOnly = !app.isGameCard() && !app.isLaunchable();
+                break;
+            }
+        }
         m_dialogReturnFocus = m_gameOptions.get();
         m_dialog->show(
             iconOnly

@@ -1129,6 +1129,8 @@ private:
         bool preferPoster = false;
         // Cold load found no usable bytes — do not retry every fill frame (#251).
         bool missing = false;
+        // Transient SD busy/failure cooldown: allow a retry after this time.
+        std::chrono::steady_clock::time_point retryAfter{};
     };
     std::unordered_map<std::uint64_t, FolderCoverCacheEntry> m_folderCoverCache;
     // Custom folder posters decoded on a worker so the one-folder-per-frame
@@ -1230,6 +1232,7 @@ private:
     // Root HOME icons stashed while a folder is open, restored on close so
     // icon textures/focus do not need to reload/re-decode.
     std::unordered_map<std::uint64_t, std::shared_ptr<GlossyIcon>> m_homeReturnIcons;
+    bool m_usingHomeReturnIcons = false;
     std::uint64_t m_folderOpenFocusTitleId = 0;
     /// Leave-splash folder restore deferred until HUD/layers exist (frosted capture).
     std::uint32_t m_leaveRestoreFolderId = 0;

@@ -328,6 +328,37 @@ void AppListLoader::fetchApps(std::vector<PendingApp>& output, bool prefetchIcon
 }
 
 
+#ifdef SWITCHU_MENU
+namespace {
+// Last-resort icon source: read the title's icon straight from NS storage
+// (same official control data the daemon uses). Recovers from missing/stale
+// control_cache icons so folder covers and reloaded tiles never stick on the
+// loading spinner forever, then refreshes the on-disk cache.
+std::vector<uint8_t> loadControlDataIconFallback(uint64_t titleId) {
+    std::vector<uint8_t> out;
+    auto* data = new NsApplicationControlData();
+    if (!data)
+        return out;
+    size_t size = 0;
+    const Result rc = nsGetApplicationControlData(
+        NsApplicationControlSource_Storage, titleId, data, sizeof(*data), &size);
+    if (R_SUCCEEDED(rc) && size > sizeof(NacpStruct)) {
+        const size_t iconSize = std::min<size_t>(size - sizeof(NacpStruct),
+                                                 sizeof(*data) - sizeof(NacpStruct));
+        if (iconSize > 0) {
+            const auto* icon = reinterpret_cast<const uint8_t*>(data->icon);
+            if (icon) {
+                out.assign(icon, icon + iconSize);
+                switchu::control_cache::writeIcon(titleId, out.data(), out.size());
+            }
+        }
+    }
+    delete data;
+    return out;
+}
+} // namespace
+#endif
+
 std::vector<uint8_t> AppListLoader::loadIconData(uint64_t titleId, bool preferPoster,
                                                  int cols, int rows) {
     std::vector<uint8_t> iconData;
@@ -336,12 +367,16 @@ std::vector<uint8_t> AppListLoader::loadIconData(uint64_t titleId, bool preferPo
 
 #ifdef SWITCHU_MENU
     auto readFile = [](const std::string& path, std::vector<uint8_t>& out) -> bool {
-        std::ifstream custom(path, std::ios::binary);
-        if (!custom.is_open())
-            return false;
-        out.assign(std::istreambuf_iterator<char>(custom),
-                   std::istreambuf_iterator<char>());
-        return !out.empty();
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            std::ifstream custom(path, std::ios::binary);
+            if (!custom.is_open())
+                return false;
+            out.assign(std::istreambuf_iterator<char>(custom),
+                       std::istreambuf_iterator<char>());
+            if (!out.empty())
+                return true;
+        }
+        return false;
     };
     if (preferPoster && readFile(SteamGridDbManager::posterPath(titleId), iconData))
         return iconData;
@@ -355,6 +390,8 @@ std::vector<uint8_t> AppListLoader::loadIconData(uint64_t titleId, bool preferPo
     if (readFile(SteamGridDbManager::iconPath(titleId), iconData))
         return iconData;
     iconData = switchu::control_cache::readIcon(titleId);
+    if (iconData.empty())
+        iconData = loadControlDataIconFallback(titleId);
 #endif
 
     return iconData;

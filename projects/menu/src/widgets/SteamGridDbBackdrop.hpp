@@ -32,10 +32,16 @@ public:
     void setGridHeroMaskOpacity(float opacity) {
         m_gridHeroMaskOpacity = std::clamp(opacity, 0.f, 1.f);
     }
-    // Wide hero ↔ normal hero switch transition: 0 fade, 1 zoom+fade,
-    // 2 instant switch, 3 slide left, 4 slide up.
+    // Wide hero ↔ normal hero switch transition:
+    // 0 fade, 1 zoom in, 2 instant, 3 slide left, 4 slide up, 5 slide right,
+    // 6 slide down, 7 slide following cursor direction, 8 shrink-in, 9 elastic.
     void setHeroSwitchEffect(int effect) {
-        m_heroSwitchEffect = std::clamp(effect, 0, 4);
+        m_heroSwitchEffect = std::clamp(effect, 0, 9);
+    }
+    // Focus movement direction (+x right, +y down) for effect 7.
+    void setHeroSwitchDirection(float dx, float dy) {
+        m_switchDirX = dx;
+        m_switchDirY = dy;
     }
     // Drops every artwork cache (uploaded sets, decoded images and the list of
     // titles known to have none) so the next showTitle() re-reads the card.
@@ -193,6 +199,8 @@ private:
     int m_heroBlur = 0;
     float m_gridHeroMaskOpacity = 0.76f;
     int m_heroSwitchEffect = 0;
+    float m_switchDirX = 0.f;
+    float m_switchDirY = 0.f;
     // Alternate hero variant (widehero ↔ hero) prefetched once per request so
     // the first switch while the cursor stays on the same game is instant.
     std::uint64_t m_altHeroWarmCheckedGen = ~std::uint64_t{0};

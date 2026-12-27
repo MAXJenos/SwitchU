@@ -238,15 +238,20 @@ SettingsScreen::Tab settings::tabs::SteamGridDbTab::build(SettingsScreen& screen
         i18n.tr("settings.steamgriddb.hero_switch_zoom", "缩放淡入"),
         i18n.tr("settings.steamgriddb.hero_switch_instant", "直接切换"),
         i18n.tr("settings.steamgriddb.hero_switch_slide_left", "向左滑动"),
-        i18n.tr("settings.steamgriddb.hero_switch_slide_up", "向上滑动")
+        i18n.tr("settings.steamgriddb.hero_switch_slide_up", "向上滑动"),
+        i18n.tr("settings.steamgriddb.hero_switch_slide_right", "向右滑动"),
+        i18n.tr("settings.steamgriddb.hero_switch_slide_down", "向下滑动"),
+        i18n.tr("settings.steamgriddb.hero_switch_follow", "跟随光标平移"),
+        i18n.tr("settings.steamgriddb.hero_switch_zoom_small", "缩小淡入"),
+        i18n.tr("settings.steamgriddb.hero_switch_elastic", "弹性缩放")
     };
-    switchEffect.intVal = std::clamp(screen.m_steamGridDbHeroSwitchEffect, 0, 4);
+    switchEffect.intVal = std::clamp(screen.m_steamGridDbHeroSwitchEffect, 0, 9);
     switchEffect.indentLevel = 1;
     switchEffect.enabled = screen.m_steamGridDbEnabled && screen.m_steamGridDbHeroQuality != 0;
     switchEffect.onChange = [&screen](SettingItem& self) {
         if (!screen.m_steamGridDbEnabled)
             return;
-        screen.m_steamGridDbHeroSwitchEffect = std::clamp(self.intVal, 0, 4);
+        screen.m_steamGridDbHeroSwitchEffect = std::clamp(self.intVal, 0, 9);
         if (screen.m_steamGridDbHeroSwitchEffectCb)
             screen.m_steamGridDbHeroSwitchEffectCb(screen.m_steamGridDbHeroSwitchEffect);
     };

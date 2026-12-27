@@ -117,7 +117,8 @@ struct AppConfig {
     // hero backdrop. 76 matches the historical 24% hero alpha.
     int   steamGridDbHeroGridMask = 76;
     // Transition when the hero source switches (wide hero ↔ normal hero):
-    // 0 = crossfade, 1 = zoom + fade, 2 = instant, 3 = slide left, 4 = slide up.
+    // 0 fade, 1 zoom in, 2 instant, 3 slide left, 4 slide up, 5 slide right,
+    // 6 slide down, 7 follow cursor direction, 8 shrink-in, 9 elastic.
     int   heroSwitchEffect = 0;
     // Missing-art scan kind checklist (Settings → SteamGridDB).
     bool  steamGridDbScanHeroes = true;
@@ -207,12 +208,6 @@ struct AppConfig {
     }
     std::vector<std::pair<std::uint64_t, std::uint64_t>> lastOpened;
     std::uint64_t lastOpenedSequence = 0;
-    // Games whose software data was deleted while keeping the HOME icon tile
-    // ("delete data, keep icon"). titleId -> display name.
-    std::unordered_map<std::uint64_t, std::string> iconOnlyTitles;
-    // titleIds that disappeared from the installed catalog at least once while
-    // icon-only (lets a later reinstall restore a normal launchable entry).
-    std::unordered_set<std::uint64_t> iconOnlyAbsent;
 
     std::uint64_t lastOpenedAt(std::uint64_t titleId) const {
         for (const auto& entry : lastOpened)

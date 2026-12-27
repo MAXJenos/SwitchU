@@ -303,7 +303,7 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
     // Folder override / fallback: the hero source is unchanged. Never
     // crossfade or re-decode it — that flashes the same backdrop. Snap to the
     // buffer that already holds this hero and only refresh the logo.
-    if (!forceReload && !sameTitleSourceChanged && heroTitleId != 0) {
+    if (!forceReload && !sameTitleSourceChanged && heroTitleId == m_requestedTitleId) {
         int heroSet = -1;
         for (int i = 0; i < static_cast<int>(m_sets.size()); ++i) {
             const auto& set = m_sets[static_cast<std::size_t>(i)];
@@ -837,10 +837,13 @@ void SteamGridDbBackdrop::beginCrossfade(int nextSet, std::uint64_t titleId) {
         m_artworkOpacity.setImmediate(1.f);
         return;
     }
-    const bool slide = (m_heroSwitchEffect == 3 || m_heroSwitchEffect == 4);
-    const float dur = slide ? 0.85f : 0.90f;
+    const bool slide = (m_heroSwitchEffect >= 3 && m_heroSwitchEffect <= 7);
+    const bool elastic = (m_heroSwitchEffect == 9);
+    const float dur = slide ? 0.85f : (elastic ? 0.95f : 0.90f);
     m_fade.setImmediate(0.f);
-    m_fade.set(1.f, dur, slide ? nxui::Easing::inOutCubic : nxui::Easing::outCubic);
+    m_fade.set(1.f, dur,
+               elastic ? nxui::Easing::linear
+                       : (slide ? nxui::Easing::inOutCubic : nxui::Easing::outCubic));
     m_artworkOpacity.set(1.f, 0.30f, nxui::Easing::outCubic);
 }
 
@@ -1174,13 +1177,30 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
                                * opacity();
     const auto& previous = m_sets[1 - m_current];
     const auto& current = m_sets[m_current];
+    // Resolve slide direction. +dx = cursor moved right -> content slides left.
+    float slideX = 0.f, slideY = 0.f;
+    switch (m_heroSwitchEffect) {
+        case 3: slideX = 1.f; break;   // slide left (old out left, new from right)
+        case 4: slideY = 1.f; break;   // slide up (old out up, new from bottom)
+        case 5: slideX = -1.f; break;  // slide right (old out right, new from left)
+        case 6: slideY = -1.f; break;  // slide down (old out down, new from top)
+        case 7: {
+            if (std::abs(m_switchDirX) >= std::abs(m_switchDirY)) {
+                if (m_switchDirX > 0.001f) slideX = 1.f;
+                else if (m_switchDirX < -0.001f) slideX = -1.f;
+                else slideX = 1.f;
+            } else {
+                slideY = (m_switchDirY > 0.f) ? 1.f : -1.f;
+            }
+            break;
+        }
+        default: break;
+    }
+    const bool sliding = (slideX != 0.f || slideY != 0.f);
     if (m_showPreviousDuringCrossfade) {
-        if (m_heroSwitchEffect == 3) {
-            // Slide left: old moves out to the left, new enters from the right.
-            drawSet(renderer, previous, artworkOpacity, 1.f, -t, 0.f);
-        } else if (m_heroSwitchEffect == 4) {
-            // Slide up: old moves out upward, new enters from the bottom.
-            drawSet(renderer, previous, artworkOpacity, 1.f, 0.f, -t);
+        if (sliding) {
+            drawSet(renderer, previous, artworkOpacity, 1.f,
+                    -slideX * t, -slideY * t);
         } else {
             drawSet(renderer, previous, (1.f - t) * artworkOpacity, 1.f);
         }
@@ -1189,14 +1209,18 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
     float dxFrac = 0.f;
     float dyFrac = 0.f;
     float curAlpha = t * artworkOpacity;
-    if (m_heroSwitchEffect == 1) {
+    if (sliding) {
+        dxFrac = slideX * (1.f - t);
+        dyFrac = slideY * (1.f - t);
+        curAlpha = artworkOpacity;
+    } else if (m_heroSwitchEffect == 1) {
         scale = 1.f + 0.12f * (1.f - t);
-    } else if (m_heroSwitchEffect == 3) {
-        dxFrac = 1.f - t;
-        curAlpha = artworkOpacity;
-    } else if (m_heroSwitchEffect == 4) {
-        dyFrac = 1.f - t;
-        curAlpha = artworkOpacity;
+    } else if (m_heroSwitchEffect == 8) {
+        scale = 0.86f + 0.14f * t;
+    } else if (m_heroSwitchEffect == 9) {
+        const float e = nxui::Easing::outBack(t);
+        scale = 0.72f + 0.28f * e;
+        curAlpha = artworkOpacity * std::min(1.f, t * 1.5f);
     }
     drawSet(renderer, current, curAlpha, scale, dxFrac, dyFrac);
 }

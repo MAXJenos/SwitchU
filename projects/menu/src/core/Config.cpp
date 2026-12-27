@@ -174,7 +174,7 @@ bool AppConfig::load() {
     readJsonOpt(j, "steamGridDbHeroGridMask", steamGridDbHeroGridMask);
     steamGridDbHeroGridMask = std::clamp(steamGridDbHeroGridMask, 0, 100);
     readJsonOpt(j, "heroSwitchEffect", heroSwitchEffect);
-    heroSwitchEffect = std::clamp(heroSwitchEffect, 0, 4);
+    heroSwitchEffect = std::clamp(heroSwitchEffect, 0, 9);
     readJsonOpt(j, "steamGridDbScanHeroes", steamGridDbScanHeroes);
     readJsonOpt(j, "steamGridDbScanLogos", steamGridDbScanLogos);
     readJsonOpt(j, "steamGridDbScanPosters", steamGridDbScanPosters);
@@ -262,23 +262,6 @@ bool AppConfig::load() {
             const auto titleId = std::strtoull(key.c_str(), nullptr, 16);
             if (titleId != 0)
                 lastOpened.emplace_back(titleId, value.get<std::uint64_t>());
-        }
-    }
-    iconOnlyTitles.clear();
-    if (auto it = j.find("iconOnlyTitles"); it != j.end() && it->is_object()) {
-        for (auto& [key, value] : it->items()) {
-            const auto tid = std::strtoull(key.c_str(), nullptr, 16);
-            if (tid != 0 && value.is_string())
-                iconOnlyTitles[tid] = value.get<std::string>();
-        }
-    }
-    iconOnlyAbsent.clear();
-    if (auto it = j.find("iconOnlyAbsent"); it != j.end() && it->is_array()) {
-        for (const auto& value : *it) {
-            if (!value.is_string()) continue;
-            const auto tid = std::strtoull(value.get<std::string>().c_str(), nullptr, 16);
-            if (tid != 0)
-                iconOnlyAbsent.insert(tid);
         }
     }
     readJsonOpt(j, "themePreset", themePreset);
@@ -433,7 +416,7 @@ bool AppConfig::save() const {
     j["steamGridDbHeroBlur"] = std::clamp(steamGridDbHeroBlur, 0, 100);
     j["steamGridDbHeroBlurSteps"] = 100;
     j["steamGridDbHeroGridMask"] = std::clamp(steamGridDbHeroGridMask, 0, 100);
-    j["heroSwitchEffect"] = std::clamp(heroSwitchEffect, 0, 4);
+    j["heroSwitchEffect"] = std::clamp(heroSwitchEffect, 0, 9);
     j["steamGridDbScanHeroes"] = steamGridDbScanHeroes;
     j["steamGridDbScanLogos"] = steamGridDbScanLogos;
     j["steamGridDbScanPosters"] = steamGridDbScanPosters;
@@ -487,28 +470,6 @@ bool AppConfig::save() const {
             opened[key] = entry.second;
         }
         j["lastOpened"] = std::move(opened);
-    }
-    {
-        nlohmann::json kept = nlohmann::json::object();
-        char key[17];
-        for (const auto& entry : iconOnlyTitles) {
-            std::snprintf(key, sizeof(key), "%016llX",
-                          static_cast<unsigned long long>(entry.first));
-            kept[key] = entry.second;
-        }
-        j["iconOnlyTitles"] = std::move(kept);
-    }
-    {
-        std::vector<std::uint64_t> sorted(iconOnlyAbsent.begin(), iconOnlyAbsent.end());
-        std::sort(sorted.begin(), sorted.end());
-        nlohmann::json arr = nlohmann::json::array();
-        char key[17];
-        for (std::uint64_t tid : sorted) {
-            std::snprintf(key, sizeof(key), "%016llX",
-                          static_cast<unsigned long long>(tid));
-            arr.push_back(key);
-        }
-        j["iconOnlyAbsent"] = std::move(arr);
     }
     j["themePreset"] = themePreset;
     j["iconPack"] = iconPack.empty() ? "default" : iconPack;

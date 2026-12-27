@@ -318,7 +318,7 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
     // Style None used to ignore the covers toggle (always painted attached art).
     // Respect showCover like other non-Classic styles so "covers off" is real.
     const bool useCover = hasArt && (
-        (style != kFolderStyleClassic && folderShouldShowCover(style, args.showCover))
+        folderShouldShowCover(style, args.showCover)
         || (poster && (cover || livePeekGrid || peekComposite))
         || livePeekGrid
         || customFolderFace);

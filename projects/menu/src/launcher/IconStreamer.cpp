@@ -330,6 +330,18 @@ void IconStreamer::reconcileCatalog(IconStreamer&& catalog) {
     }
 }
 
+bool IconStreamer::isFailedTitle(uint64_t titleId) const {
+    const auto it = m_failedTitleIds.find(titleId);
+    if (it == m_failedTitleIds.end())
+        return false;
+    return std::chrono::steady_clock::now() < it->second;
+}
+
+void IconStreamer::markFailedTitle(uint64_t titleId) {
+    m_failedTitleIds[titleId] =
+        std::chrono::steady_clock::now() + std::chrono::seconds(2);
+}
+
 bool IconStreamer::hasData(int index) const {
     if (index < 0 || index >= (int)m_appToSlot.size())
         return false;
@@ -368,8 +380,7 @@ bool IconStreamer::needsVisibleLoads(int currentPage, int iconsPerPage) const {
         if (i < 0 || i >= totalApps)
             return false;
         const uint64_t titleId = i < (int)m_titleIds.size() ? m_titleIds[(size_t)i] : 0;
-        const bool failed = std::find(m_failedTitleIds.begin(), m_failedTitleIds.end(), titleId)
-            != m_failedTitleIds.end();
+        const bool failed = isFailedTitle(titleId);
         const bool pending = std::any_of(
             m_pendingDecodes.begin(), m_pendingDecodes.end(),
             [titleId](const PendingDecode& decode) { return decode.titleId == titleId; });
@@ -729,8 +740,11 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
                 }
             }
         }
-        if (slotIdx < 0)
+        if (slotIdx < 0) {
+            if (i < (int)allIcons.size() && allIcons[i])
+                allIcons[i]->setTexture(nullptr);
             return;
+        }
 
         bool validSlot = slotIdx < (int)m_pool.size() &&
                          m_pool[slotIdx] &&
@@ -740,6 +754,14 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
             if (i < (int)allIcons.size())
                 allIcons[i]->setTexture(&m_pool[slotIdx]->texture);
         } else {
+            if (slotIdx >= 0 && slotIdx < (int)m_pool.size() && m_pool[slotIdx]) {
+                m_pool[slotIdx]->appIndex = -1;
+                if (m_pool[slotIdx]->titleId == 0
+                    && i < (int)m_titleIds.size())
+                    m_pool[slotIdx]->titleId = m_titleIds[(size_t)i];
+                if (!m_pool[slotIdx]->texture.valid())
+                    m_pool[slotIdx]->titleId = 0;
+            }
             m_appToSlot[i] = -1;
             if (i < (int)allIcons.size())
                 allIcons[i]->setTexture(nullptr);
@@ -823,7 +845,7 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
         if (state->cancelled.load())
             return true;
         if (state->failed || state->decoded.rgba.empty()) {
-            m_failedTitleIds.push_back(titleId);
+            markFailedTitle(titleId);
             DebugLog::log("[streamer] decode failed title=0x%016lX",
                           static_cast<unsigned long>(titleId));
             return true;
@@ -861,7 +883,7 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
             slot.titleId = 0;
             m_appToSlot[(size_t)appIndex] = -1;
             m_freeSlots.push_back(poolIdx);
-            m_failedTitleIds.push_back(titleId);
+            markFailedTitle(titleId);
             DebugLog::log("[streamer] upload failed title=0x%016lX app=%d",
                           static_cast<unsigned long>(titleId), appIndex);
         }
@@ -970,8 +992,7 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
             continue;
 
         const uint64_t titleId = m_titleIds[(size_t)appIndex];
-        const bool failed = std::find(m_failedTitleIds.begin(), m_failedTitleIds.end(), titleId)
-            != m_failedTitleIds.end();
+        const bool failed = isFailedTitle(titleId);
         const bool pending = std::any_of(
             m_pendingDecodes.begin(), m_pendingDecodes.end(),
             [titleId](const PendingDecode& decode) { return decode.titleId == titleId; });
@@ -1321,9 +1342,7 @@ void IconStreamer::invalidateTitleArt(uint64_t titleId) {
         m_compressed[static_cast<std::size_t>(appIndex)].clear();
     if (appIndex < static_cast<int>(m_artStale.size()))
         m_artStale[static_cast<std::size_t>(appIndex)] = 1;
-    m_failedTitleIds.erase(
-        std::remove(m_failedTitleIds.begin(), m_failedTitleIds.end(), titleId),
-        m_failedTitleIds.end());
+    m_failedTitleIds.erase(titleId);
     m_lastPage = -1;
     m_lastIconsPerPage = -1;
 }
@@ -1340,9 +1359,7 @@ void IconStreamer::reloadTitle(
         if (pending.titleId == titleId && pending.state)
             pending.state->cancelled.store(true);
     }
-    m_failedTitleIds.erase(
-        std::remove(m_failedTitleIds.begin(), m_failedTitleIds.end(), titleId),
-        m_failedTitleIds.end());
+    m_failedTitleIds.erase(titleId);
     if (appIndex < static_cast<int>(m_compressed.size()))
         m_compressed[(size_t)appIndex].clear();
     if (appIndex < static_cast<int>(m_artStale.size()))

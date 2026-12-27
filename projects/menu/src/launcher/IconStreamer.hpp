@@ -11,6 +11,8 @@
 #include <functional>
 #include <future>
 #include <atomic>
+#include <chrono>
+#include <unordered_map>
 
 class GlossyIcon;
 
@@ -187,7 +189,11 @@ private:
     IconDataLoader m_iconLoader;
     nxui::ThreadPool* m_threadPool = nullptr;
     std::vector<PendingDecode> m_pendingDecodes;
-    std::vector<uint64_t> m_failedTitleIds;
+    // Decode/upload failure cooldown (titleId -> retry time). Transient SD
+    // failures recover after a short delay instead of spinning forever.
+    std::unordered_map<uint64_t, std::chrono::steady_clock::time_point> m_failedTitleIds;
+    bool isFailedTitle(uint64_t titleId) const;
+    void markFailedTitle(uint64_t titleId);
 
     struct ShadowPrefetchEntry {
         std::uint64_t titleId = 0;
