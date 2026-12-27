@@ -71,10 +71,11 @@ inline constexpr std::size_t maxFolderSlots(int sizeIndex) {
 }
 
 inline bool folderStyleSupportsCover(int styleIndex) {
-    // Classic keeps the nine-cell schematic unless peeks/custom faces win.
+    // Classic honors the Show Cover toggle too (first game icon / custom cover)
+    // instead of ignoring it and only drawing the nine-cell schematic.
     // None is a regular title tile — the face is custom folder art or the
     // first member, never a peek mosaic.
-    return styleIndex != kFolderStyleClassic;
+    return styleIndex != kFolderStyleNone;
 }
 
 inline bool folderShouldShowCover(int styleIndex, bool showCover) {

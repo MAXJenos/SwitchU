@@ -285,6 +285,9 @@ void FolderOptionsScreen::buildTabs() {
         callbacks.clear = [this](const ArtTarget& target) {
             if (m_clearArtworkCb) m_clearArtworkCb(target);
         };
+        callbacks.changed = [this]() {
+            if (m_artworkChangedCb) m_artworkChangedCb();
+        };
         settings::artwork::appendArtworkItems(artwork.items, state, callbacks);
     }
 

@@ -153,8 +153,10 @@ void IconStreamer::resize(int appCount) {
         appCount = 0;
 
     for (auto& slot : m_pool) {
-        if (slot && slot->appIndex >= appCount)
+        if (slot && slot->appIndex >= appCount) {
             slot->appIndex = -1;
+            slot->titleId = 0;
+        }
     }
 
     m_compressed.resize(appCount);
@@ -228,6 +230,10 @@ bool IconStreamer::swapIndices(int a, int b) {
             m_pool[slotA]->appIndex = b;
         if (slotB >= 0 && slotB < (int)m_pool.size())
             m_pool[slotB]->appIndex = a;
+        if (slotA >= 0 && slotA < (int)m_pool.size())
+            m_pool[slotA]->titleId = m_titleIds[(size_t)b];
+        if (slotB >= 0 && slotB < (int)m_pool.size())
+            m_pool[slotB]->titleId = m_titleIds[(size_t)a];
     }
 
     if (m_pinnedIndex == a)
@@ -257,25 +263,40 @@ void IconStreamer::reconcileTitleIds(const std::vector<uint64_t>& titleIds) {
     m_freeSlots.clear();
     for (int slotIndex = 0; slotIndex < (int)m_pool.size(); ++slotIndex) {
         auto& slot = m_pool[(size_t)slotIndex];
-        if (!slot || slot->appIndex < 0 || slot->appIndex >= (int)oldTitleIds.size()) {
-            if (slot)
-                slot->appIndex = -1;
+        if (!slot) {
             m_freeSlots.push_back(slotIndex);
             continue;
         }
-
-        const uint64_t titleId = oldTitleIds[(size_t)slot->appIndex];
-        auto next = newIndexByTitle.find(titleId);
-        if (titleId == 0 || next == newIndexByTitle.end() ||
-            newAppToSlot[(size_t)next->second] >= 0) {
+        uint64_t titleId = slot->titleId;
+        if (titleId == 0 && slot->appIndex >= 0
+            && slot->appIndex < (int)oldTitleIds.size()) {
+            titleId = oldTitleIds[(size_t)slot->appIndex];
+        }
+        slot->titleId = titleId;
+        if (titleId == 0) {
             slot->appIndex = -1;
             m_freeSlots.push_back(slotIndex);
             continue;
         }
 
-        slot->appIndex = next->second;
-        newAppToSlot[(size_t)next->second] = slotIndex;
+        auto next = newIndexByTitle.find(titleId);
+        if (next != newIndexByTitle.end()
+            && newAppToSlot[(size_t)next->second] < 0) {
+            slot->appIndex = next->second;
+            newAppToSlot[(size_t)next->second] = slotIndex;
+            continue;
+        }
+
+        slot->appIndex = -1;
+        if (next == newIndexByTitle.end() && slot->texture.valid()) {
+            // Not in this model (e.g. root HOME page while a folder is open):
+            // park the texture so closing the folder rebinds it instantly.
+            continue;
+        }
+        slot->titleId = 0;
+        m_freeSlots.push_back(slotIndex);
     }
+    trimParkedSlots();
 
     std::vector<std::vector<uint8_t>> newCompressed(titleIds.size());
     for (int oldIndex = 0; oldIndex < (int)oldTitleIds.size(); ++oldIndex) {
@@ -519,13 +540,44 @@ int IconStreamer::releaseUnusedGpuMemoryDrip(int maxCount) {
     for (auto& slot : m_pool) {
         if (released >= maxCount)
             break;
-        if (!slot || slot->appIndex >= 0 || !slot->texture.valid())
+        if (!slot || slot->appIndex >= 0 || slot->titleId != 0 || !slot->texture.valid())
             continue;
         // Move-assign empty Texture → retireGpuResources() (waitIdle + free).
         slot->texture = nxui::Texture{};
         ++released;
     }
     return released;
+}
+
+void IconStreamer::trimParkedSlots() {
+    for (;;) {
+        std::size_t parked = 0;
+        int oldest = -1;
+        for (int i = 0; i < (int)m_pool.size(); ++i) {
+            auto& slot = m_pool[(size_t)i];
+            if (!slot || slot->appIndex >= 0 || slot->titleId == 0)
+                continue;
+            ++parked;
+            if (oldest < 0)
+                oldest = i;
+        }
+        if (parked <= kParkedSlotLimit || oldest < 0)
+            return;
+        auto& slot = *m_pool[(size_t)oldest];
+        slot.titleId = 0;
+        // Keep the MemBlock reusable but no longer protected as parked.
+        m_freeSlots.push_back(oldest);
+    }
+}
+
+int IconStreamer::acquirePoolSlot() {
+    if (!m_freeSlots.empty()) {
+        const int idx = m_freeSlots.back();
+        m_freeSlots.pop_back();
+        return idx;
+    }
+    m_pool.emplace_back(std::make_unique<TexSlot>());
+    return (int)m_pool.size() - 1;
 }
 
 void IconStreamer::releaseAllGpuExcept(int keepAppIndex) {
@@ -540,11 +592,14 @@ void IconStreamer::releaseAllGpuExcept(int keepAppIndex) {
         if (app >= 0 && app == keepAppIndex) {
             if (app < (int)m_appToSlot.size())
                 m_appToSlot[(size_t)app] = i;
+            if (slot->titleId == 0 && app < (int)m_titleIds.size())
+                slot->titleId = m_titleIds[(size_t)app];
             continue;
         }
         if (app >= 0 && app < (int)m_appToSlot.size())
             m_appToSlot[(size_t)app] = -1;
         slot->appIndex = -1;
+        slot->titleId = 0;
         if (slot->texture.valid()) {
             slot->texture = nxui::Texture{};
             ++released;
@@ -640,9 +695,15 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
             if (app < (int)m_appToSlot.size())
                 m_appToSlot[app] = -1;
             m_pool[i]->appIndex = -1;
-            m_freeSlots.push_back(i);
+            if (m_pool[i]->titleId == 0 && app < (int)m_titleIds.size())
+                m_pool[i]->titleId = m_titleIds[(size_t)app];
+            if (!m_pool[i]->texture.valid() || m_pool[i]->titleId == 0) {
+                m_pool[i]->titleId = 0;
+                m_freeSlots.push_back(i);
+            }
         }
     }
+    trimParkedSlots();
 
     // 2. Re-attach already-loaded slots across the cache window. After a
     //    folder/model rebuild GlossyIcons are new widgets; only rebinding the
@@ -652,6 +713,22 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
         if (i < 0 || i >= (int)m_appToSlot.size())
             return;
         int slotIdx = m_appToSlot[i];
+        if (slotIdx < 0) {
+            // Rebind a parked texture for this title (page turn / folder close).
+            const uint64_t tid = i < (int)m_titleIds.size() ? m_titleIds[(size_t)i] : 0;
+            if (tid != 0) {
+                for (int p = 0; p < (int)m_pool.size(); ++p) {
+                    auto& slot = m_pool[(size_t)p];
+                    if (!slot || slot->appIndex >= 0 || slot->titleId != tid
+                        || !slot->texture.valid())
+                        continue;
+                    slot->appIndex = i;
+                    slotIdx = p;
+                    m_appToSlot[(size_t)i] = p;
+                    break;
+                }
+            }
+        }
         if (slotIdx < 0)
             return;
 
@@ -758,13 +835,7 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
 
         int poolIdx = m_appToSlot[(size_t)appIndex];
         if (poolIdx < 0 || poolIdx >= (int)m_pool.size() || !m_pool[(size_t)poolIdx]) {
-            if (!m_freeSlots.empty()) {
-                poolIdx = m_freeSlots.back();
-                m_freeSlots.pop_back();
-            } else {
-                poolIdx = static_cast<int>(m_pool.size());
-                m_pool.emplace_back(std::make_unique<TexSlot>());
-            }
+            poolIdx = acquirePoolSlot();
         }
 
         auto& slot = *m_pool[(size_t)poolIdx];
@@ -779,6 +850,7 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
         }
         if (slot.texture.loadFromPixels(gpu, ren, decoded.rgba.data(), decoded.w, decoded.h)) {
             slot.appIndex = appIndex;
+            slot.titleId = titleId;
             m_appToSlot[(size_t)appIndex] = poolIdx;
             if (appIndex < (int)m_artStale.size())
                 m_artStale[(size_t)appIndex] = 0;
@@ -786,6 +858,7 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
                 allIcons[(size_t)appIndex]->setTexture(&slot.texture);
         } else {
             slot.appIndex = -1;
+            slot.titleId = 0;
             m_appToSlot[(size_t)appIndex] = -1;
             m_freeSlots.push_back(poolIdx);
             m_failedTitleIds.push_back(titleId);
@@ -1206,13 +1279,7 @@ void IconStreamer::installShadowPrefetch(
 
         int poolIdx = appIndex < (int)m_appToSlot.size() ? m_appToSlot[(size_t)appIndex] : -1;
         if (poolIdx < 0 || poolIdx >= (int)m_pool.size() || !m_pool[(size_t)poolIdx]) {
-            if (!m_freeSlots.empty()) {
-                poolIdx = m_freeSlots.back();
-                m_freeSlots.pop_back();
-            } else {
-                poolIdx = static_cast<int>(m_pool.size());
-                m_pool.emplace_back(std::make_unique<TexSlot>());
-            }
+            poolIdx = acquirePoolSlot();
         }
 
         auto& slot = *m_pool[(size_t)poolIdx];
@@ -1226,6 +1293,7 @@ void IconStreamer::installShadowPrefetch(
         slot.texture = std::move(*found->second->texture);
         found->second->texture.reset();
         slot.appIndex = appIndex;
+        slot.titleId = titleId;
         if (appIndex < (int)m_appToSlot.size())
             m_appToSlot[(size_t)appIndex] = poolIdx;
         if (appIndex < (int)m_artStale.size())

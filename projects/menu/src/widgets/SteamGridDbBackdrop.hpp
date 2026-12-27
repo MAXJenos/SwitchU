@@ -32,6 +32,10 @@ public:
     void setGridHeroMaskOpacity(float opacity) {
         m_gridHeroMaskOpacity = std::clamp(opacity, 0.f, 1.f);
     }
+    // Wide hero ↔ normal hero switch transition: 0 fade, 1 zoom+fade, 2 instant.
+    void setHeroSwitchEffect(int effect) {
+        m_heroSwitchEffect = std::clamp(effect, 0, 2);
+    }
     // Drops every artwork cache (uploaded sets, decoded images and the list of
     // titles known to have none) so the next showTitle() re-reads the card.
     // Needed whenever SteamGridDB settings change what is available.
@@ -123,7 +127,8 @@ private:
                                float focusX = 0.5f, float focusY = 0.5f);
     static nxui::Rect containRect(const nxui::Texture& texture, const nxui::Rect& area);
     bool useFullHeroOpacity() const;
-    void drawSet(nxui::Renderer& renderer, const ArtworkSet& set, float alpha) const;
+    void drawSet(nxui::Renderer& renderer, const ArtworkSet& set, float alpha,
+                 float scale = 1.f) const;
     void startPendingDecode(std::uint64_t heroTitleId, std::uint64_t logoTitleId,
                             bool portrait, bool logoOnly = false,
                             const std::string& heroPathOverride = std::string());
@@ -186,6 +191,11 @@ private:
     int m_heroH = 360;
     int m_heroBlur = 0;
     float m_gridHeroMaskOpacity = 0.76f;
+    int m_heroSwitchEffect = 0;
+    // Alternate hero variant (widehero ↔ hero) prefetched once per request so
+    // the first switch while the cursor stays on the same game is instant.
+    std::uint64_t m_altHeroWarmCheckedGen = ~std::uint64_t{0};
+    std::string m_altHeroWarmCheckedPath;
     nxui::AnimatedFloat m_fade{1.f};
     nxui::AnimatedFloat m_artworkOpacity{1.f};
     // Room for opposite-orientation warm of the focused title + a neighbour.

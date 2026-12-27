@@ -358,6 +358,7 @@ void WiiUMenuApp::createSettings() {
                                     m_config.steamGridDbScanGridWide);
     m_settings->setHeroBlurPreviewState(m_config.heroBlurPreview);
     m_settings->setHeroGridMaskState(m_config.steamGridDbHeroGridMask);
+    m_settings->setHeroSwitchEffectState(m_config.heroSwitchEffect);
 
     m_settings->onNavigateSfx([this]() { m_audio.playSfx(Sfx::Navigate); });
     m_settings->onActivateSfx([this]() { m_audio.playSfx(Sfx::Activate); });
@@ -687,6 +688,11 @@ void WiiUMenuApp::createSettings() {
     });
     m_settings->onSteamGridDbHeroGridMaskChange([this](int percent) {
         m_config.steamGridDbHeroGridMask = std::clamp(percent, 0, 100);
+        m_config.save();
+        applySteamGridDbHeroPresentation();
+    });
+    m_settings->onSteamGridDbHeroSwitchEffectChange([this](int effect) {
+        m_config.heroSwitchEffect = std::clamp(effect, 0, 2);
         m_config.save();
         applySteamGridDbHeroPresentation();
     });
@@ -2968,6 +2974,8 @@ void WiiUMenuApp::applySteamGridDbHeroPresentation() {
     m_steamGridDbBackdrop->setHeroBlur(m_config.steamGridDbHeroBlur);
     m_steamGridDbBackdrop->setGridHeroMaskOpacity(
         static_cast<float>(std::clamp(m_config.steamGridDbHeroGridMask, 0, 100)) / 100.f);
+    m_steamGridDbBackdrop->setHeroSwitchEffect(
+        std::clamp(m_config.heroSwitchEffect, 0, 2));
 }
 
 bool WiiUMenuApp::steamGridDbArtworkAllowedHere() const {
@@ -3129,6 +3137,10 @@ void WiiUMenuApp::createGameOptions() {
         if (m_folderOptions)
             m_folderOptions->setTileSizePreviewState(enabled);
     });
+    m_gameOptions->onArtworkChanged([this]() {
+        if (m_steamGridDbBackdrop)
+            showFocusedSteamGridDbArtwork(false);
+    });
     m_gameOptions->onTabRemember([this](int tab) {
         if (!m_config.rememberMenuPosition)
             return;
@@ -3239,6 +3251,10 @@ void WiiUMenuApp::createFolderOptions() {
         m_config.save();
         if (m_gameOptions)
             m_gameOptions->setTileSizePreviewState(enabled);
+    });
+    m_folderOptions->onArtworkChanged([this]() {
+        if (m_steamGridDbBackdrop)
+            showFocusedSteamGridDbArtwork(false);
     });
     m_folderOptions->onTabRemember([this](int tab) {
         if (!m_config.rememberMenuPosition)

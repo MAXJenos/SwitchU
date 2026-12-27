@@ -127,6 +127,8 @@ void SteamGridDbBackdrop::invalidateArtworkCaches() {
     // waits on the fence. The decoded and "missing artwork" lists go too: a
     // SteamGridDB download is exactly what turns one of the latter into art.
     m_oppositeWarmCheckedGen = ~std::uint64_t{0};
+    m_altHeroWarmCheckedGen = ~std::uint64_t{0};
+    m_altHeroWarmCheckedPath.clear();
     for (auto& set : m_sets) {
         set.titleId = 0;
         set.logoTitleId = 0;
@@ -779,7 +781,8 @@ void SteamGridDbBackdrop::startPendingDecode(std::uint64_t heroTitleId,
     state->artwork.generation =
         (heroTitleId == m_requestedTitleId
          && logoTitleId == m_requestedLogoTitleId
-         && portrait == m_portraitBackdrop)
+         && portrait == m_portraitBackdrop
+         && (logoOnly || heroFile == m_requestedHeroPath))
             ? m_requestGeneration
             : 0;
 
@@ -827,8 +830,15 @@ void SteamGridDbBackdrop::beginCrossfade(int nextSet, std::uint64_t titleId) {
     m_sets[nextSet].logoTitleId = m_requestedLogoTitleId;
     m_current = nextSet;
     m_holdDisplayedHero = false;
+    if (m_heroSwitchEffect == 2) {
+        // Instant switch: discard the previous hero immediately.
+        m_showPreviousDuringCrossfade = false;
+        m_fade.setImmediate(1.f);
+        m_artworkOpacity.setImmediate(1.f);
+        return;
+    }
     m_fade.setImmediate(0.f);
-    m_fade.set(1.f, 0.52f, nxui::Easing::outCubic);
+    m_fade.set(1.f, m_heroSwitchEffect == 1 ? 0.42f : 0.52f, nxui::Easing::outCubic);
     m_artworkOpacity.set(1.f, 0.18f, nxui::Easing::outCubic);
 }
 
@@ -855,23 +865,30 @@ nxui::Rect SteamGridDbBackdrop::containRect(const nxui::Texture& texture,
 
 void SteamGridDbBackdrop::drawSet(nxui::Renderer& renderer,
                                   const ArtworkSet& set,
-                                  float alpha) const {
+                                  float alpha, float scale) const {
     if (alpha <= 0.002f) return;
-    const nxui::Rect screen = rect();
+    const nxui::Rect screenBase = rect();
+    nxui::Rect screen = screenBase;
+    if (std::abs(scale - 1.f) > 0.0005f) {
+        const float w = screenBase.width * scale;
+        const float h = screenBase.height * scale;
+        screen = {screenBase.x + (screenBase.width - w) * 0.5f,
+                  screenBase.y + (screenBase.height - h) * 0.5f, w, h};
+    }
 
     if (set.hasHero && set.hero.valid()) {
         const bool fullHero = useFullHeroOpacity();
         const float heroAlpha = fullHero ? 0.94f : (1.f - m_gridHeroMaskOpacity);
         // Decode already applied per-title crop onto the hero canvas — stretch
         // to the screen rect (center) so we do not double-bias the focus.
-        renderer.pushClipRect(screen);
+        renderer.pushClipRect(screenBase);
         renderer.drawTexture(&set.hero, fillRect(set.hero, screen, 0.5f, 0.5f),
                              nxui::Color::white().withAlpha(alpha * heroAlpha));
         renderer.popClipRect();
         // Soft bottom scrim so chrome stays legible over bright/dark heroes.
         if (fullHero) {
             renderer.drawGradientRect(
-                screen,
+                screenBase,
                 nxui::Color(0.f, 0.f, 0.f, 0.04f * alpha),
                 nxui::Color(0.f, 0.f, 0.f, 0.46f * alpha));
         }
@@ -880,8 +897,15 @@ void SteamGridDbBackdrop::drawSet(nxui::Renderer& renderer,
     if (m_layoutMode != AppLayoutMode::DynamicLine) return;
 
     if (m_showLogo && set.hasLogo && set.logo.valid()) {
+        nxui::Rect logoArea = m_logoArea;
+        if (std::abs(scale - 1.f) > 0.0005f) {
+            const float w = logoArea.width * scale;
+            const float h = logoArea.height * scale;
+            logoArea = {logoArea.x + (logoArea.width - w) * 0.5f,
+                        logoArea.y + (logoArea.height - h) * 0.5f, w, h};
+        }
         // containRect centres and constrains the logo inside the gutter band.
-        renderer.drawTexture(&set.logo, containRect(set.logo, m_logoArea),
+        renderer.drawTexture(&set.logo, containRect(set.logo, logoArea),
                              nxui::Color::white().withAlpha(0.96f * alpha));
     }
 }
@@ -904,6 +928,7 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
             && state->artwork.titleId == m_requestedTitleId
             && state->artwork.logoTitleId == m_requestedLogoTitleId
             && state->artwork.portrait == m_portraitBackdrop
+            && state->artwork.heroPath == m_requestedHeroPath
             && state->artwork.generation == m_requestGeneration) {
             DebugLog::log("[steamgriddb-ui] decoded title=%016llX logo=%016llX in %ldms hero=%d %dx%d blur=%d logo=%d portrait=%d",
                           static_cast<unsigned long long>(state->artwork.titleId),
@@ -935,7 +960,10 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
                                  state->artwork.titleId) != m_preloadTitleIds.end()
                        // Opposite-orientation warm for the focused title.
                        || (state->artwork.titleId == m_requestedTitleId
-                           && state->artwork.portrait != m_portraitBackdrop))) {
+                           && state->artwork.portrait != m_portraitBackdrop)
+                       // Alternate hero variant (widehero ↔ hero) warm.
+                       || (state->artwork.titleId == m_requestedTitleId
+                           && state->artwork.heroPath != m_requestedHeroPath))) {
             DebugLog::log("[steamgriddb-ui] prefetched title=%016llX in %ldms hero=%d %dx%d blur=%d logo=%d portrait=%d",
                           static_cast<unsigned long long>(state->artwork.titleId),
                           state->artwork.decodeMilliseconds,
@@ -948,6 +976,7 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
                 std::remove_if(m_decodedCache.begin(), m_decodedCache.end(),
                     [&state](const auto& artwork) {
                         return artwork.titleId == state->artwork.titleId
+                            && artwork.heroPath == state->artwork.heroPath
                             && artwork.logoTitleId == state->artwork.logoTitleId
                             && artwork.portrait == state->artwork.portrait;
                     }),
@@ -1076,6 +1105,45 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
             m_oppositeWarmCheckedGen = m_requestGeneration;
             m_oppositeWarmCheckedPortrait = m_portraitBackdrop;
         }
+        // Warm the alternate hero variant (widehero ↔ hero) for the focused
+        // title so the first source switch while staying on the same game is
+        // instant instead of decoding on demand.
+        if (m_requestedTitleId != 0
+            && m_appliedGeneration == m_requestGeneration
+            && !(m_altHeroWarmCheckedGen == m_requestGeneration
+                 && m_altHeroWarmCheckedPath == m_requestedHeroPath)) {
+            m_altHeroWarmCheckedGen = m_requestGeneration;
+            m_altHeroWarmCheckedPath = m_requestedHeroPath;
+            const std::string normal = SteamGridDbManager::heroPath(m_requestedTitleId);
+            const std::string wide = SteamGridDbManager::wideHeroPath(m_requestedTitleId);
+            std::string alt;
+            if (m_requestedHeroPath == normal)
+                alt = wide;
+            else if (m_requestedHeroPath == wide)
+                alt = normal;
+            if (!alt.empty()) {
+                bool cached = false;
+                for (const auto& artwork : m_decodedCache) {
+                    if (artwork.titleId == m_requestedTitleId
+                        && artwork.heroPath == alt
+                        && artwork.logoTitleId == m_requestedLogoTitleId
+                        && artwork.portrait == m_portraitBackdrop
+                        && !artwork.logoOnly) {
+                        cached = true;
+                        break;
+                    }
+                }
+                std::error_code ec;
+                if (!cached && std::filesystem::is_regular_file(alt, ec)) {
+                    DebugLog::log("[steamgriddb-ui] alt-hero warm title=%016llX",
+                                  static_cast<unsigned long long>(m_requestedTitleId));
+                    startPendingDecode(m_requestedTitleId, m_requestedLogoTitleId,
+                                       m_portraitBackdrop, false, alt);
+                    m_preloadGapSec = m_preloadMinInterval;
+                    return;
+                }
+            }
+        }
         for (std::uint64_t titleId : m_preloadTitleIds) {
             const bool decoded = hasDecodedArtwork(titleId, m_portraitBackdrop);
             const bool missing = std::find(m_missingArtworkTitleIds.begin(),
@@ -1098,6 +1166,8 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
     const float artworkOpacity = std::clamp(m_artworkOpacity.value(), 0.f, 1.f)
                                * opacity();
     if (m_showPreviousDuringCrossfade)
-        drawSet(renderer, m_sets[1 - m_current], (1.f - t) * artworkOpacity);
-    drawSet(renderer, m_sets[m_current], t * artworkOpacity);
+        drawSet(renderer, m_sets[1 - m_current], (1.f - t) * artworkOpacity, 1.f);
+    const float scale = (m_heroSwitchEffect == 1 && t < 1.f)
+        ? 1.f + 0.06f * (1.f - t) : 1.f;
+    drawSet(renderer, m_sets[m_current], t * artworkOpacity, scale);
 }

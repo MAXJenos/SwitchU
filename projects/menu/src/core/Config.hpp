@@ -115,6 +115,9 @@ struct AppConfig {
     // Grid view: opacity (0–100%) of the theme-coloured mask drawn over the
     // hero backdrop. 76 matches the historical 24% hero alpha.
     int   steamGridDbHeroGridMask = 76;
+    // Transition when the hero source switches (wide hero ↔ normal hero):
+    // 0 = crossfade, 1 = zoom + fade, 2 = instant switch.
+    int   heroSwitchEffect = 0;
     // Missing-art scan kind checklist (Settings → SteamGridDB).
     bool  steamGridDbScanHeroes = true;
     bool  steamGridDbScanLogos = true;

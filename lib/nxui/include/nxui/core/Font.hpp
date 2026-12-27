@@ -57,6 +57,8 @@ private:
     Texture* getOrRender(GpuDevice& gpu, Renderer& ren, const std::string& text);
     SDL_Surface* renderTextSurface(const std::string& text) const;
     TTF_Font* fontForCodepoint(std::uint32_t cp) const;
+    // One face covering every codepoint (primary or a CJK fallback), or null.
+    TTF_Font* singleFaceForText(const std::string& text) const;
     bool primaryCovers(const std::string& text) const;
     void closePrimary();
 

@@ -284,9 +284,11 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
             "1:1 / 2x2 方形图块作为背景时使用宽幅头图；关闭则使用普通头图。");
         sq.boolVal = state.squareHeroWide;
         sq.anim01 = sq.boolVal ? 1.f : 0.f;
-        sq.onChange = [titleId = state.titleId](Item& self) {
+        sq.onChange = [titleId = state.titleId, changed = callbacks.changed](Item& self) {
             if (titleId)
                 SteamGridDbManager::setSquareHeroWide(titleId, self.boolVal);
+            if (changed)
+                changed();
         };
         items.push_back(std::move(sq));
     }

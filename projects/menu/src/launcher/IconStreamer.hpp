@@ -209,9 +209,17 @@ private:
     // Pool of reusable GPU textures.
     struct TexSlot {
         nxui::Texture texture;
-        int appIndex = -1;   // which app currently occupies this slot (-1 = free)
+        int appIndex = -1;   // which app currently occupies this slot (-1 = free/parked)
+        // Title whose texture lives in this slot. Kept when the slot is parked
+        // (appIndex == -1) so leaving a folder / turning a page can rebind the
+        // already-uploaded texture instead of re-decoding from SD.
+        uint64_t titleId = 0;
     };
     std::vector<std::unique_ptr<TexSlot>> m_pool;
+
+    // Trim parked (detached but texture-retaining) slots beyond the limit.
+    void trimParkedSlots();
+    int acquirePoolSlot();
 
     // Maps app index → pool slot index (-1 = not loaded).
     std::vector<int> m_appToSlot;
@@ -234,6 +242,9 @@ private:
     // Soft-land keeps a calm GPU cadence even if a burst window is open.
     static constexpr int kSoftLandingUploadsPerFrame = 2;
     static constexpr int kSoftLandingMaxPendingDecodes = 4;
+    // Detached textures kept alive for fast return (e.g. HOME page while a
+    // folder is open). Bounded so GPU image memory cannot grow forever.
+    static constexpr std::size_t kParkedSlotLimit = 24;
     std::chrono::steady_clock::time_point m_burstUntil{};
     bool inBurst() const { return std::chrono::steady_clock::now() < m_burstUntil; }
     int steadyPageCacheRadius() const { return kPageCacheRadius; }

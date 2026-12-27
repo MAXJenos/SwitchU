@@ -925,7 +925,6 @@ bool WiiUMenuApp::saveLeaveFrame(nxui::Renderer& ren) {
     }
 
     LeaveFrameSession session = captureLeaveSession();
-    session.openFolderId = 0;
     m_leaveCaptureFocusTitleId = 0;
     m_leaveCaptureLockCursor = false;
     // Keep forced teleport through leave-splash folder restore; splash handoff
@@ -984,24 +983,36 @@ void WiiUMenuApp::restoreLeaveSession() {
         return;
 
     LeaveFrameSession session = m_leaveSession;
-    session.openFolderId = 0; // never auto-open a folder from cached leave sessions
     m_leaveSession.valid = false;
 
     m_leaveRestoreRailTitleId = 0;
-    if (false && session.openFolderId != 0 && m_folderStore.find(session.openFolderId)) {
-        // Do NOT openCapturedFolder here — HUD/header/sidebars/offscreen blur
-        // are not built yet. Defer through requestOpenFolder after layers exist
-        // so the frosted root capture runs under the leave splash.
-        // Do NOT focus the folder tile on root either — that plants the blue
-        // ring on the HOME slot and forces a Translate into the open folder.
-        m_leaveRestoreFolderId = session.openFolderId;
-        m_leaveRestoreFolderFocus = session.focusTitleId;
-        beginForcedCursorTeleport();
-        DebugLog::log("[leave] deferred folder restore id=%u focus=%016lX",
-                      session.openFolderId,
-                      static_cast<unsigned long>(session.focusTitleId));
-        return;
+    // Re-open the folder only when returning HOME from a running title that
+    // was launched from inside that folder. Boot / lock / applet returns must
+    // never auto-open a folder from a cached leave session.
+    {
+        const std::uint64_t suspendedId = m_launcher.suspendedTitleId();
+        const bool returnFromTitle = m_fastReturnRequested && !m_startLocked
+            && !m_startupBoot && suspendedId != 0
+            && session.focusTitleId == suspendedId;
+        const auto* folder = session.openFolderId != 0
+            ? m_folderStore.find(session.openFolderId) : nullptr;
+        const bool folderHasTitle = folder && suspendedId != 0
+            && std::find(folder->titleIds.begin(), folder->titleIds.end(), suspendedId)
+                   != folder->titleIds.end();
+        if (returnFromTitle && folderHasTitle) {
+            // Do NOT openCapturedFolder here — HUD/header/sidebars/offscreen
+            // blur are not built yet. Defer through requestOpenFolder after
+            // layers exist so the root capture runs under the leave splash.
+            m_leaveRestoreFolderId = session.openFolderId;
+            m_leaveRestoreFolderFocus = session.focusTitleId;
+            beginForcedCursorTeleport();
+            DebugLog::log("[leave] deferred folder restore id=%u focus=%016lX",
+                          session.openFolderId,
+                          static_cast<unsigned long>(session.focusTitleId));
+            return;
+        }
     }
+    session.openFolderId = 0;
 
     if (m_appLayoutMode == AppLayoutMode::Grid && session.page > 0)
         m_grid->setPage(session.page);

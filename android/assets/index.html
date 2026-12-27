@@ -148,8 +148,8 @@ input:focus, select:focus { border-color: #3b82f6; }
     </div>
     <div id="gridWrap"><div id="grid"></div></div>
     <div id="actionBar">
-      <button class="btn small" onclick="document.getElementById('localFile').click()">本地图片</button>
-      <input id="localFile" type="file" accept="image/*" style="display:none" onchange="onLocalFile(event)">
+      <label class="btn small" for="localFile" style="display:inline-flex;align-items:center;justify-content:center;cursor:pointer">本地图片</label>
+      <input id="localFile" type="file" accept="image/*" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0" onchange="onLocalFile(event)">
       <select id="target"></select>
       <button class="btn small" onclick="applyOther()">设为类别</button>
       <button class="btn primary grow" onclick="applySelected()">应用选中</button>
@@ -785,7 +785,11 @@ function applyKind(target){
 
 function onLocalFile(ev){
   const f=ev.target.files && ev.target.files[0]; ev.target.value="";
-  if(!f || !state.m || !state.sel){ msg("先连接并选择游戏"); return; }
+  if(!f){ return; }
+  if(!state.m){ msg("请先连接 Switch"); return; }
+  if(isGlobalKind(state.kind)){
+    // Wallpaper / lockscreen mode works without a selected game.
+  } else if(!state.sel){ msg("先连接并选择游戏"); return; }
   const target=$("target").value || state.kind;
   if(isGlobalKind(state.kind)){
     msg("正在应用本地图片为 "+((THEME_SLOTS.find(x=>x[1]===state.kind)||["壁纸/锁屏"])[0])+"..."); progBusy("应用本地图片");

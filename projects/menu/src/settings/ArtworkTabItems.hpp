@@ -56,6 +56,8 @@ struct Callbacks {
     std::function<void(const ArtTarget&)> select;
     std::function<void(const ArtTarget&)> adjust;
     std::function<void(const ArtTarget&)> clear;
+    // Fired when an in-place artwork option changes (e.g. squareHeroWide).
+    std::function<void()> changed;
 };
 
 void appendArtworkItems(std::vector<TabbedOverlayScreen::SettingItem>& items,

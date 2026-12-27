@@ -135,6 +135,32 @@ TTF_Font* Font::fontForCodepoint(std::uint32_t cp) const {
     return m_font;
 }
 
+TTF_Font* Font::singleFaceForText(const std::string& text) const {
+    if (!m_font)
+        return nullptr;
+    auto covers = [&](TTF_Font* face) {
+        if (!face)
+            return false;
+        const char* p = text.data();
+        const char* end = p + text.size();
+        std::uint32_t cp = 0;
+        while (nextUtf8(p, end, cp)) {
+            if (cp == 0)
+                continue;
+            if (!TTF_GlyphIsProvided32(face, cp))
+                return false;
+        }
+        return true;
+    };
+    if (covers(m_font))
+        return m_font;
+    for (TTF_Font* face : m_fallbacks) {
+        if (covers(face))
+            return face;
+    }
+    return nullptr;
+}
+
 bool Font::primaryCovers(const std::string& text) const {
     if (!m_font)
         return false;
@@ -157,8 +183,8 @@ SDL_Surface* Font::renderTextSurface(const std::string& text) const {
         return nullptr;
 
     SDL_Color white = {255, 255, 255, 255};
-    if (primaryCovers(text))
-        return TTF_RenderUTF8_Blended(m_font, text.c_str(), white);
+    if (TTF_Font* face = singleFaceForText(text))
+        return TTF_RenderUTF8_Blended(face, text.c_str(), white);
 
     // Mixed-script path: render each glyph with the first face that provides it.
     struct GlyphBlit {
@@ -236,9 +262,9 @@ Vec2 Font::measure(const std::string& text) const {
         return {static_cast<float>(cached->second->w),
                 static_cast<float>(cached->second->h)};
 
-    if (primaryCovers(text)) {
+    if (TTF_Font* face = singleFaceForText(text)) {
         int w = 0, h = 0;
-        TTF_SizeUTF8(m_font, text.c_str(), &w, &h);
+        TTF_SizeUTF8(face, text.c_str(), &w, &h);
         return {(float)w, (float)h};
     }
 

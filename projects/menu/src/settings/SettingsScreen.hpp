@@ -103,6 +103,12 @@ public:
     void setHeroGridMaskState(int maskPercent) {
         m_steamGridDbHeroGridMask = std::clamp(maskPercent, 0, 100);
     }
+    void onSteamGridDbHeroSwitchEffectChange(IntCb cb) {
+        m_steamGridDbHeroSwitchEffectCb = std::move(cb);
+    }
+    void setHeroSwitchEffectState(int effect) {
+        m_steamGridDbHeroSwitchEffect = std::clamp(effect, 0, 2);
+    }
     void onSteamGridDbHeroBlurPreviewChange(BoolCb cb) {
         m_steamGridDbHeroBlurPreviewCb = std::move(cb);
     }
@@ -266,6 +272,7 @@ private:
     IntCb m_steamGridDbHeroQualityCb;
     IntCb m_steamGridDbHeroBlurCb;
     IntCb m_steamGridDbHeroGridMaskCb;
+    IntCb m_steamGridDbHeroSwitchEffectCb;
     BoolCb m_steamGridDbHeroBlurPreviewCb;
     VoidCb m_steamGridDbApiKeyCb;
     VoidCb m_steamGridDbScrapeCb;
@@ -312,6 +319,7 @@ private:
     int m_steamGridDbHeroQuality = 2;
     int m_steamGridDbHeroBlur = 0;
     int m_steamGridDbHeroGridMask = 76;
+    int m_steamGridDbHeroSwitchEffect = 0;
     bool m_steamGridDbHeroBlurPreview = false;
     bool m_steamGridDbScanHeroes = true;
     bool m_steamGridDbScanLogos = true;

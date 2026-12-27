@@ -57,6 +57,7 @@ public:
     void onClearArtwork(std::function<void(const ArtTarget&)> cb) {
         m_clearArtworkCb = std::move(cb);
     }
+    void onArtworkChanged(VoidCb cb) { m_artworkChangedCb = std::move(cb); }
     void onOverrideTitleHeroesChange(BoolCb cb) { m_overrideTitleHeroesCb = std::move(cb); }
 
 protected:
@@ -89,5 +90,6 @@ private:
     std::function<void(const ArtTarget&)> m_selectArtworkCb;
     std::function<void(const ArtTarget&)> m_adjustArtworkCb;
     std::function<void(const ArtTarget&)> m_clearArtworkCb;
+    VoidCb m_artworkChangedCb;
     BoolCb m_overrideTitleHeroesCb;
 };

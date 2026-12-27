@@ -477,7 +477,7 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
         ren.drawRoundedRect(shell, plateWash, shellRadius);
         ren.drawRoundedRectOutline(shell.shrunk(1.f * s), theme.outline,
                                    std::max(8.f, shellRadius - 1.f * s), 1.5f * s);
-        if (livePeekGrid || peekComposite || (args.coverIsFolderPoster && cover)) {
+        if (livePeekGrid || peekComposite || (cover && (useCover || args.coverIsFolderPoster))) {
             const nxui::Rect host = inner.shrunk(8.f * s);
             const float bottomPad = namedGutter;
             const float visualBottom = drawArtInHost(host, 0.f, bottomPad);

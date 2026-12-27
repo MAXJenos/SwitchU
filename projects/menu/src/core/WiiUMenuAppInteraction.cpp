@@ -4880,6 +4880,10 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon, bool preferArtworkTab) {
         }
         // Retarget HOME blue ring to the new span (Preview / stay-open resize).
         updateCursor();
+        // Wide/tall size changes can switch the hero source (widehero ↔ hero)
+        // for the same focused title — apply immediately, without forcing a
+        // cache-thrashing reload.
+        showFocusedSteamGridDbArtwork(false);
     });
     m_gameOptions->onCloseSoftware([this]() {
         if (m_launcher.isTerminatePending())
@@ -4990,7 +4994,7 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
                                        m_grid->allIcons());
         }
         applyFolderCoversToIcons();
-        showFocusedSteamGridDbArtwork(true);
+        showFocusedSteamGridDbArtwork(false);
         if (m_folderOptions && m_folderOptions->isActive())
             focusManager().setFocus(m_folderOptions.get());
         updateCursor();
