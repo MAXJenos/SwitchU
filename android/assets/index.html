@@ -180,7 +180,7 @@ const FILES = {icon:"icon.img", poster:"poster.img", hero:"hero.img", gridWide:"
 const FLAGS = {icon:["icon","selectedIconId"], poster:["poster","selectedPosterId"], hero:["hero","selectedHeroId"], gridWide:["gridWide","selectedGridWideId"], wideHero:["wideHero","selectedWideHeroId"], logo:["logo","selectedLogoId"]};
 const BASE = "config/SwitchU/steamgriddb/";
 const state = { m:false, apps:[], existing:{}, visible:[], sel:null, selname:"", kind:"icon", gid:0, gname:"", artTid:null,
-  cands:[], selcand:null, candsCache:{}, matches:[], thumbCache:{}, thumbPending:{}, thumbQueue:[], thumbRunning:false, thumbData:{}, thumbJobSeq:0, thumbMap:{}, activeThumbToken:"", scanPaused:false, pageInfo:{}, collapsedPages:{},
+  cands:[], selcand:null, candsCache:{}, matches:[], thumbCache:{}, thumbPending:{}, thumbQueue:[], thumbRunning:false, thumbData:{}, thumbJobSeq:0, thumbMap:{}, activeThumbToken:"", scanPaused:false, pageInfo:{}, collapsedPages:null,
   appGen:0, artGen:0, searchGen:0, stripGen:0, scanGen:0, progToken:0, view:"games" };
 const $ = id => document.getElementById(id);
 
@@ -290,7 +290,7 @@ function connect(){
       placed.sort((a,b)=>order[a[0]].pos-order[b[0]].pos);
       apps=placed.concat(rest);
       state.m=true; state.apps=apps; state.existing={}; state.sel=null; state.selname=""; state.artTid=null; state.gid=0; state.gname="";
-      state.cands=[]; state.selcand=null; state.candsCache={}; state.thumbCache={}; state.thumbPending={}; state.thumbQueue=[]; state.thumbData={};
+      state.cands=[]; state.selcand=null; state.candsCache={}; state.thumbCache={}; state.thumbPending={}; state.thumbQueue=[]; state.thumbData={}; state.collapsedPages=null;
       $("connChip").textContent="已连接"; $("connChip").classList.add("on");
       showGames(); renderRows();
       if(!apps.length){ err("已连接，但没有读取到游戏列表"); progIdle(); return; }
@@ -303,7 +303,7 @@ function refreshTap(){ if(!state.m){ msg("请先连接 Switch"); openSettings();
 
 function pageTag(tid){ const p=state.pageInfo && state.pageInfo[tid]; return p?("第"+p+"页 · "):""; }
 function badgeText(tid, ks){ return (ks.length ? ("已修改 "+ks.length+"/6") : "未修改"); }
-function togglePage(pg){ state.collapsedPages[pg] = !state.collapsedPages[pg]; renderRows(); }
+function togglePage(pg){ if(!state.collapsedPages){ state.collapsedPages={}; state.apps.forEach(a=>{ const p=state.pageInfo[a[0]]||0; state.collapsedPages[p]=true; }); } state.collapsedPages[pg]=!state.collapsedPages[pg]; renderRows(); }
 function parsePageOrder(layoutB64, settingsB64, foldersB64){
   let layout={}, settings={}, foldersJ={};
   try{ if(layoutB64) layout=JSON.parse(bytesToStr(b64bytes(layoutB64))); }catch(e){}
@@ -338,7 +338,7 @@ function renderRows(){
     gmap[pg].push(item);
   });
   groups.forEach(pg=>{
-    const items=gmap[pg]; const collapsed=!!state.collapsedPages[pg];
+    const items=gmap[pg]; const collapsed=state.collapsedPages ? !!state.collapsedPages[pg] : true;
     const hdr=document.createElement("div"); hdr.className="pageHeader";
     const ar=document.createElement("span"); ar.className="phArrow"; ar.textContent=collapsed?"▸":"▾";
     const ti=document.createElement("span"); ti.className="phTitle"; ti.textContent=(pg?("第 "+pg+" 页"):"未放置");
