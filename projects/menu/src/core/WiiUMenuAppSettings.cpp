@@ -3037,6 +3037,25 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
             }
         }
     }
+    // Pick hero.img vs widehero.img from the live tile shape (not a cached
+    // layout snapshot): wide tile -> wide hero, poster/tall -> hero, square ->
+    // per-game toggle. Single-row (poster-shaped) view also uses normal hero.
+    if (heroTitleId != 0) {
+        std::string preferredHero;
+        if (heroTitleId >= kFolderTitleIdPrefix) {
+            preferredHero = SteamGridDbManager::displayHeroPath(heroTitleId);
+        } else {
+            int tc = 1, tr = 1;
+            if (m_config.appLayoutMode != AppLayoutMode::Grid) {
+                tc = 2; tr = 3;
+            } else {
+                const auto tileSize = gameGridSize(heroTitleId, AppLayoutMode::Grid);
+                tc = tileSize.columns; tr = tileSize.rows;
+            }
+            preferredHero = SteamGridDbManager::displayHeroPathForSpan(heroTitleId, tc, tr);
+        }
+        m_steamGridDbBackdrop->setHeroPathOverride(heroTitleId, preferredHero);
+    }
     m_steamGridDbBackdrop->showArtwork(heroTitleId, logoTitleId, forceReload);
     // After layout morph, skip neighbour hero/logo warm for a beat so HOME
     // stays responsive; focused title still updates above.

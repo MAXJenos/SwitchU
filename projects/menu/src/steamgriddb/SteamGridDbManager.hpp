@@ -224,6 +224,7 @@ public:
     /// Hero file to show on HOME for this title according to tile shape:
     /// wide tile -> widehero.img, tall/other -> hero.img, square -> per-game choice.
     static std::string displayHeroPath(std::uint64_t titleId);
+    static std::string displayHeroPathForSpan(std::uint64_t titleId, int cols, int rows);
     static bool hasDisplayHero(std::uint64_t titleId);
     static bool squareHeroWide(std::uint64_t titleId);
     static void setSquareHeroWide(std::uint64_t titleId, bool wide);

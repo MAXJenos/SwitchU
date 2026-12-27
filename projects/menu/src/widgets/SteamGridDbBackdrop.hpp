@@ -56,6 +56,11 @@ public:
     // Folder override/fallback: hero from one id, logo from another (0 = none).
     void showArtwork(std::uint64_t heroTitleId, std::uint64_t logoTitleId,
                      bool forceReload = false);
+    /// Override which hero file (hero.img / widehero.img) is used for a title.
+    void setHeroPathOverride(std::uint64_t titleId, const std::string& path) {
+        m_overrideTitleId = titleId;
+        m_overrideHeroPath = path;
+    }
 
 protected:
     void onUpdate(float dt) override;
@@ -66,6 +71,7 @@ private:
         nxui::Texture hero;
         nxui::Texture logo;
         std::uint64_t titleId = 0; // hero source id (cache / presentation key)
+        std::string heroPath;      // actual hero file (hero.img / widehero.img)
         std::uint64_t logoTitleId = 0;
         bool portrait = false; // which Customize Hero slot this texture was baked for
         bool hasHero = false;
@@ -83,6 +89,7 @@ private:
         DecodedImage hero;
         DecodedImage logo;
         std::uint64_t titleId = 0; // hero source id
+        std::string heroPath;
         std::uint64_t logoTitleId = 0;
         std::uint64_t generation = 0;
         long decodeMilliseconds = 0;
@@ -113,7 +120,13 @@ private:
     bool useFullHeroOpacity() const;
     void drawSet(nxui::Renderer& renderer, const ArtworkSet& set, float alpha) const;
     void startPendingDecode(std::uint64_t heroTitleId, std::uint64_t logoTitleId,
-                            bool portrait, bool logoOnly = false);
+                            bool portrait, bool logoOnly = false,
+                            const std::string& heroPathOverride = std::string());
+    std::string resolvedHeroPath(std::uint64_t titleId) const {
+        if (titleId != 0 && titleId == m_overrideTitleId && !m_overrideHeroPath.empty())
+            return m_overrideHeroPath;
+        return SteamGridDbManager::displayHeroPath(titleId);
+    }
     void beginCrossfade(int nextSet, std::uint64_t titleId);
     bool hasGpuArtwork(std::uint64_t titleId) const;
     bool hasGpuArtwork(std::uint64_t titleId, bool portrait) const;
@@ -130,6 +143,9 @@ private:
     int m_current = 0;
     bool m_enabled = true;
     std::uint64_t m_requestedTitleId = 0; // hero source
+    std::string m_requestedHeroPath;
+    std::uint64_t m_overrideTitleId = 0;
+    std::string m_overrideHeroPath;
     std::uint64_t m_requestedLogoTitleId = 0;
     std::uint64_t m_requestGeneration = 0;
     std::uint64_t m_appliedGeneration = 0;

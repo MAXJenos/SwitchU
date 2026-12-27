@@ -1222,20 +1222,31 @@ void SteamGridDbManager::setSquareHeroWide(std::uint64_t titleId, bool wide) {
     steamgriddb::slots::invalidateSlotFaceCache();
 }
 
-std::string SteamGridDbManager::displayHeroPath(std::uint64_t titleId) {
+std::string SteamGridDbManager::displayHeroPathForSpan(std::uint64_t titleId, int cols, int rows) {
     if (titleId == 0) return {};
-    const bool hasHero = hasHeroFile(titleId);
-    const bool hasWide = hasWideHeroFile(titleId);
+    std::error_code ec;
+    const bool hasHero = std::filesystem::is_regular_file(heroPath(titleId), ec);
+    ec.clear();
+    const bool hasWide = std::filesystem::is_regular_file(wideHeroPath(titleId), ec);
     if (!hasHero && !hasWide) return heroPath(titleId);
-    auto pickWide = [&]() {
-        return hasWide ? wideHeroPath(titleId) : heroPath(titleId);
-    };
-    auto pickHero = [&]() {
-        return hasHero ? heroPath(titleId) : wideHeroPath(titleId);
-    };
+    auto pickWide = [&]() { return hasWide ? wideHeroPath(titleId) : heroPath(titleId); };
+    auto pickHero = [&]() { return hasHero ? heroPath(titleId) : wideHeroPath(titleId); };
     // Folder/widget pseudo ids: plain hero preference.
     if ((titleId & 0xFFFFFFFF00000000ULL) == 0xF100000000000000ULL) return pickHero();
-    // Tile span from layout.json gameSizes (default 1x1), cached by file mtime.
+    const auto isWideSpan = [](int c, int r) {
+        return (c == 2 && r == 1) || (c == 4 && r == 2) || (c == 4 && r == 1)
+            || (c == 3 && r == 2) || (c == 3 && r == 1);
+    };
+    const auto isTallSpan = [](int c, int r) {
+        return (c == 2 && r == 3) || (c == 1 && r == 2) || (c == 1 && r == 3);
+    };
+    if (isWideSpan(cols, rows)) return pickWide();
+    if (isTallSpan(cols, rows)) return pickHero();
+    return squareHeroWide(titleId) ? pickWide() : pickHero();
+}
+
+std::string SteamGridDbManager::displayHeroPath(std::uint64_t titleId) {
+    if (titleId == 0) return {};
     int cols = 1, rows = 1;
     {
         static std::mutex mu;
@@ -1271,16 +1282,7 @@ std::string SteamGridDbManager::displayHeroPath(std::uint64_t titleId) {
         const auto it = sizes.find(titleId);
         if (it != sizes.end()) { cols = it->second.first; rows = it->second.second; }
     }
-    const auto isWideSpan = [](int c, int r) {
-        return (c == 2 && r == 1) || (c == 4 && r == 2) || (c == 4 && r == 1)
-            || (c == 3 && r == 2) || (c == 3 && r == 1);
-    };
-    const auto isTallSpan = [](int c, int r) {
-        return (c == 2 && r == 3) || (c == 1 && r == 2) || (c == 1 && r == 3);
-    };
-    if (isWideSpan(cols, rows)) return pickWide();
-    if (isTallSpan(cols, rows)) return pickHero();
-    return squareHeroWide(titleId) ? pickWide() : pickHero();
+    return displayHeroPathForSpan(titleId, cols, rows);
 }
 
 bool SteamGridDbManager::hasDisplayHero(std::uint64_t titleId) {
