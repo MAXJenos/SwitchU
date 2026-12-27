@@ -219,44 +219,39 @@ public class Bridge {
     }
 
     @JavascriptInterface
-    public String applyGlobal(String kind, String url, String b64, String apiKey) {
+    public String applyGlobal(String slot, String url, String b64, String apiKey) {
         try {
             if (ftp == null) return "ERR:not connected";
+            int tw, th;
+            if ("home_port".equals(slot) || "lock_port".equals(slot)) { tw = 720; th = 1280; }
+            else { tw = 1280; th = 720; }
+            if (!"home_land".equals(slot) && !"home_port".equals(slot)
+                    && !"lock_land".equals(slot) && !"lock_port".equals(slot))
+                return "ERR:unknown slot";
             byte[] data;
-            if (b64 != null && !b64.isEmpty()) {
-                data = Base64.decode(b64, Base64.DEFAULT);
-            } else {
-                data = httpBytes(url, "");
-            }
+            if (b64 != null && !b64.isEmpty()) data = Base64.decode(b64, Base64.DEFAULT);
+            else data = httpBytes(url, "");
             if (data == null || data.length == 0) return "ERR:下载失败";
             Bitmap src = BitmapFactory.decodeByteArray(data, 0, data.length);
             if (src == null) return "ERR:图片无法解码";
-            String[][] slots = "wallpaper".equals(kind)
-                    ? new String[][]{{"home_land", "1280", "720"}, {"home_port", "720", "1280"}}
-                    : new String[][]{{"lock_land", "1280", "720"}, {"lock_port", "720", "1280"}};
+            Bitmap out = coverCrop(src, tw, th);
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            out.compress(Bitmap.CompressFormat.PNG, 100, bos);
+            out.recycle(); src.recycle();
+            byte[] png = bos.toByteArray();
             String dir = "config/SwitchU/customize";
             String metaRaw = null;
             try { metaRaw = new String(ftp.retr(dir + "/wallpaper.json"), StandardCharsets.UTF_8); } catch (Throwable ignored) {}
-            for (String[] sl : slots) {
-                Bitmap out = coverCrop(src, Integer.parseInt(sl[1]), Integer.parseInt(sl[2]));
-                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-                out.compress(Bitmap.CompressFormat.PNG, 100, bos);
-                out.recycle();
-                byte[] png = bos.toByteArray();
-                ftp.stor(dir + "/" + sl[0] + ".png", png);
-                ftp.stor(dir + "/" + sl[0] + ".orig.png", png);
-            }
-            if (src != null) src.recycle();
+            ftp.stor(dir + "/" + slot + ".png", png);
+            ftp.stor(dir + "/" + slot + ".orig.png", png);
             try {
                 JSONObject meta = metaRaw != null && !metaRaw.isEmpty() ? new JSONObject(metaRaw) : new JSONObject();
                 JSONObject slotsJ = meta.optJSONObject("slots");
                 if (slotsJ == null) slotsJ = new JSONObject();
-                for (String[] sl : slots) {
-                    JSONObject ent = new JSONObject();
-                    ent.put("fill", true); ent.put("focusX", 0.5); ent.put("focusY", 0.5);
-                    ent.put("zoomFill", 1.0); ent.put("zoomFit", 1.0);
-                    slotsJ.put(sl[0], ent);
-                }
+                JSONObject ent = new JSONObject();
+                ent.put("fill", true); ent.put("focusX", 0.5); ent.put("focusY", 0.5);
+                ent.put("zoomFill", 1.0); ent.put("zoomFit", 1.0);
+                slotsJ.put(slot, ent);
                 meta.put("slots", slotsJ);
                 ftp.stor(dir + "/wallpaper.json", meta.toString().getBytes(StandardCharsets.UTF_8));
             } catch (Throwable ignored) {}

@@ -96,6 +96,21 @@ SettingsScreen::Tab settings::tabs::ControllersTab::build(SettingsScreen& screen
     }
 
     {
+        SettingItem it;
+        it.label = i18n.tr("settings.controllers.calibration", "摇杆校准（Switch 原生设置）");
+        it.buttonLabel = i18n.tr("button.open", "Open");
+        it.description = i18n.tr(
+            "settings.controllers.calibration_desc",
+            "打开 Switch 原生系统设置，在其中选择 手柄 → 校准摇杆。");
+        it.type = ItemType::Action;
+        it.onChange = [&screen](SettingItem&) {
+            if (screen.m_nativeSettingsCb)
+                screen.m_nativeSettingsCb();
+        };
+        t.items.push_back(std::move(it));
+    }
+
+    {
         SettingItem it; it.label = i18n.tr("settings.controllers.vibration", "Vibration"); it.type = ItemType::Slider;
         float vol = 1.f;
         setsysGetVibrationMasterVolume(&vol);

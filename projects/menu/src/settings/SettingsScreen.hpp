@@ -115,6 +115,7 @@ public:
     void onSteamGridDbClearAll(VoidCb cb) { m_steamGridDbClearAllCb = std::move(cb); }
     void onControllerPairing(VoidCb cb) { m_controllerPairingCb = std::move(cb); }
     void onControllerRemapping(VoidCb cb) { m_controllerRemappingCb = std::move(cb); }
+    void onNativeSettings(VoidCb cb) { m_nativeSettingsCb = std::move(cb); }
     void onControllerTest(VoidCb cb) { m_controllerTestCb = std::move(cb); }
     using SoftwareDeleteCb = std::function<void(uint64_t, const std::string&)>;
     void onSoftwareDelete(SoftwareDeleteCb cb) { m_softwareDeleteCb = std::move(cb); }
@@ -266,6 +267,7 @@ private:
     VoidCb m_steamGridDbClearAllCb;
     VoidCb m_controllerPairingCb;
     VoidCb m_controllerRemappingCb;
+    VoidCb m_nativeSettingsCb;
     VoidCb m_controllerTestCb;
     SoftwareDeleteCb m_softwareDeleteCb;
     VoidCb m_sleepCb;

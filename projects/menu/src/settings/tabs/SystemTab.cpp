@@ -612,5 +612,22 @@ SettingsScreen::Tab settings::tabs::SystemTab::build(SettingsScreen& screen) {
         t.items.push_back(std::move(it));
     }
 
+    {
+        SettingItem it;
+        it.label = i18n.tr("settings.system.native_theme", "切换 Switch 原生主题（基础浅色 / 基础深色）");
+        it.buttonLabel = i18n.tr("button.open", "切换");
+        it.description = i18n.tr(
+            "settings.system.native_theme_desc",
+            "直接切换 Switch 系统原生主题（setsys ColorSetId）。");
+        it.type = ItemType::Action;
+        it.onChange = [](SettingItem&) {
+            ColorSetId cur = ColorSetId_Theme0;
+            setsysGetColorSetId(&cur);
+            ColorSetId next = (cur == ColorSetId_Theme1) ? ColorSetId_Theme0 : ColorSetId_Theme1;
+            setsysSetColorSetId(next);
+        };
+        t.items.push_back(std::move(it));
+    }
+
     return t;
 }

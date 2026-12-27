@@ -127,6 +127,7 @@ input:focus, select:focus { border-color: #3b82f6; }
     <div class="toolbar">
       <input id="filter" placeholder="搜索游戏..." oninput="renderRows()">
       <button class="btn small" onclick="refreshTap()">刷新</button>
+      <button class="btn small" onclick="openTheme()">壁纸/锁屏</button>
     </div>
     <div id="list" class="scroll"></div>
   </section>
@@ -173,15 +174,16 @@ input:focus, select:focus { border-color: #3b82f6; }
 <script>
 const API = "https://www.steamgriddb.com/api/v2";
 const KINDS = [["图标","icon"],["海报","poster"],["头图","hero"],["宽幅海报","gridWide"],["宽幅头图","wideHero"],["标志","logo"]];
-const GLOBAL_KINDS = [["壁纸","wallpaper"],["锁屏","lockscreen"]];
-const SEARCH_KINDS = KINDS.concat(GLOBAL_KINDS).concat([["自定义","custom"]]);
+const THEME_SLOTS = [["壁纸 · 横屏","home_land"],["壁纸 · 竖屏","home_port"],["锁屏 · 横屏","lock_land"],["锁屏 · 竖屏","lock_port"]];
+const THEME_KEYS = THEME_SLOTS.map(x=>x[1]);
+const SEARCH_KINDS = KINDS.concat([["自定义","custom"]]);
 const KIND_ORDER = KINDS.map(x=>x[1]);
 const KIND_LABEL = {}; KINDS.forEach(x=>KIND_LABEL[x[1]]=x[0]);
 const FILES = {icon:"icon.img", poster:"poster.img", hero:"hero.img", gridWide:"gridwide.img", wideHero:"widehero.img", logo:"logo.img"};
 const FLAGS = {icon:["icon","selectedIconId"], poster:["poster","selectedPosterId"], hero:["hero","selectedHeroId"], gridWide:["gridWide","selectedGridWideId"], wideHero:["wideHero","selectedWideHeroId"], logo:["logo","selectedLogoId"]};
 const BASE = "config/SwitchU/steamgriddb/";
 const state = { m:false, apps:[], existing:{}, visible:[], sel:null, selname:"", kind:"icon", gid:0, gname:"", artTid:null,
-  cands:[], selcand:null, candsCache:{}, matches:[], thumbCache:{}, thumbPending:{}, thumbQueue:[], thumbRunning:false, thumbData:{}, thumbJobSeq:0, thumbMap:{}, activeThumbToken:"", scanPaused:false, pageInfo:{}, collapsedPages:null,
+  cands:[], selcand:null, candsCache:{}, matches:[], thumbCache:{}, thumbPending:{}, thumbQueue:[], thumbRunning:false, thumbData:{}, thumbJobSeq:0, thumbMap:{}, activeThumbToken:"", scanPaused:false, themeMode:false, pageInfo:{}, collapsedPages:null,
   appGen:0, artGen:0, searchGen:0, stripGen:0, scanGen:0, progToken:0, view:"games" };
 const $ = id => document.getElementById(id);
 
@@ -245,8 +247,22 @@ function openSettings(){ $("sheetMask").classList.add("open"); }
 function closeSettings(){ $("sheetMask").classList.remove("open"); }
 
 function showGames(){
+  state.themeMode=false;
   state.view="games"; $("viewGames").classList.add("active"); $("viewEditor").classList.remove("active");
   $("backBtn").style.display="none"; $("barTitle").textContent="SwitchU 图片管理";
+  $("stripWrap").style.display=""; $("gameTitle").style.display="";
+  setupKinds();
+}
+function openTheme(){
+  if(!state.m){ msg("请先连接 Switch"); return; }
+  state.themeMode=true; state.kind="home_land"; state.cands=[]; state.selcand=null; state.gid=0; state.artTid=null;
+  $("grid").innerHTML=""; $("match").innerHTML="";
+  $("stripWrap").style.display="none";
+  $("gameTitle").style.display="";
+  $("gameTitle").textContent="壁纸与锁屏（直接输入游戏名搜索）";
+  setupKinds(); showEditor(); $("barTitle").textContent="壁纸与锁屏";
+  msg("壁纸 / 锁屏：输入游戏名搜索，选择类别后应用");
+  $("query").focus();
 }
 function showEditor(){
   state.view="editor"; $("viewGames").classList.remove("active"); $("viewEditor").classList.add("active");
@@ -256,6 +272,14 @@ window.androidBack = function(){ if(state.view==="editor"){ showGames(); return 
 
 function setupKinds(){
   const kd=$("kinds"); kd.innerHTML="";
+  if(state.themeMode){
+    THEME_SLOTS.forEach(([label,k])=>{
+      const b=document.createElement("div"); b.className="chip"+(state.kind===k?" active":""); b.textContent=label;
+      b.onclick=()=>{ state.kind=k; setupKinds(); $("grid").innerHTML=""; state.cands=[]; state.selcand=null; if($("query").value.trim()) searchClick(); else $("query").focus(); };
+      kd.appendChild(b);
+    });
+    return;
+  }
   SEARCH_KINDS.forEach(([label,k])=>{
     const b=document.createElement("div"); b.className="chip"+(state.kind===k?" active":""); b.textContent=label;
     b.onclick=()=>setKind(k,true); kd.appendChild(b);
@@ -304,7 +328,7 @@ function refreshTap(){ if(!state.m){ msg("请先连接 Switch"); openSettings();
 
 function pageTag(tid){ const p=state.pageInfo && state.pageInfo[tid]; return p?("第"+p+"页 · "):""; }
 function badgeText(tid, ks){ return (ks.length ? ("已修改 "+ks.length+"/6") : "未修改"); }
-function isGlobalKind(k){ return k==="wallpaper" || k==="lockscreen"; }
+function isGlobalKind(k){ return THEME_KEYS.indexOf(k)>=0; }
 function togglePage(pg){ if(!state.collapsedPages){ state.collapsedPages={}; state.apps.forEach(a=>{ const p=state.pageInfo[a[0]]||0; state.collapsedPages[p]=true; }); } state.collapsedPages[pg]=!state.collapsedPages[pg]; renderRows(); }
 function parsePageOrder(layoutB64, settingsB64, foldersB64){
   let layout={}, settings={}, foldersJ={};
@@ -459,6 +483,7 @@ function updateRow(tid){
 
 function selectGame(tid){
   const item=state.apps.find(a=>a[0]===tid); if(!item) return;
+  state.themeMode=false; $("stripWrap").style.display=""; $("gameTitle").style.display=""; setupKinds();
   state.sel=tid; state.selname=item[1];
   $("gameTitle").textContent=state.selname+"  ·  "+tid;
   showEditor(); msg("已选游戏: "+state.selname);
@@ -684,7 +709,7 @@ function renderArt(cands){
 
 function applyGlobalSelected(){
   if(!state.m || !state.selcand){ msg("先连接并选择图片"); return; }
-  const kind=state.kind, lbl=(kind==="wallpaper"?"壁纸":"锁屏");
+  const kind=state.kind; const lbl=(THEME_SLOTS.find(x=>x[1]===kind)||["壁纸/锁屏"])[0];
   msg("正在应用"+lbl+"..."); progBusy("应用"+lbl);
   setTimeout(()=>{
     try{ jcall(SU.applyGlobal(kind, state.selcand.url, "", keyVal())); }
@@ -728,7 +753,7 @@ function onLocalFile(ev){
   if(!f || !state.m || !state.sel){ msg("先连接并选择游戏"); return; }
   const target=$("target").value || state.kind;
   if(isGlobalKind(state.kind)){
-    msg("正在应用本地图片为 "+(state.kind==="wallpaper"?"壁纸":"锁屏")+"..."); progBusy("应用本地图片");
+    msg("正在应用本地图片为 "+((THEME_SLOTS.find(x=>x[1]===state.kind)||["壁纸/锁屏"])[0])+"..."); progBusy("应用本地图片");
     const rd0=new FileReader();
     rd0.onload=()=>{
       const u8=new Uint8Array(rd0.result); let bin=""; const CH=0x8000;

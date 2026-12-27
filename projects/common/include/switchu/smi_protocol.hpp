@@ -83,6 +83,7 @@ enum class SystemMessage : uint32_t {
 
     // Open the stock Nintendo Album, bypassing Atmosphere's hbmenu redirect.
     LaunchNativeAlbum     = 46,
+    LaunchNativeSettings  = 47,
 };
 
 enum class MenuStartMode : uint32_t {

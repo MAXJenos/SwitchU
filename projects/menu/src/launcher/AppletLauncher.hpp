@@ -18,6 +18,7 @@ public:
     void launchMiiEditor();
     void launchControllerPairing();
     void launchControllerRemapping();
+    void launchNativeSettings();
     void launchNetConnect();
     void launchUserPage(AccountUid uid);
     void launchUserCreator();

@@ -3045,6 +3045,17 @@ static void handleMenuCommand() {
         switchu::FileLog::log("[smi] queued Controller launch (actions=%zu)", g_actionQueue.size());
         break;
 
+    case smi::SystemMessage::LaunchNativeSettings:
+        {
+            daemon::SystemAction action{};
+            action.type = daemon::SystemActionType::OpenNativeSettings;
+            action.requestId = requestId;
+            result = g_actionQueue.enqueue(action);
+            recordOperationResult(requestId, msg, result);
+        }
+        switchu::FileLog::log("[smi] queued native System Settings launch (actions=%zu)", g_actionQueue.size());
+        break;
+
     case smi::SystemMessage::LaunchControllerRemapping:
         {
             daemon::SystemAction action{};
@@ -3497,6 +3508,16 @@ static bool handleAction(daemon::SystemAction& action) {
             if (R_FAILED(rc))
                 switchu::FileLog::log("[action] Controller remapping FAIL: 0x%X", rc);
             relaunchMenuAfterApplet("ControllerRemapping");
+            return true;
+        }
+
+        case daemon::SystemActionType::OpenNativeSettings: {
+            Result rc = launchLibraryApplet(AppletId_LibraryAppletSet,
+                                            "NativeSettings", nullptr, 0, 0);
+            recordOperationResult(action.requestId, smi::SystemMessage::LaunchNativeSettings, rc);
+            if (R_FAILED(rc))
+                switchu::FileLog::log("[action] Native Settings FAIL: 0x%X", rc);
+            relaunchMenuAfterApplet("NativeSettings");
             return true;
         }
 

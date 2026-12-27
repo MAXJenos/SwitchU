@@ -723,6 +723,11 @@ void WiiUMenuApp::createSettings() {
         m_navigator.resetToHome();
         scheduleLeaveCapture([this]() { m_launcher.launchControllerRemapping(); });
     });
+    m_settings->onNativeSettings([this]() {
+        if (m_settings) m_settings->hide();
+        m_navigator.resetToHome();
+        scheduleLeaveCapture([this]() { m_launcher.launchNativeSettings(); });
+    });
     m_settings->onControllerTest([this]() {
         if (!m_controllerTest) return;
         m_navigator.navigate(switchu::navigation::Route::ControllerTest);
