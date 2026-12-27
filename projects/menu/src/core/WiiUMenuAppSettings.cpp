@@ -6132,6 +6132,7 @@ void WiiUMenuApp::syncLockCustomizeWallpaper() {
     m_lockCustomizeWallpaper.reset();
     if (!themeshop::customize::backgroundOverrideActive(
             m_config.customizeBackgroundOverride)) {
+        m_lockHideHomeWallpaper = false;
         m_lockScreen->setCustomWallpaper(nullptr);
         return;
     }
@@ -6141,13 +6142,17 @@ void WiiUMenuApp::syncLockCustomizeWallpaper() {
     const bool portrait = m_homeLayout.isPortrait();
     const auto home = themeshop::customize::resolveHome(portrait, theme);
     const auto lock = themeshop::customize::resolveLock(portrait, theme);
+    // No lock-specific wallpaper: keep the HOME custom wallpaper out of Lock.
+    m_lockHideHomeWallpaper = !lock.fromCustom && home.fromCustom;
     // Only paint a Lock-specific texture when it differs from the HOME backdrop.
     if (lock.path.empty() || lock.path == home.path || !lock.fromCustom) {
         m_lockScreen->setCustomWallpaper(nullptr);
         return;
     }
+    m_lockHideHomeWallpaper = false;
     auto tex = std::make_unique<nxui::Texture>();
     if (!tex->loadFromFile(app().gpu(), app().renderer(), lock.path, 1280)) {
+        m_lockHideHomeWallpaper = home.fromCustom;
         m_lockScreen->setCustomWallpaper(nullptr);
         return;
     }

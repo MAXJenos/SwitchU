@@ -10421,8 +10421,16 @@ void WiiUMenuApp::buildGrid() {
         return false;
     });
     m_lockScreen->setBackdropDrawer([this](nxui::Renderer& ren, float dy, float opacity, float scale) {
-        if (m_background)
+        if (!m_background)
+            return;
+        if (m_lockHideHomeWallpaper) {
+            // Keep the theme gradient/shapes, hide the HOME custom wallpaper.
+            m_background->setWallpaperFade(0.f);
             m_background->renderShifted(ren, dy, opacity, scale);
+            m_background->setWallpaperFade(m_wallpaperHeroFade);
+        } else {
+            m_background->renderShifted(ren, dy, opacity, scale);
+        }
     });
     m_lockScreen->setOnUnlocking([this]() {
         // HOME chrome returns under the Lock plane (Dissolve/Zoom fade; Curtain/Wipe cover).

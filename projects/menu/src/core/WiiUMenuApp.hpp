@@ -1424,6 +1424,9 @@ private:
     bool m_lockFrameCapturePending = false;
     // Smoothed 1→0 fade of the custom wallpaper while a game hero is shown.
     float m_wallpaperHeroFade = 1.f;
+    // Lock screen without its own wallpaper must not inherit the HOME custom
+    // wallpaper: drawer draws the live theme background with its image hidden.
+    bool m_lockHideHomeWallpaper = false;
     std::uint64_t m_lastHeroFocusTitleId = 0;
     float m_lastHeroFocusX = 0.f;
     float m_lastHeroFocusY = 0.f;
