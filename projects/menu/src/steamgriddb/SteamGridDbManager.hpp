@@ -13,7 +13,7 @@
 class SteamGridDbManager {
 public:
     using ProgressCallback = std::function<void(const std::string&, float)>;
-    enum class ArtworkKind { None, Hero, Logo, Icon, Poster, GridWide, GridSquare, Rail };
+    enum class ArtworkKind { None, Hero, WideHero, Logo, Icon, Poster, GridWide, GridSquare, Rail };
 
     struct Candidate {
         long long id = 0;
@@ -210,6 +210,7 @@ public:
 
     static constexpr const char* kCacheRoot = "sdmc:/config/SwitchU/steamgriddb";
     static std::string heroPath(std::uint64_t titleId);
+    static std::string wideHeroPath(std::uint64_t titleId);
     static std::string logoPath(std::uint64_t titleId);
     static std::string iconPath(std::uint64_t titleId);
     static std::string posterPath(std::uint64_t titleId);
@@ -219,6 +220,13 @@ public:
     static bool hasArtwork(std::uint64_t titleId);
     // Cached (see hasPoster): whether hero.img / logo.img exist on SD.
     static bool hasHeroFile(std::uint64_t titleId);
+    static bool hasWideHeroFile(std::uint64_t titleId);
+    /// Hero file to show on HOME for this title according to tile shape:
+    /// wide tile -> widehero.img, tall/other -> hero.img, square -> per-game choice.
+    static std::string displayHeroPath(std::uint64_t titleId);
+    static bool hasDisplayHero(std::uint64_t titleId);
+    static bool squareHeroWide(std::uint64_t titleId);
+    static void setSquareHeroWide(std::uint64_t titleId, bool wide);
     static bool hasLogoFile(std::uint64_t titleId);
 
 private:

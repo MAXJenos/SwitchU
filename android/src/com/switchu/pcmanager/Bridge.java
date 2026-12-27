@@ -36,6 +36,7 @@ public class Bridge {
         if ("poster".equals(kind)) return new String[]{"poster.img", "poster", "selectedPosterId"};
         if ("gridWide".equals(kind)) return new String[]{"gridwide.img", "gridWide", "selectedGridWideId"};
         if ("hero".equals(kind)) return new String[]{"hero.img", "hero", "selectedHeroId"};
+        if ("wideHero".equals(kind)) return new String[]{"widehero.img", "wideHero", "selectedWideHeroId"};
         if ("logo".equals(kind)) return new String[]{"logo.img", "logo", "selectedLogoId"};
         return null;
     }

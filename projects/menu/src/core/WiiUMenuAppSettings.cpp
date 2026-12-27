@@ -1779,9 +1779,13 @@ settings::artwork::State WiiUMenuApp::buildArtworkState(std::uint64_t titleId,
     };
 
     settings::artwork::State state;
+    state.titleId = titleId;
     {
         std::error_code ec;
         state.hasHero = std::filesystem::exists(SteamGridDbManager::heroPath(titleId), ec);
+        ec.clear();
+        state.hasWideHero = std::filesystem::exists(SteamGridDbManager::wideHeroPath(titleId), ec);
+        state.squareHeroWide = SteamGridDbManager::squareHeroWide(titleId);
         ec.clear();
         state.hasLogo = std::filesystem::exists(SteamGridDbManager::logoPath(titleId), ec);
     }
@@ -1790,6 +1794,7 @@ settings::artwork::State WiiUMenuApp::buildArtworkState(std::uint64_t titleId,
     state.hasGridWide = SteamGridDbManager::hasGridWide(titleId);
     state.hasGridSquare = SteamGridDbManager::hasGridSquare(titleId);
     if (state.hasHero) state.heroThumb = loadRawThumb(SteamGridDbManager::heroPath(titleId));
+    if (state.hasWideHero) state.wideHeroThumb = loadRawThumb(SteamGridDbManager::wideHeroPath(titleId));
     if (state.hasLogo) state.logoThumb = loadRawThumb(SteamGridDbManager::logoPath(titleId));
     state.hasRail = SteamGridDbManager::hasRail(titleId);
     state.hasRailPresentation = SteamGridDbManager::hasRailPresentation(titleId);
@@ -2728,6 +2733,7 @@ void WiiUMenuApp::syncSteamGridDb() {
             }
             if (result.kind == SteamGridDbManager::ArtworkKind::GridWide
                 || result.kind == SteamGridDbManager::ArtworkKind::Hero
+                || result.kind == SteamGridDbManager::ArtworkKind::WideHero
                 || result.kind == SteamGridDbManager::ArtworkKind::Logo
                 || result.kind == SteamGridDbManager::ArtworkKind::Poster) {
                 if (m_grid) {
@@ -2971,10 +2977,10 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
     bool overrideFolderHeroes = false;
 
     auto folderHasHero = [](std::uint64_t folderPseudo) {
-        return SteamGridDbManager::hasHeroFile(folderPseudo);
+        return SteamGridDbManager::hasDisplayHero(folderPseudo);
     };
     auto titleHasHero = [](std::uint64_t titleId) {
-        return SteamGridDbManager::hasHeroFile(titleId);
+        return SteamGridDbManager::hasDisplayHero(titleId);
     };
 
     // While carrying a title, keep its hero — hopping focus across slots for

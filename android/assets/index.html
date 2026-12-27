@@ -128,7 +128,7 @@ input:focus, select:focus { border-color: #3b82f6; }
   <section id="viewEditor" class="view">
     <div id="editorTop">
       <div id="gameTitle">请选择游戏</div>
-      <div class="sectionLabel" id="stripTitle">当前已修改（0/5）</div>
+      <div class="sectionLabel" id="stripTitle">当前已修改（0/6）</div>
       <div id="strip"></div>
       <div id="kinds"></div>
       <div id="searchRow">
@@ -166,15 +166,15 @@ input:focus, select:focus { border-color: #3b82f6; }
 </div>
 <script>
 const API = "https://www.steamgriddb.com/api/v2";
-const KINDS = [["图标","icon"],["海报","poster"],["宽海报","gridWide"],["头图","hero"],["标志","logo"]];
+const KINDS = [["图标","icon"],["海报","poster"],["头图","hero"],["宽幅海报","gridWide"],["宽幅头图","wideHero"],["标志","logo"]];
 const SEARCH_KINDS = KINDS.concat([["自定义","custom"]]);
 const KIND_ORDER = KINDS.map(x=>x[1]);
 const KIND_LABEL = {}; KINDS.forEach(x=>KIND_LABEL[x[1]]=x[0]);
-const FILES = {icon:"icon.img", poster:"poster.img", gridWide:"gridwide.img", hero:"hero.img", logo:"logo.img"};
-const FLAGS = {icon:["icon","selectedIconId"], poster:["poster","selectedPosterId"], gridWide:["gridWide","selectedGridWideId"], hero:["hero","selectedHeroId"], logo:["logo","selectedLogoId"]};
+const FILES = {icon:"icon.img", poster:"poster.img", hero:"hero.img", gridWide:"gridwide.img", wideHero:"widehero.img", logo:"logo.img"};
+const FLAGS = {icon:["icon","selectedIconId"], poster:["poster","selectedPosterId"], hero:["hero","selectedHeroId"], gridWide:["gridWide","selectedGridWideId"], wideHero:["wideHero","selectedWideHeroId"], logo:["logo","selectedLogoId"]};
 const BASE = "config/SwitchU/steamgriddb/";
 const state = { m:false, apps:[], existing:{}, visible:[], sel:null, selname:"", kind:"icon", gid:0, gname:"", artTid:null,
-  cands:[], selcand:null, candsCache:{}, matches:[], thumbCache:{}, thumbPending:{}, thumbQueue:[], thumbRunning:false, thumbData:{}, thumbJobSeq:0, thumbMap:{}, activeThumbToken:"", scanPaused:false,
+  cands:[], selcand:null, candsCache:{}, matches:[], thumbCache:{}, thumbPending:{}, thumbQueue:[], thumbRunning:false, thumbData:{}, thumbJobSeq:0, thumbMap:{}, activeThumbToken:"", scanPaused:false, pageInfo:{},
   appGen:0, artGen:0, searchGen:0, stripGen:0, scanGen:0, progToken:0, view:"games" };
 const $ = id => document.getElementById(id);
 
@@ -272,7 +272,17 @@ function connect(){
     try{
       jcall(SU.ftpConnect(host, port));
       const b64=jcall(SU.ftpReadBase64("config/SwitchU/applist.bin"));
-      const apps=parseApps(b64bytes(b64));
+      let apps=parseApps(b64bytes(b64));
+      let layoutB="",settingsB="",foldersB="";
+      try{ layoutB=jcall(SU.ftpReadBase64("config/SwitchU/layout.json")); }catch(e){}
+      try{ settingsB=jcall(SU.ftpReadBase64("config/SwitchU/settings.json")); }catch(e){}
+      try{ foldersB=jcall(SU.ftpReadBase64("config/SwitchU/folders.json")); }catch(e){}
+      const order=parsePageOrder(layoutB,settingsB,foldersB);
+      state.pageInfo={}; Object.keys(order).forEach(t=>{ state.pageInfo[t]=order[t].page; });
+      const placed=[], rest=[];
+      apps.forEach(a=>{ if(order[a[0]]) placed.push(a); else rest.push(a); });
+      placed.sort((a,b)=>order[a[0]].pos-order[b[0]].pos);
+      apps=placed.concat(rest);
       state.m=true; state.apps=apps; state.existing={}; state.sel=null; state.selname=""; state.artTid=null; state.gid=0; state.gname="";
       state.cands=[]; state.selcand=null; state.candsCache={}; state.thumbCache={}; state.thumbPending={}; state.thumbQueue=[]; state.thumbData={};
       $("connChip").textContent="已连接"; $("connChip").classList.add("on");
@@ -285,6 +295,28 @@ function connect(){
 }
 function refreshTap(){ if(!state.m){ msg("请先连接 Switch"); openSettings(); return; } scanExisting(); }
 
+function pageTag(tid){ const p=state.pageInfo && state.pageInfo[tid]; return p?("第"+p+"页 · "):""; }
+function badgeText(tid, ks){ return pageTag(tid) + (ks.length ? ("已修改 "+ks.length+"/6") : "未修改"); }
+function parsePageOrder(layoutB64, settingsB64, foldersB64){
+  let layout={}, settings={}, foldersJ={};
+  try{ if(layoutB64) layout=JSON.parse(bytesToStr(b64bytes(layoutB64))); }catch(e){}
+  try{ if(settingsB64) settings=JSON.parse(bytesToStr(b64bytes(settingsB64))); }catch(e){}
+  try{ if(foldersB64) foldersJ=JSON.parse(bytesToStr(b64bytes(foldersB64))); }catch(e){}
+  const cols=Math.max(1,Math.min(8, +(settings.gridColumns||5)));
+  const rows=Math.max(1,Math.min(5, +(settings.gridRows||3)));
+  const per=cols*rows; const folders={};
+  (foldersJ.folders||[]).forEach(f=>{ if(f && f.id!==undefined) folders[String(f.id)]=(f.titles||[]).map(x=>String(x).toUpperCase()); });
+  const slots=layout.slots||[]; const out={}; let pos=0;
+  slots.forEach((tok,idx)=>{
+    if(tok===null||tok===undefined||tok===""||tok===0||tok==="0") return;
+    const tid=String(tok).toUpperCase(); const page=Math.floor(idx/per)+1;
+    if(tid.indexOf("F1000000")===0){
+      let fid=""; try{ fid=String(BigInt("0x"+tid) & 0xFFFFFFFFn); }catch(e){ return; }
+      (folders[fid]||[]).forEach(t=>{ if(t.length===16 && !(t in out)){ out[t]={page:page,pos:pos++}; } });
+    } else if(tid.length===16){ if(!(tid in out)) out[tid]={page:page,pos:pos++}; }
+  });
+  return out;
+}
 function renderRows(){
   const f=$("filter").value.trim().toLowerCase();
   const vis=state.apps.filter(a=>!f||a[1].toLowerCase().indexOf(f)>=0);
@@ -297,7 +329,7 @@ function renderRows(){
     const top=document.createElement("div"); top.className="gTop";
     const nm=document.createElement("div"); nm.className="gName"; nm.textContent=name;
     const ks=(state.existing[tid]||[]);
-    const badge=document.createElement("div"); badge.className="gBadge"+(ks.length?"":" none"); badge.textContent=ks.length?("已修改 "+ks.length+"/5"):"未修改";
+    const badge=document.createElement("div"); badge.className="gBadge"+(ks.length?"":" none"); badge.textContent=badgeText(tid,ks);
     badge.dataset.badge=tid;
     top.appendChild(nm); top.appendChild(badge); card.appendChild(top);
     const th=document.createElement("div"); th.className="gThumbs"; th.dataset.thumbs=tid;
@@ -384,7 +416,7 @@ function updateRow(tid){
   const card=document.querySelector('.gameCard[data-tid="'+tid+'"]'); if(!card) return;
   const ks=(state.existing[tid]||[]);
   const badge=card.querySelector('[data-badge="'+tid+'"]');
-  if(badge){ badge.textContent=ks.length?("已修改 "+ks.length+"/5"):"未修改"; badge.className="gBadge"+(ks.length?"":" none"); }
+  if(badge){ badge.textContent=badgeText(tid,ks); badge.className="gBadge"+(ks.length?"":" none"); }
   const th=card.querySelector('[data-thumbs="'+tid+'"]'); if(!th) return;
   th.innerHTML="";
   KIND_ORDER.forEach(k=>{
@@ -433,9 +465,9 @@ function selectGame(tid){
 function renderStrip(){
   const wrap=$("strip"); wrap.innerHTML="";
   const tid=state.sel;
-  if(!tid){ $("stripTitle").textContent="当前已修改（0/5）"; return; }
+  if(!tid){ $("stripTitle").textContent="当前已修改（0/6）"; return; }
   const ks=new Set(state.existing[tid]||[]);
-  $("stripTitle").textContent="当前已修改（"+ks.size+"/5）";
+  $("stripTitle").textContent="当前已修改（"+ks.size+"/6）";
   const slots={};
   KIND_ORDER.forEach(k=>{
     const mod=ks.has(k);
@@ -527,7 +559,7 @@ function loadArt(gid,gname,key,tid,gen){
         raw=raw.concat(await fetchEp("logos")); if(ag!==state.artGen) return;
         raw=raw.concat(await fetchEp("icons")); if(ag!==state.artGen) return;
         raw=raw.concat(await fetchEp("grids"));
-      } else if(fk==="hero"){ raw=await fetchEp("heroes"); }
+      } else if(fk==="hero" || fk==="wideHero"){ raw=await fetchEp("heroes"); }
       else if(fk==="logo"){ raw=await fetchEp("logos"); }
       else if(fk==="icon"){ raw=await fetchEp("icons"); if(ag!==state.artGen) return; raw=raw.concat(await fetchEp("grids")); }
       else { raw=await fetchEp("grids"); }

@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cstdio>
 #include <ctime>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -56,6 +57,8 @@ ArtworkKindInfo kindInfo(SteamGridDbManager::ArtworkKind kind) {
     switch (kind) {
     case Kind::Hero:
         return {"/heroes", "Hero", "hero", "selectedHeroId", "selectedHeroIndex", "", false, true, false, true, 640, 360};
+    case Kind::WideHero:
+        return {"/heroes", "Wide Hero", "wideHero", "selectedWideHeroId", "selectedWideHeroIndex", "", false, true, false, true, 640, 360};
     case Kind::Logo:
         return {"/logos", "Logo", "logo", "selectedLogoId", "selectedLogoIndex", "", false, false, false, true, 384, 192};
     case Kind::Poster:
@@ -78,6 +81,7 @@ std::string kindLabel(SteamGridDbManager::ArtworkKind kind) {
     auto& i18n = nxui::I18n::instance();
     switch (kind) {
     case Kind::Hero:       return i18n.tr("artwork.kind.hero", "Hero");
+    case Kind::WideHero:   return i18n.tr("artwork.kind.wide_hero", "Wide Hero");
     case Kind::Logo:       return i18n.tr("artwork.kind.logo", "Logo");
     case Kind::Poster:     return i18n.tr("artwork.kind.poster", "Poster");
     case Kind::GridWide:   return i18n.tr("artwork.kind.wide_poster", "Wide Poster");
@@ -103,6 +107,7 @@ std::string pathForKind(SteamGridDbManager::ArtworkKind kind, std::uint64_t titl
     using Kind = SteamGridDbManager::ArtworkKind;
     switch (kind) {
     case Kind::Hero:       return SteamGridDbManager::heroPath(titleId);
+    case Kind::WideHero:   return SteamGridDbManager::wideHeroPath(titleId);
     case Kind::Logo:       return SteamGridDbManager::logoPath(titleId);
     case Kind::Poster:     return SteamGridDbManager::posterPath(titleId);
     case Kind::GridWide:   return SteamGridDbManager::gridWidePath(titleId);
@@ -519,6 +524,7 @@ bool prepareArtwork(SteamGridDbManager::ArtworkKind kind, const std::string& pat
         return steamgriddb::artwork::prepareFit(path, info.prepW, info.prepH);
     return steamgriddb::artwork::prepare(path, info.prepW, info.prepH,
                                          kind == SteamGridDbManager::ArtworkKind::Hero
+                                         || kind == SteamGridDbManager::ArtworkKind::WideHero
                                          || kind == SteamGridDbManager::ArtworkKind::GridWide
                                          || kind == SteamGridDbManager::ArtworkKind::GridSquare);
 }
@@ -1191,6 +1197,96 @@ std::string SteamGridDbManager::heroPath(std::uint64_t titleId) {
     return titleDirectory(titleId) + "/hero.img";
 }
 
+std::string SteamGridDbManager::wideHeroPath(std::uint64_t titleId) {
+    return titleDirectory(titleId) + "/widehero.img";
+}
+
+bool SteamGridDbManager::hasWideHeroFile(std::uint64_t titleId) {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(wideHeroPath(titleId), ec);
+}
+
+bool SteamGridDbManager::squareHeroWide(std::uint64_t titleId) {
+    if (titleId == 0) return false;
+    const nlohmann::json m = readMetadata(titleId);
+    const auto it = m.find("squareHeroWide");
+    return it != m.end() && it->is_boolean() && it->get<bool>();
+}
+
+void SteamGridDbManager::setSquareHeroWide(std::uint64_t titleId, bool wide) {
+    if (titleId == 0) return;
+    nlohmann::json m = readMetadata(titleId);
+    if (wide) m["squareHeroWide"] = true;
+    else m.erase("squareHeroWide");
+    writeMetadata(titleId, m);
+    steamgriddb::slots::invalidateSlotFaceCache();
+}
+
+std::string SteamGridDbManager::displayHeroPath(std::uint64_t titleId) {
+    if (titleId == 0) return {};
+    const bool hasHero = hasHeroFile(titleId);
+    const bool hasWide = hasWideHeroFile(titleId);
+    if (!hasHero && !hasWide) return heroPath(titleId);
+    auto pickWide = [&]() {
+        return hasWide ? wideHeroPath(titleId) : heroPath(titleId);
+    };
+    auto pickHero = [&]() {
+        return hasHero ? heroPath(titleId) : wideHeroPath(titleId);
+    };
+    // Folder/widget pseudo ids: plain hero preference.
+    if ((titleId & 0xFFFFFFFF00000000ULL) == 0xF100000000000000ULL) return pickHero();
+    // Tile span from layout.json gameSizes (default 1x1), cached by file mtime.
+    int cols = 1, rows = 1;
+    {
+        static std::mutex mu;
+        static std::filesystem::file_time_type cachedTime{};
+        static bool cached = false;
+        static std::unordered_map<std::uint64_t, std::pair<int, int>> sizes;
+        std::lock_guard<std::mutex> lk(mu);
+        std::error_code ec;
+        const std::string path = "sdmc:/config/SwitchU/layout.json";
+        const auto mt = std::filesystem::last_write_time(path, ec);
+        if (!ec && (!cached || mt != cachedTime)) {
+            cached = true;
+            cachedTime = mt;
+            sizes.clear();
+            std::ifstream f(path, std::ios::binary);
+            if (f) {
+                try {
+                    nlohmann::json j;
+                    f >> j;
+                    const auto arr = j.find("gameSizes");
+                    if (arr != j.end() && arr->is_array()) {
+                        for (const auto& item : *arr) {
+                            if (!item.is_object()) continue;
+                            const std::string enc = item.value("titleId", std::string());
+                            std::uint64_t tid = std::strtoull(enc.c_str(), nullptr, 16);
+                            if (tid != 0)
+                                sizes[tid] = {item.value("columns", 1), item.value("rows", 1)};
+                        }
+                    }
+                } catch (...) {}
+            }
+        }
+        const auto it = sizes.find(titleId);
+        if (it != sizes.end()) { cols = it->second.first; rows = it->second.second; }
+    }
+    const auto isWideSpan = [](int c, int r) {
+        return (c == 2 && r == 1) || (c == 4 && r == 2) || (c == 4 && r == 1)
+            || (c == 3 && r == 2) || (c == 3 && r == 1);
+    };
+    const auto isTallSpan = [](int c, int r) {
+        return (c == 2 && r == 3) || (c == 1 && r == 2) || (c == 1 && r == 3);
+    };
+    if (isWideSpan(cols, rows)) return pickWide();
+    if (isTallSpan(cols, rows)) return pickHero();
+    return squareHeroWide(titleId) ? pickWide() : pickHero();
+}
+
+bool SteamGridDbManager::hasDisplayHero(std::uint64_t titleId) {
+    return hasHeroFile(titleId) || hasWideHeroFile(titleId);
+}
+
 std::string SteamGridDbManager::logoPath(std::uint64_t titleId) {
     return titleDirectory(titleId) + "/logo.img";
 }
@@ -1749,6 +1845,7 @@ bool SteamGridDbManager::clearArtwork(std::uint64_t titleId, ArtworkKind kind) {
     };
 
     const bool clearHero = kind == ArtworkKind::None || kind == ArtworkKind::Hero;
+    const bool clearWideHero = kind == ArtworkKind::None || kind == ArtworkKind::WideHero;
     const bool clearLogo = kind == ArtworkKind::None || kind == ArtworkKind::Logo;
     const bool clearIcon = kind == ArtworkKind::None || kind == ArtworkKind::Icon;
     const bool clearPoster = kind == ArtworkKind::None || kind == ArtworkKind::Poster;
@@ -1759,6 +1856,10 @@ bool SteamGridDbManager::clearArtwork(std::uint64_t titleId, ArtworkKind kind) {
     if (clearHero) {
         removeFile(heroPath(titleId));
         clearHeroDecodeCaches(titleId);
+    }
+    if (clearWideHero) {
+        removeFile(wideHeroPath(titleId));
+        removeDecodeCachesForFile(titleId, "widehero.img");
     }
     if (clearLogo) {
         removeFile(logoPath(titleId));
@@ -1857,6 +1958,11 @@ bool SteamGridDbManager::clearArtwork(std::uint64_t titleId, ArtworkKind kind) {
         metadata.erase("selectedHeroId");
         metadata.erase("selectedHeroIndex");
         metadata.erase("heroPresentation");
+    }
+    if (clearWideHero) {
+        metadata["wideHero"] = false;
+        metadata.erase("selectedWideHeroId");
+        metadata.erase("selectedWideHeroIndex");
     }
     if (clearLogo) {
         metadata["logo"] = false;

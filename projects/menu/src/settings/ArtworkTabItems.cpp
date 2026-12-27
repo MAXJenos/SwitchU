@@ -237,6 +237,19 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
     }
 
     {
+        Item hero;
+        hero.label = i18n.tr("game.steamgriddb.hero", "Hero");
+        hero.description = i18n.tr(
+            "game.artwork.hero_desc",
+            "HOME backdrop behind this title.");
+        hero.previewThumb = state.heroThumb;
+        hero.extraHeight = 4.f;
+        applyChips(hero, state.hasHero, state.hasHero);
+        bindTarget(hero, {ArtworkKind::Hero, 0, 0}, callbacks);
+        items.push_back(std::move(hero));
+    }
+
+    {
         Item wide;
         wide.label = i18n.tr("game.steamgriddb.poster_wide", "Wide Poster");
         wide.description = i18n.tr(
@@ -250,18 +263,33 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
     }
 
     {
-        Item hero;
-        hero.label = i18n.tr("game.steamgriddb.hero", "Hero");
-        hero.description = i18n.tr(
-            "game.artwork.hero_desc",
-            "HOME backdrop behind this title.");
-        hero.previewThumb = state.heroThumb;
-        hero.extraHeight = 4.f;
-        applyChips(hero, state.hasHero, state.hasHero);
-        bindTarget(hero, {ArtworkKind::Hero, 0, 0}, callbacks);
-        items.push_back(std::move(hero));
+        Item wideHero;
+        wideHero.label = i18n.tr("game.steamgriddb.wide_hero", "宽幅头图");
+        wideHero.description = i18n.tr(
+            "game.artwork.wide_hero_desc",
+            "用于宽幅图块游戏在 HOME 上的背景头图。");
+        wideHero.previewThumb = state.wideHeroThumb;
+        wideHero.extraHeight = 4.f;
+        applyChips(wideHero, state.hasWideHero, state.hasWideHero, false);
+        bindTarget(wideHero, {ArtworkKind::WideHero, 0, 0}, callbacks);
+        items.push_back(std::move(wideHero));
     }
 
+    if (family == ArtFamily::Square) {
+        Item sq;
+        sq.type = TabbedOverlayScreen::ItemType::Toggle;
+        sq.label = i18n.tr("game.artwork.square_hero_wide", "方形图块使用宽幅头图");
+        sq.description = i18n.tr(
+            "game.artwork.square_hero_wide_desc",
+            "1:1 / 2x2 方形图块作为背景时使用宽幅头图；关闭则使用普通头图。");
+        sq.boolVal = state.squareHeroWide;
+        sq.anim01 = sq.boolVal ? 1.f : 0.f;
+        sq.onChange = [titleId = state.titleId](Item& self) {
+            if (titleId)
+                SteamGridDbManager::setSquareHeroWide(titleId, self.boolVal);
+        };
+        items.push_back(std::move(sq));
+    }
     {
         Item logo;
         logo.label = i18n.tr("game.steamgriddb.logo", "Logo");

@@ -22,6 +22,9 @@ struct ArtTarget {
 
 struct State {
     bool hasHero = false;
+    bool hasWideHero = false;
+    bool squareHeroWide = false;
+    std::uint64_t titleId = 0;
     bool hasLogo = false;
     bool hasIcon = false;
     bool hasPoster = false;
@@ -34,6 +37,7 @@ struct State {
     /// This span has its own face file (slot_CxR.img), not the family parent.
     bool hasCurrentSlotOverride = false;
     nxui::Texture* heroThumb = nullptr;
+    nxui::Texture* wideHeroThumb = nullptr;
     nxui::Texture* logoThumb = nullptr;
     nxui::Texture* squareThumb = nullptr;   // custom 1x1 (gridsquare/icon)
     nxui::Texture* systemIconThumb = nullptr; // installed title icon fallback

@@ -372,7 +372,7 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
     // Cached presence: this runs on every focus move, and each uncached check
     // was an SD stat on the main thread.
     auto heroFileExists = [](std::uint64_t id) {
-        return SteamGridDbManager::hasHeroFile(id);
+        return SteamGridDbManager::hasDisplayHero(id);
     };
     auto logoFileExists = [](std::uint64_t id) {
         return SteamGridDbManager::hasLogoFile(id);
@@ -729,7 +729,7 @@ void SteamGridDbBackdrop::startPendingDecode(std::uint64_t heroTitleId,
             // MemBlocks. Per-title fill/focus come from metadata.json
             // (Customize Hero); default is center fill.
             state->artwork.hero = decodeImage(
-                SteamGridDbManager::heroPath(heroTitleId), heroW, heroH,
+                SteamGridDbManager::displayHeroPath(heroTitleId), heroW, heroH,
                 presentation.fill, presentation.focusX, presentation.focusY,
                 presentation.activeZoom());
             if (blur > 0 && !state->cancelled.load())

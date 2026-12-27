@@ -780,6 +780,8 @@
     "close_suffix": "？\n未保存的进度将会丢失。",
     "steamgriddb": {
       "hero": "头图",
+      "wide_hero": "宽幅头图",
+      "wide_hero_desc": "选择宽幅头图（宽幅图块在 HOME 上的背景）。",
       "hero_desc": "选择头图。",
       "logo": "标志",
       "logo_desc": "选择标志。",
@@ -813,6 +815,9 @@
       "custom_size": "自定义 {size}",
       "standard_section": "始终显示",
       "hero_desc": "此游戏在 HOME 上的背景头图。",
+      "wide_hero_desc": "用于宽幅图块游戏在 HOME 上的背景头图。",
+      "square_hero_wide": "方形图块使用宽幅头图",
+      "square_hero_wide_desc": "1:1 / 2x2 方形图块作为背景时使用宽幅头图；关闭则使用普通头图。",
       "logo_desc": "叠加在头图上的标志。",
       "icon_desc": "1x1 图块与锁屏。",
       "poster_row_desc": "单行视图及竖图图块的默认图片。",
@@ -1793,6 +1798,7 @@
   },
   "artwork": {
     "kind": {
+      "wide_hero": "宽幅头图",
       "hero": "头图",
       "logo": "标志",
       "poster": "海报图",

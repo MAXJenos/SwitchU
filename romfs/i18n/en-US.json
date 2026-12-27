@@ -772,6 +772,9 @@
       "custom_size": "Custom {size}",
       "standard_section": "Always shown",
       "hero_desc": "HOME backdrop behind this title.",
+      "wide_hero_desc": "Wide background hero used for wide-tile games on HOME.",
+      "square_hero_wide": "Use wide hero for square tiles",
+      "square_hero_wide_desc": "Use the wide hero as the HOME backdrop for 1:1 / 2x2 tiles; off uses the normal hero.",
       "logo_desc": "Logo overlaid on the hero.",
       "icon_desc": "1x1 tile and lock screen.",
       "poster_row_desc": "Single-row view and tall-tile default.",
@@ -854,6 +857,8 @@
     },
     "steamgriddb": {
       "hero": "Hero",
+      "wide_hero": "Wide Hero",
+      "wide_hero_desc": "Background hero for wide tiles on HOME.",
       "hero_desc": "Choose a hero image.",
       "customize_hero": "Customize Hero",
       "customize_hero_desc": "Crop and pan this title's hero.",
@@ -1793,6 +1798,7 @@
   },
   "artwork": {
     "kind": {
+      "wide_hero": "Wide Hero",
       "hero": "Hero",
       "logo": "Logo",
       "poster": "Poster",

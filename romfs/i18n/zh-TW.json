@@ -825,6 +825,9 @@
       "custom_size": "自定義 {size}",
       "standard_section": "始終顯示",
       "hero_desc": "此遊戲在 HOME 上的背景頭圖。",
+      "wide_hero_desc": "用於寬幅圖塊遊戲在 HOME 上的背景頭圖。",
+      "square_hero_wide": "方形圖塊使用寬幅頭圖",
+      "square_hero_wide_desc": "1:1 / 2x2 方形圖塊作為背景時使用寬幅頭圖；關閉則使用一般頭圖。",
       "logo_desc": "疊加在頭圖上的標誌。",
       "icon_desc": "1x1 圖塊與鎖屏。",
       "poster_row_desc": "單行檢視及豎圖圖塊的預設圖片。",
@@ -1793,7 +1796,10 @@
   },
   "artwork": {
     "kind": {
+      "wide_hero": "寬幅頭圖",
       "hero": "頭圖",
+      "wide_hero": "寬幅頭圖",
+      "wide_hero_desc": "選擇寬幅頭圖（寬幅圖塊在 HOME 上的背景）。",
       "logo": "標誌",
       "poster": "海報圖",
       "wide_poster": "寬海報圖",

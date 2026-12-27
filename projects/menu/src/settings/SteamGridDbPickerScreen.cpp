@@ -254,6 +254,7 @@ float SteamGridDbPickerScreen::destinationAspect() const {
     case Kind::Logo:
         return 460.f / 215.f; // SGDB logo canvas is wide; cards stay short
     case Kind::Hero:
+    case Kind::WideHero:
         return 16.f / 9.f;
     case Kind::GridWide:
     default:
@@ -1178,6 +1179,9 @@ std::string SteamGridDbPickerScreen::kindLabel() const {
     switch (m_result.kind) {
     case Kind::Hero:
         label = i18n.tr("artwork.kind.hero", "Hero");
+        break;
+    case Kind::WideHero:
+        label = i18n.tr("artwork.kind.wide_hero", "Wide Hero");
         break;
     case Kind::Logo:
         label = i18n.tr("artwork.kind.logo", "Logo");
