@@ -106,33 +106,33 @@ ThemeShopScreen::Tab CustomizeTab::build(ThemeShopScreen& screen) {
 
         appendWallpaperRow(
             t,
-            i18n.tr("themeshop.customize.home_landscape", "Homescreen (Landscape)"),
+            i18n.tr("themeshop.customize.home_landscape", "壁纸"),
             i18n.tr("themeshop.customize.home_landscape_desc",
-                    "Master wallpaper. Other slots inherit until customized."),
+                    "横屏桌面壁纸。"),
             Slot::HomeLandscape,
             screen.m_customizeThumbs[0],
             screen.m_customizeHasImage[0]);
         appendWallpaperRow(
             t,
-            i18n.tr("themeshop.customize.home_portrait", "Homescreen (Portrait)"),
-            i18n.tr("themeshop.customize.home_portrait_desc",
-                    "Inherits Homescreen Landscape when empty."),
-            Slot::HomePortrait,
-            screen.m_customizeThumbs[1],
-            screen.m_customizeHasImage[1]);
-        appendWallpaperRow(
-            t,
-            i18n.tr("themeshop.customize.lock_landscape", "Lockscreen (Landscape)"),
+            i18n.tr("themeshop.customize.lock_landscape", "锁屏"),
             i18n.tr("themeshop.customize.lock_landscape_desc",
-                    "Inherits Homescreen Landscape when empty."),
+                    "横屏锁屏壁纸。"),
             Slot::LockLandscape,
             screen.m_customizeThumbs[2],
             screen.m_customizeHasImage[2]);
         appendWallpaperRow(
             t,
-            i18n.tr("themeshop.customize.lock_portrait", "Lockscreen (Portrait)"),
+            i18n.tr("themeshop.customize.home_portrait", "竖屏壁纸"),
+            i18n.tr("themeshop.customize.home_portrait_desc",
+                    "竖屏桌面壁纸。"),
+            Slot::HomePortrait,
+            screen.m_customizeThumbs[1],
+            screen.m_customizeHasImage[1]);
+        appendWallpaperRow(
+            t,
+            i18n.tr("themeshop.customize.lock_portrait", "竖屏锁屏"),
             i18n.tr("themeshop.customize.lock_portrait_desc",
-                    "Inherits Lock Landscape, then Homescreen."),
+                    "竖屏锁屏壁纸。"),
             Slot::LockPortrait,
             screen.m_customizeThumbs[3],
             screen.m_customizeHasImage[3]);

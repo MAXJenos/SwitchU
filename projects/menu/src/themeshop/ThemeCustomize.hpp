@@ -47,9 +47,17 @@ void savePresentation(WallpaperSlot slot, const Presentation& presentation);
 /// Bake presentation into displayPath (1280×720 land / 720×1280 port).
 bool bakeDisplay(WallpaperSlot slot);
 
-/// Cascade: custom slot → inherit → theme package background.
+/// Each wallpaper slot is independent: custom slot → theme package background.
+/// No cross-slot inheritance (setting landscape must not replace portrait/lock).
 ResolvedWallpaper resolveHome(bool portrait, const ThemePreset& theme);
 ResolvedWallpaper resolveLock(bool portrait, const ThemePreset& theme);
+
+/// External managers (EXE/APK) mark wallpaper.json {"override":true} after
+/// writing a slot, so firmware activates the custom layer even when its local
+/// toggle was never enabled in the Customize tab.
+bool externalWallpaperOverride();
+void setExternalWallpaperOverride(bool enabled);
+bool backgroundOverrideActive(bool configFlag);
 
 ThemeColorSet loadPalette();
 void savePalette(const ThemeColorSet& colors);

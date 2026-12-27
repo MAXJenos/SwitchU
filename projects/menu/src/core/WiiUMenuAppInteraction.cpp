@@ -1880,7 +1880,13 @@ void WiiUMenuApp::wireFocusCallback() {
                     m_steamGridDbBackdrop->showTitle(m_editHeldTitleId);
                 } else if (icon->titleId() != 0
                            && icon->titleId() < kFolderTitleIdPrefix) {
-                    m_steamGridDbBackdrop->showTitle(icon->titleId());
+                    // Route through showFocusedSteamGridDbArtwork so the
+                    // single-row hero path override / folder fallback and the
+                    // direction hook exactly match the grid path; calling
+                    // showTitle() directly here started a decode with the grid
+                    // path and the next sync immediately replaced it, killing
+                    // the cursor-linked transition.
+                    showFocusedSteamGridDbArtwork(false);
                 }
             }
             auto& i18n = nxui::I18n::instance();

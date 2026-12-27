@@ -4010,6 +4010,7 @@ void WiiUMenuApp::createThemeShop() {
         if (m_config.customizeBackgroundOverride == enabled)
             return;
         m_config.customizeBackgroundOverride = enabled;
+        themeshop::customize::setExternalWallpaperOverride(enabled);
         m_config.save();
         m_forceThemeResourceReload = true;
         rebuildThemeFromColors();
@@ -6122,7 +6123,8 @@ void WiiUMenuApp::syncLockCustomizeWallpaper() {
     if (!m_lockScreen)
         return;
     m_lockCustomizeWallpaper.reset();
-    if (!m_config.customizeBackgroundOverride) {
+    if (!themeshop::customize::backgroundOverrideActive(
+            m_config.customizeBackgroundOverride)) {
         m_lockScreen->setCustomWallpaper(nullptr);
         return;
     }
@@ -6187,7 +6189,9 @@ void WiiUMenuApp::applyThemeResources(const ThemePreset& preset) {
     float customFocusX = preset.background.imageFocusX;
     float customFocusY = preset.background.imageFocusY;
     bool customCover = preset.background.imageCover;
-    if (m_config.customizeBackgroundOverride) {
+    bool customHomeWallpaperActive = false;
+    if (themeshop::customize::backgroundOverrideActive(
+            m_config.customizeBackgroundOverride)) {
         const auto resolved = themeshop::customize::resolveHome(
             m_homeLayout.isPortrait(), preset);
         if (!resolved.path.empty()) {
@@ -6195,12 +6199,10 @@ void WiiUMenuApp::applyThemeResources(const ThemePreset& preset) {
                 portraitBackgroundPath = resolved.path;
             else
                 landscapeBackgroundPath = resolved.path;
-            // When portrait resolves to landscape file, still prefer that path.
-            if (m_homeLayout.isPortrait() && resolved.path == landscapeBackgroundPath)
-                portraitBackgroundPath = resolved.path;
             customFocusX = resolved.presentation.focusX;
             customFocusY = resolved.presentation.focusY;
             customCover = resolved.presentation.fill;
+            customHomeWallpaperActive = resolved.fromCustom;
         }
     }
     const bool preferPortraitWallpaper = m_homeLayout.isPortrait()
@@ -6229,7 +6231,8 @@ void WiiUMenuApp::applyThemeResources(const ThemePreset& preset) {
 
     std::string effectiveRegularFontPath = regularFontPath;
     std::string effectiveSmallFontPath = smallFontPath;
-    if (m_config.customizeBackgroundOverride) {
+    if (themeshop::customize::backgroundOverrideActive(
+            m_config.customizeBackgroundOverride)) {
         const std::string fontId = themeshop::customize::loadUiFontId();
         if (!fontId.empty()) {
             const auto entries = switchu::lockfonts::buildEntries(m_allPresets);
@@ -6410,10 +6413,15 @@ void WiiUMenuApp::applyThemeResources(const ThemePreset& preset) {
         backgroundConfig.fixedOrientation = preset.background.fixedOrientation;
         backgroundConfig.orientationDegrees = preset.background.orientationDegrees;
         backgroundConfig.cornerRoundness = preset.background.cornerRoundness;
-        backgroundConfig.imageOpacity = preset.background.imageOpacity;
+        // Custom wallpapers must be fully opaque; built-in themes often carry
+        // imageOpacity=0 (gradient-only), which made a chosen wallpaper load
+        // but render invisibly wherever no hero covered the HOME background.
+        backgroundConfig.imageOpacity = customHomeWallpaperActive
+            ? 1.f : preset.background.imageOpacity;
         // Portrait fills the tall canvas; landscape keeps the preset fit mode.
         // Customize override supplies its own cover/focus from the crop bake.
-        const bool useCustomFocus = m_config.customizeBackgroundOverride
+        const bool useCustomFocus = themeshop::customize::backgroundOverrideActive(
+                m_config.customizeBackgroundOverride)
             && (themeshop::customize::hasCustomImage(
                     themeshop::customize::WallpaperSlot::HomeLandscape)
                 || themeshop::customize::hasCustomImage(

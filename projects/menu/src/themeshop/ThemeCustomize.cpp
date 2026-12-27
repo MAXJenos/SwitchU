@@ -266,6 +266,24 @@ void savePresentation(WallpaperSlot slot, const Presentation& presentation) {
     writeMeta(meta);
 }
 
+bool externalWallpaperOverride() {
+    const auto meta = readMeta();
+    return meta.value("override", false);
+}
+
+void setExternalWallpaperOverride(bool enabled) {
+    auto meta = readMeta();
+    if (enabled)
+        meta["override"] = true;
+    else
+        meta.erase("override");
+    writeMeta(meta);
+}
+
+bool backgroundOverrideActive(bool configFlag) {
+    return configFlag || externalWallpaperOverride();
+}
+
 bool bakeDisplay(WallpaperSlot slot) {
     const std::string src = [&]() {
         std::error_code ec;
@@ -298,16 +316,8 @@ bool bakeDisplay(WallpaperSlot slot) {
     return true;
 }
 
-ResolvedWallpaper resolveHome(bool portrait, const ThemePreset& theme) {
-    if (portrait) {
-        if (auto custom = fromCustom(WallpaperSlot::HomePortrait); custom.fromCustom)
-            return custom;
-        if (auto custom = fromCustom(WallpaperSlot::HomeLandscape); custom.fromCustom)
-            return custom;
-    } else {
-        if (auto custom = fromCustom(WallpaperSlot::HomeLandscape); custom.fromCustom)
-            return custom;
-    }
+namespace {
+ResolvedWallpaper themeFallback(bool portrait, const ThemePreset& theme) {
     ResolvedWallpaper out;
     out.path = themeBgPath(theme, portrait);
     if (out.path.empty() && portrait)
@@ -317,24 +327,32 @@ ResolvedWallpaper resolveHome(bool portrait, const ThemePreset& theme) {
     out.presentation.focusY = theme.background.imageFocusY;
     return out;
 }
+} // namespace
+
+ResolvedWallpaper resolveHome(bool portrait, const ThemePreset& theme) {
+    // Only the exact orientation's custom slot is used — no cross-slot
+    // inheritance (setting landscape must leave portrait independent).
+    if (portrait) {
+        if (auto custom = fromCustom(WallpaperSlot::HomePortrait); custom.fromCustom)
+            return custom;
+    } else {
+        if (auto custom = fromCustom(WallpaperSlot::HomeLandscape); custom.fromCustom)
+            return custom;
+    }
+    return themeFallback(portrait, theme);
+}
 
 ResolvedWallpaper resolveLock(bool portrait, const ThemePreset& theme) {
     if (portrait) {
         if (auto custom = fromCustom(WallpaperSlot::LockPortrait); custom.fromCustom)
             return custom;
-        if (auto custom = fromCustom(WallpaperSlot::LockLandscape); custom.fromCustom)
-            return custom;
-        if (auto custom = fromCustom(WallpaperSlot::HomePortrait); custom.fromCustom)
-            return custom;
-        if (auto custom = fromCustom(WallpaperSlot::HomeLandscape); custom.fromCustom)
-            return custom;
     } else {
         if (auto custom = fromCustom(WallpaperSlot::LockLandscape); custom.fromCustom)
             return custom;
-        if (auto custom = fromCustom(WallpaperSlot::HomeLandscape); custom.fromCustom)
-            return custom;
     }
-    return resolveHome(portrait, theme);
+    // No lock-specific custom slot: use the theme's own background, never
+    // another custom slot (home landscape must not show up here).
+    return themeFallback(portrait, theme);
 }
 
 ThemeColorSet loadPalette() {

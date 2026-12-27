@@ -1335,6 +1335,13 @@ bool WiiUMenuApp::onCreate() {
         return preferPosterIconData(titleId);
     });
     m_config.load();
+    // Wallpaper applied from the PC/Android manager writes customize files and
+    // marks wallpaper.json override=true; activate the custom layer even when
+    // the in-app Customize toggle was never enabled.
+    if (!m_config.customizeBackgroundOverride
+        && themeshop::customize::externalWallpaperOverride()) {
+        m_config.customizeBackgroundOverride = true;
+    }
     persistMissingIconPackHeal();
     m_appLayoutMode = m_config.appLayoutMode;
     m_iconStreamer.setCarouselWarmFloor(m_appLayoutMode == AppLayoutMode::DynamicLine);
@@ -6021,11 +6028,15 @@ void WiiUMenuApp::syncWidgetPageAssets() {
     // Neighbor pages are retained and warmed. Cancelling anything that is not
     // on the current page dropped those decodes every frame, then the warm
     // pass queued them again — an SD read loop that could stall the UI.
-    // While a folder is open, keep the root HOME page's wide/tall game faces
-    // resident (they are not in the folder model). Releasing them here made
-    // customized tiles flash the blue loading card until re-decoded after
-    // closing the folder.
-    if (m_openFolderId == 0) {
+    // Keep wide/tall game faces resident while a folder is open, while in
+    // single-row view, and across a view-switch morph: releasing them made
+    // customized tiles flash the solid blue loading card when returning to the
+    // grid (same class of bug as closing a folder).
+    const bool keepWorldArtwork = m_openFolderId != 0
+        || m_appLayoutMode == AppLayoutMode::DynamicLine
+        || m_layoutTransition.kind == LayoutTransitionKind::PrefetchThenMorph
+        || dynamicLine;
+    if (!keepWorldArtwork) {
         m_gameArtworkDecodeQueue.erase(
             std::remove_if(m_gameArtworkDecodeQueue.begin(), m_gameArtworkDecodeQueue.end(),
                 [&retainedGameArtwork](std::uint64_t titleId) {
@@ -11437,6 +11448,7 @@ void WiiUMenuApp::onUpdate(float dt) {
         static int remotePollTick = 0;
         static std::int64_t mtLayout = 0, mtFolders = 0, mtArt = -1;
         static std::uint64_t mtArtTid = 0;
+        static std::int64_t mtCustomize = 0;
         if (++remotePollTick >= 90) {
             remotePollTick = 0;
             std::error_code ec;
@@ -11446,6 +11458,8 @@ void WiiUMenuApp::onUpdate(float dt) {
             };
             std::int64_t l = mtime("config/SwitchU/layout.json");
             std::int64_t f2 = mtime("config/SwitchU/folders.json");
+            std::int64_t c = mtime("config/SwitchU/customize")
+                           + mtime("config/SwitchU/customize/wallpaper.json");
             std::uint64_t ftid = 0;
             if (auto* cur = focusManager().current(); cur && cur->tag() == "glossy_icon")
                 ftid = static_cast<GlossyIcon*>(cur)->titleId();
@@ -11456,7 +11470,8 @@ void WiiUMenuApp::onUpdate(float dt) {
             }
             if (mtLayout && (l != mtLayout || f2 != mtFolders)) switchu::remote::requestReload();
             if (ftid == mtArtTid && mtArt >= 0 && a != mtArt) switchu::remote::requestReload();
-            mtLayout = l; mtFolders = f2; mtArtTid = ftid; mtArt = a;
+            if (mtCustomize != 0 && c != mtCustomize) switchu::remote::requestReload();
+            mtLayout = l; mtFolders = f2; mtArtTid = ftid; mtArt = a; mtCustomize = c;
         }
     }
     if (switchu::remote::consumeReload()) {
@@ -11476,7 +11491,16 @@ void WiiUMenuApp::onUpdate(float dt) {
         if (m_steamGridDbBackdrop)
             m_steamGridDbBackdrop->invalidateArtworkCaches();
         showFocusedSteamGridDbArtwork(true);
-        DebugLog::log("[remote] layout/artwork reloaded");
+        // PC/Android wallpaper & lockscreen edits: pick up customize files and
+        // the external override marker without restarting the menu.
+        if (!m_config.customizeBackgroundOverride
+            && themeshop::customize::externalWallpaperOverride()) {
+            m_config.customizeBackgroundOverride = true;
+        }
+        m_forceThemeResourceReload = true;
+        rebuildThemeFromColors();
+        syncLockCustomizeWallpaper();
+        DebugLog::log("[remote] layout/artwork/wallpaper reloaded");
     }
     if (m_homeLayoutMenuRebuild) {
         m_homeLayoutMenuRebuild = false;
