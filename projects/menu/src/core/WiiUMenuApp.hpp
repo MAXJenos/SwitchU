@@ -1460,6 +1460,18 @@ private:
     bool m_folderArtReloadAfterWake = false;
     // Last game whose hero was shown on HOME (kept for Settings preview peeks).
     std::uint64_t m_lastGameHeroTitleId = 0;
+    // Per-frame resolvedIconPackId() cache (avoid repeated directory probes).
+    mutable std::string m_iconPackResolveCfg;
+    mutable std::string m_iconPackResolveResult;
+    mutable bool m_iconPackResolveValid = false;
+    // syncSteamGridDbLogoArea() cache (called every frame in single-row).
+    mutable bool m_logoAreaCacheValid = false;
+    mutable bool m_logoAreaCacheLogosOn = false;
+    mutable bool m_logoAreaCachePortrait = false;
+    mutable int m_logoAreaCacheLayout = -1;
+    mutable int m_logoAreaCacheFocus = -1;
+    mutable int m_logoAreaCacheCount = -1;
+    mutable nxui::Rect m_logoAreaCacheFocusRect{};
     bool m_previewHeroActive = false;
     std::uint64_t m_previewHeroLastId = 0;
     std::uint64_t m_lastHeroFocusTitleId = 0;

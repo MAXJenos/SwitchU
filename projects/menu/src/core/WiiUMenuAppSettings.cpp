@@ -3135,10 +3135,20 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
         && !switchu::siderail::isSystemTitleId(m_gameOptionsTitleId)
         && !switchu::widgets::isWidgetTitleId(m_gameOptionsTitleId);
 
+    // Lock screen overlays HOME: keep the return game's hero alive underneath
+    // so unlocking reveals it already settled (no exit/enter jitter).
+    const bool lockPeek = !m_editMode
+        && (m_lockViewActive || m_startLocked)
+        && m_lockReturnTitleId != 0
+        && m_lockReturnTitleId < kFolderTitleIdPrefix
+        && !switchu::siderail::isSystemTitleId(m_lockReturnTitleId)
+        && !switchu::widgets::isWidgetTitleId(m_lockReturnTitleId);
+
     // Cursor on any non-grid chrome (side rail, avatar, clock, switch-view,
     // quick-settings, etc.): force no game hero backdrop. Without this the
     // grid's last focused index kept the previous game's hero visible.
-    const bool focusSuppressesHero = !previewPeek && !gameOptionsPeek && !m_editMode
+    const bool focusSuppressesHero = !previewPeek && !gameOptionsPeek && !lockPeek
+        && !m_editMode
         && focusedNow != nullptr && focusedNow->tag() != "glossy_icon";
 
     // While carrying a title, keep its hero — hopping focus across slots for
@@ -3149,6 +3159,21 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
             ? m_lastGameHeroTitleId : 0;
     } else if (gameOptionsPeek) {
         const std::uint64_t titleId = m_gameOptionsTitleId;
+        heroTitleId = titleId;
+        logoTitleId = titleId;
+        if (m_openFolderId != 0) {
+            const auto* folder = m_folderStore.find(m_openFolderId);
+            const std::uint64_t folderPseudo = folderTitleId(m_openFolderId);
+            const bool hasFolderHero = folderHasHero(folderPseudo);
+            const bool overrideFolderHero =
+                folder && folder->overrideTitleHeroes && hasFolderHero;
+            if (overrideFolderHero)
+                heroTitleId = folderPseudo;
+            else if (!titleHasHero(titleId) && hasFolderHero)
+                heroTitleId = folderPseudo;
+        }
+    } else if (lockPeek) {
+        const std::uint64_t titleId = m_lockReturnTitleId;
         heroTitleId = titleId;
         logoTitleId = titleId;
         if (m_openFolderId != 0) {
@@ -3214,7 +3239,7 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
             }
         }
     }
-    if (!previewPeek && !gameOptionsPeek && heroTitleId != 0)
+    if (!previewPeek && !gameOptionsPeek && !lockPeek && heroTitleId != 0)
         m_lastGameHeroTitleId = heroTitleId;
     // Pick hero.img vs widehero.img from the live tile shape (not a cached
     // layout snapshot): wide tile -> wide hero, poster/tall -> hero, square ->
@@ -5417,6 +5442,8 @@ std::vector<ThemeShopScreen::ThemeShopEntry> WiiUMenuApp::buildThemeShopEntries(
 std::string WiiUMenuApp::resolvedIconPackId() const {
     const std::string configured = m_config.iconPack.empty()
         ? switchu::icons::kDefaultPackId : m_config.iconPack;
+    if (m_iconPackResolveValid && configured == m_iconPackResolveCfg)
+        return m_iconPackResolveResult;
     // Normalize legacy theme:package:<id> ids to theme:<folder>.
     const std::string normalized = switchu::icons::isThemePackId(configured)
         ? switchu::icons::makeThemePackId(configured)
@@ -5432,6 +5459,9 @@ std::string WiiUMenuApp::resolvedIconPackId() const {
         }
         return switchu::icons::kDefaultPackId;
     }
+    m_iconPackResolveCfg = configured;
+    m_iconPackResolveResult = normalized;
+    m_iconPackResolveValid = true;
     return normalized;
 }
 

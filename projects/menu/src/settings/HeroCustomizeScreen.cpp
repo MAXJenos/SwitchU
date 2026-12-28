@@ -1119,11 +1119,14 @@ void HeroCustomizeScreen::handleFrame(nxui::Input& input) {
         if (std::abs(lx) > kDead || std::abs(ly) > kDead) {
             const float speed = 1.1f * dt;
             if (logoLayer) {
+                // Logo anchor = on-screen position: stick left/up moves it left/up.
                 custom->logoFocusX = std::clamp(custom->logoFocusX + lx * speed, 0.f, 1.f);
                 custom->logoFocusY = std::clamp(custom->logoFocusY - ly * speed, 0.f, 1.f);
             } else {
-                slot.focusX = std::clamp(slot.focusX + lx * speed, 0.f, 1.f);
-                slot.focusY = std::clamp(slot.focusY - ly * speed, 0.f, 1.f);
+                // Image crop anchor is inverse of on-screen travel (match touch
+                // drag): stick left moves the picture left, stick up moves it up.
+                slot.focusX = std::clamp(slot.focusX - lx * speed, 0.f, 1.f);
+                slot.focusY = std::clamp(slot.focusY + ly * speed, 0.f, 1.f);
             }
             moved = true;
         }
@@ -1169,8 +1172,10 @@ void HeroCustomizeScreen::handleFrame(nxui::Input& input) {
                 custom->logoFocusX = std::clamp(custom->logoFocusX + dx, 0.f, 1.f);
                 custom->logoFocusY = std::clamp(custom->logoFocusY + dy, 0.f, 1.f);
             } else {
-                slot.focusX = std::clamp(slot.focusX + dx, 0.f, 1.f);
-                slot.focusY = std::clamp(slot.focusY + dy, 0.f, 1.f);
+                // D-pad nudges the picture in its screen direction; the crop
+                // anchor moves the opposite way (same as touch drag).
+                slot.focusX = std::clamp(slot.focusX - dx, 0.f, 1.f);
+                slot.focusY = std::clamp(slot.focusY - dy, 0.f, 1.f);
             }
         };
         if (input.isDown(nxui::Button::DLeft))  { nudge(-n, 0.f); moved = true; }

@@ -12,7 +12,7 @@ namespace {
 float g_lockW = 1280.f;
 float g_lockH = 720.f;
 constexpr float kMargin = 56.f;
-constexpr float kInputGuard = 0.35f;
+constexpr float kInputGuard = 0.10f;
 constexpr int kTimeFontPt = 88;
 constexpr float kDateScale = 1.21f;
 constexpr float kDateSettleDelay = 1.05f;

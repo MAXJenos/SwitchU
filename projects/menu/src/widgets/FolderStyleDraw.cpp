@@ -289,7 +289,7 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
         // Frosted glass = transparent plate + real blurred backdrop inside
         // the folder card (no outer bubble; caller skips the tile glass).
         if (ren.gpu().offscreenReady()) {
-            ren.captureBlurredBackdrop(2.4f, 3);
+            ren.captureBlurredBackdrop(2.4f, 2);
             ren.drawOffscreenRounded(0, shell, shellRadius,
                                      nxui::Color::white().withAlpha(opacity));
             ren.drawRoundedRect(shell,
@@ -475,7 +475,7 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
         // Title-like preview: full-bleed face, no folder plate / peeks / name.
         if (frostedColor) {
             if (ren.gpu().offscreenReady()) {
-                ren.captureBlurredBackdrop(2.4f, 3);
+                ren.captureBlurredBackdrop(2.4f, 2);
                 ren.drawOffscreenRounded(0, shell, shellRadius,
                                          nxui::Color::white().withAlpha(opacity));
             } else {

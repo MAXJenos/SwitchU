@@ -8067,6 +8067,35 @@ void WiiUMenuApp::syncSteamGridDbLogoArea() {
         return;
     const bool logosOn = m_config.steamGridDbEnabled
         && m_config.steamGridDbShowLogoInDynamicLine;
+    const AppLayoutMode layoutMode = presentationLayoutMode();
+    const bool portrait = m_homeLayout.isPortrait();
+    const int focusIdx = m_grid ? m_grid->focusedGlobalIndex() : -1;
+    const int iconCount = m_grid ? static_cast<int>(m_grid->allIcons().size()) : 0;
+    nxui::Rect focusRect{};
+    if (m_grid && layoutMode == AppLayoutMode::DynamicLine && focusIdx >= 0)
+        focusRect = m_grid->focusedDisplayRect();
+    auto near = [](float a, float b) { return std::abs(a - b) < 0.01f; };
+    if (m_grid && m_logoAreaCacheValid
+        && m_logoAreaCacheLogosOn == logosOn
+        && m_logoAreaCachePortrait == portrait
+        && m_logoAreaCacheLayout == static_cast<int>(layoutMode)
+        && m_logoAreaCacheFocus == focusIdx
+        && m_logoAreaCacheCount == iconCount
+        && near(m_logoAreaCacheFocusRect.x, focusRect.x)
+        && near(m_logoAreaCacheFocusRect.y, focusRect.y)
+        && near(m_logoAreaCacheFocusRect.width, focusRect.width)
+        && near(m_logoAreaCacheFocusRect.height, focusRect.height)) {
+        return;
+    }
+    if (m_grid) {
+        m_logoAreaCacheValid = true;
+        m_logoAreaCacheLogosOn = logosOn;
+        m_logoAreaCachePortrait = portrait;
+        m_logoAreaCacheLayout = static_cast<int>(layoutMode);
+        m_logoAreaCacheFocus = focusIdx;
+        m_logoAreaCacheCount = iconCount;
+        m_logoAreaCacheFocusRect = focusRect;
+    }
     m_steamGridDbBackdrop->setShowLogo(logosOn);
     // Single-row (HOME + folders): center tiles when logos are off.
     if (m_grid)
@@ -8129,7 +8158,11 @@ void WiiUMenuApp::syncSteamGridDbLogoArea() {
             const float logoW = std::max(80.f, focus.x - kGap - kEdge);
             const float logoRight = kEdge + logoW;
             float sideTop = 1.0e6f;
-            for (int i = 0; i < static_cast<int>(icons.size()); ++i) {
+            // Only tiles near the focused cell can sit beside the top-left
+            // logo gutter; a window keeps this O(1) for huge single-row lists.
+            const int loopBegin = std::max(0, focusIdx - 16);
+            const int loopEnd = std::min(static_cast<int>(icons.size()), focusIdx + 17);
+            for (int i = loopBegin; i < loopEnd; ++i) {
                 if (i == focusIdx)
                     continue;
                 const nxui::Rect r = m_grid->displayRectForIndex(i);
@@ -10564,7 +10597,8 @@ void WiiUMenuApp::buildGrid() {
             m_cursor->setVisible(false);
         restoreFocusAfterLock();
         snapCursorToFocus();
-        rearmHomeFolderCoversAfterLock();
+        // Folder cover warming stays in finishExitLockView (after the reveal
+        // animation) so unlock stays responsive and never hitches the curtain.
     });
     m_lockScreen->setOnEnterSettled([this]() {
         // Enter finished — tuck HOME chrome away; live wallpaper stays on bgLayer.
