@@ -3491,7 +3491,7 @@ void WiiUMenuApp::openLockPreview() {
     // Bring Lock above the customization overlay so it is a true fullscreen preview.
     if (m_overlayLayer) {
         m_overlayLayer->removeChild(m_lockScreen.get());
-        m_overlayLayer->addChild(m_lockScreen.get());
+        m_overlayLayer->addChild(m_lockScreen);
     }
     if (m_bgLayer) m_bgLayer->setVisible(true);
     m_lockScreen->rearmInput();
@@ -3510,10 +3510,9 @@ void WiiUMenuApp::closeLockPreview() {
     if (m_overlayLayer && m_lockCustomizeScreen) {
         // Put the customization panel back on top and restore focus.
         m_overlayLayer->removeChild(m_lockCustomizeScreen.get());
-        m_overlayLayer->addChild(m_lockCustomizeScreen.get());
+        m_overlayLayer->addChild(m_lockCustomizeScreen);
     }
     if (m_lockCustomizeScreen) {
-        m_lockCustomizeScreen->rearmInput();
         focusManager().setFocus(m_lockCustomizeScreen.get());
     }
     if (m_bgLayer) m_bgLayer->setVisible(true);
