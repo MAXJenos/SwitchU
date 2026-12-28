@@ -1571,7 +1571,8 @@
   "lock": {
     "enter": "按 A 进入",
     "unlock_home": "上滑进入桌面",
-    "preview_legend": "预览：{el} | L/R 切换 · 左摇杆连续移动 · 十字键微调 · ZL/ZR 大小 · X 显示 · Y 颜色 · A/B 返回",
+    "preview_legend": "预览：{el} | L/R 切换 · 左摇杆移动 · 十字键微调 · ZL/ZR 大小(按住连续) · X 显示 · Y 颜色编辑 · A/B 返回",
+    "preview_color_legend": "颜色编辑：{el} · 调整 {metric} | 十字键上下选指标 · 左右微调 · 左摇杆连续调节 · ZL/ZR 大小 · Y 完成 · A/B 返回",
     "preview_exit": "按 A / B 返回自定义",
     "preview_info": "{el}  X {x}%  Y {y}%  大小 {size}%  {color}",
     "preview_color_theme": "颜色 主题色",

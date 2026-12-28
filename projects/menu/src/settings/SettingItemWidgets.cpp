@@ -262,6 +262,9 @@ public:
         m_desc->setLineSpacing(kDescLineSpacing);
         m_desc->setHAlign(nxui::Label::HAlign::Left);
         m_desc->setVAlign(nxui::Label::VAlign::Top);
+        // Hidden until syncCommon decides this row shows a description (Section
+        // rows never do; leaving it visible drew the text over the section title).
+        m_desc->setVisible(false);
         m_left->addChild(m_desc);
 
         m_preview = std::make_shared<nxui::Label>("");
@@ -928,13 +931,39 @@ private:
             const nxui::Color gap = t
                 ? t->panelBase.withAlpha(0.96f * a)
                 : nxui::Color(0.08f, 0.10f, 0.14f, 0.96f * a);
-            ren.drawCircle(center, radius + 1.4f, nxui::Color(0.f, 0.f, 0.f, 0.34f * a), 32);
-            ren.drawCircle(center, radius, m_item.previewColor.withAlpha(a), 32);
+            const nxui::Color pc = m_item.previewColor;
+            const float srcA = std::clamp(pc.a, 0.f, 1.f);
+            auto drawDisc = [&]() {
+                if (srcA < 0.99f) {
+                    // Translucent swatch (Transparent / Frosted glass): dark
+                    // glass backing + bright rim so alpha is respected instead
+                    // of painted as a solid flat colour.
+                    ren.drawCircle(center, radius + 1.5f,
+                                   nxui::Color(1.f, 1.f, 1.f, 0.55f * a), 32);
+                    ren.drawCircle(center, radius,
+                                   nxui::Color(0.10f, 0.14f, 0.20f, 0.90f * a), 32);
+                    ren.drawCircle(center, radius - 0.8f,
+                                   nxui::Color(pc.r, pc.g, pc.b,
+                                               std::max(0.12f, srcA) * a), 32);
+                    if (srcA > 0.20f) {
+                        // Soft frosted sheen highlight.
+                        ren.drawCircle({center.x - radius * 0.26f,
+                                        center.y - radius * 0.28f},
+                                       radius * 0.34f,
+                                       nxui::Color(1.f, 1.f, 1.f, 0.34f * a), 24);
+                    }
+                } else {
+                    ren.drawCircle(center, radius + 1.4f,
+                                   nxui::Color(0.f, 0.f, 0.f, 0.34f * a), 32);
+                    ren.drawCircle(center, radius, pc.withAlpha(a), 32);
+                }
+            };
+            drawDisc();
             if (radioT > 0.01f) {
                 const float ringR = radius + 4.2f;
                 ren.drawCircle(center, ringR, accent.withAlpha(a * radioT), 32);
                 ren.drawCircle(center, ringR - 2.0f, gap, 32);
-                ren.drawCircle(center, radius, m_item.previewColor.withAlpha(a), 32);
+                drawDisc();
             }
             return;
         }

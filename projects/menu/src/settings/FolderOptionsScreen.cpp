@@ -194,8 +194,6 @@ void FolderOptionsScreen::buildTabs() {
     SettingItem colorSection;
     colorSection.type = ItemType::Section;
     colorSection.label = i18n.tr("folder.color", "Folder color");
-    colorSection.description = i18n.tr("folder.color_desc",
-        "Adjust with hue, saturation and lightness, or choose transparent / frosted glass.");
     appearance.items.push_back(std::move(colorSection));
 
     auto syncSpecialChoices = [this]() {

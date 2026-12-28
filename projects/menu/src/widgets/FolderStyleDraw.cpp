@@ -286,13 +286,20 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
         theme.outline = nxui::Color(1.f, 1.f, 1.f, 0.14f * opacity);
         theme.title = nxui::Color::white().withAlpha(0.98f * opacity);
     } else if (frostedColor) {
-        // Frosted glass card: soft translucent tint, bright rim + inner highlight.
-        ren.drawFrostedInset(shell, nxui::Color(0.78f, 0.86f, 0.97f, 0.30f),
-                             nxui::Color::white().withAlpha(0.42f * opacity),
-                             nxui::Color::white().withAlpha(0.24f * opacity),
+        // Frosted glass card: soft translucent tint, bright rim + inner
+        // highlight, plus a glossy sheen band near the top edge.
+        ren.drawFrostedInset(shell, nxui::Color(0.72f, 0.82f, 0.96f, 0.26f),
+                             nxui::Color::white().withAlpha(0.56f * opacity),
+                             nxui::Color::white().withAlpha(0.32f * opacity),
                              shellRadius, opacity);
-        theme.fill = nxui::Color(0.84f, 0.91f, 0.99f, 0.16f * opacity);
-        theme.outline = nxui::Color::white().withAlpha(0.50f * opacity);
+        ren.drawRoundedRect({shell.x + shell.width * 0.07f,
+                             shell.y + shell.height * 0.05f,
+                             shell.width * 0.86f,
+                             std::max(6.f, shell.height * 0.28f)},
+                            nxui::Color(1.f, 1.f, 1.f, 0.10f * opacity),
+                            std::max(6.f, shellRadius * 0.55f));
+        theme.fill = nxui::Color(0.80f, 0.88f, 0.99f, 0.12f * opacity);
+        theme.outline = nxui::Color::white().withAlpha(0.56f * opacity);
         theme.title = nxui::Color::white().withAlpha(0.98f * opacity);
     }
     const int style = normalizeFolderStyle(args.styleIndex);
@@ -380,8 +387,8 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
     };
 
     // Returns the visual bottom of drawn art (for title centering in the gap).
-    auto drawArtInHost = [&](const nxui::Rect& host, float topPad,
-                             float bottomPad) -> float {
+    auto drawArtInHostRaw = [&](const nxui::Rect& host, float topPad,
+                                float bottomPad) -> float {
         const float bandBottom =
             host.y + topPad + std::max(18.f, host.height - topPad - bottomPad);
         if (args.coverIsFolderPoster && cover) {
@@ -457,11 +464,37 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
         return bandBottom;
     };
 
+    // Frosted glass colours keep a visible frost wash over the artwork too.
+    auto drawArtInHost = [&](const nxui::Rect& host, float topPad,
+                             float bottomPad) -> float {
+        const float bottom = drawArtInHostRaw(host, topPad, bottomPad);
+        if (frostedColor) {
+            const float side = std::max(4.f, 4.f * s);
+            const nxui::Rect art{host.x + side, host.y + topPad,
+                                 std::max(8.f, host.width - side * 2.f),
+                                 std::max(8.f, bottom - host.y - topPad)};
+            const float rad = std::max(6.f, std::min(art.width, art.height) * 0.10f);
+            ren.drawRoundedRect(art, nxui::Color(0.82f, 0.90f, 1.f, 0.24f * opacity), rad);
+            ren.drawRoundedRect({art.x + art.width * 0.06f,
+                                 art.y + art.height * 0.05f,
+                                 art.width * 0.88f,
+                                 art.height * 0.34f},
+                                nxui::Color(1.f, 1.f, 1.f, 0.12f * opacity),
+                                std::max(4.f, rad * 0.8f));
+            ren.drawRoundedRectOutline(art, nxui::Color::white().withAlpha(0.34f * opacity),
+                                       rad, 1.2f * s);
+        }
+        return bottom;
+    };
+
     if (style == kFolderStyleNone) {
         // Title-like preview: full-bleed face, no folder plate / peeks / name.
         if (cover) {
             ren.drawTextureRounded(cover, shell, shellRadius,
                                    nxui::Color::white().withAlpha(opacity));
+            if (frostedColor)
+                ren.drawRoundedRect(shell, nxui::Color(0.82f, 0.90f, 1.f, 0.22f * opacity),
+                                    shellRadius);
         } else if (args.schematicPlaceholder) {
             drawCoverPlaceholder(ren, shell, accent, shellRadius, opacity);
         } else if (named) {

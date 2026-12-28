@@ -132,11 +132,19 @@ LockScreen::LockScreen() {
 
 void LockScreen::setPreviewMode(bool enabled, std::function<void()> exitCb,
                                 std::function<void(int, PreviewAdjust)> adjustCb,
-                                std::function<void(int, float, float)> moveCb) {
+                                std::function<void(int, float, float)> moveCb,
+                                std::function<void(int, int, float)> colorCb,
+                                std::function<void(int, float)> scaleCb) {
     m_previewMode = enabled;
     m_previewExitCb = std::move(exitCb);
     m_previewAdjustCb = std::move(adjustCb);
     m_previewMoveCb = std::move(moveCb);
+    m_previewColorCb = std::move(colorCb);
+    m_previewScaleCb = std::move(scaleCb);
+    m_previewColorEdit = false;
+    m_previewColorMetric = 0;
+    m_previewSizeHoldDir = 0;
+    m_previewSizeHoldSec = 0.f;
     wireActions();
 }
 
@@ -161,22 +169,40 @@ void LockScreen::wireActions() {
         };
         addAction(static_cast<std::uint64_t>(nxui::Button::L), [this, adjust]() {
             m_previewElement = (m_previewElement + 3) % 4;
+            m_previewSizeHoldDir = 0;
+            m_previewSizeHoldSec = 0.f;
             adjust(PreviewAdjust::SelectPrev);
         });
         addAction(static_cast<std::uint64_t>(nxui::Button::R), [this, adjust]() {
             m_previewElement = (m_previewElement + 1) % 4;
+            m_previewSizeHoldDir = 0;
+            m_previewSizeHoldSec = 0.f;
             adjust(PreviewAdjust::SelectNext);
         });
-        auto addNav = [this, adjust](nxui::Button btn, PreviewAdjust act) {
-            addAction(static_cast<std::uint64_t>(btn), [adjust, act]() { adjust(act); });
+        auto colorStep = [this](float delta) {
+            if (m_previewColorCb)
+                m_previewColorCb(m_previewElement, m_previewColorMetric, delta);
         };
-        // D-pad: fine 1% steps (held D-pad repeats slowly for precision).
-        addNav(nxui::Button::DLeft, PreviewAdjust::MoveLeft);
-        addNav(nxui::Button::DRight, PreviewAdjust::MoveRight);
-        addNav(nxui::Button::DUp, PreviewAdjust::MoveUp);
-        addNav(nxui::Button::DDown, PreviewAdjust::MoveDown);
+        // D-pad: in move mode fine 1% position steps; in colour edit mode
+        // Up/Down pick Hue/Saturation/Lightness and Left/Right fine-tune it.
+        addAction(static_cast<std::uint64_t>(nxui::Button::DLeft), [this, adjust, colorStep]() {
+            if (m_previewColorEdit) colorStep(-1.f);
+            else adjust(PreviewAdjust::MoveLeft);
+        });
+        addAction(static_cast<std::uint64_t>(nxui::Button::DRight), [this, adjust, colorStep]() {
+            if (m_previewColorEdit) colorStep(1.f);
+            else adjust(PreviewAdjust::MoveRight);
+        });
+        addAction(static_cast<std::uint64_t>(nxui::Button::DUp), [this, adjust]() {
+            if (m_previewColorEdit) m_previewColorMetric = (m_previewColorMetric + 2) % 3;
+            else adjust(PreviewAdjust::MoveUp);
+        });
+        addAction(static_cast<std::uint64_t>(nxui::Button::DDown), [this, adjust]() {
+            if (m_previewColorEdit) m_previewColorMetric = (m_previewColorMetric + 1) % 3;
+            else adjust(PreviewAdjust::MoveDown);
+        });
         // Analog sticks are consumed here and handled per-frame in handleFrame
-        // so the left stick moves the selected element continuously.
+        // (left stick moves / adjusts the selected colour channel continuously).
         auto consumeStick = []() {};
         for (nxui::Button stickBtn : {
                  nxui::Button::LStickL, nxui::Button::LStickR,
@@ -185,10 +211,20 @@ void LockScreen::wireActions() {
                  nxui::Button::RStickU, nxui::Button::RStickD }) {
             addAction(static_cast<std::uint64_t>(stickBtn), consumeStick);
         }
-        addNav(nxui::Button::ZL, PreviewAdjust::SizeDown);
-        addNav(nxui::Button::ZR, PreviewAdjust::SizeUp);
-        addNav(nxui::Button::X, PreviewAdjust::ToggleVisible);
-        addNav(nxui::Button::Y, PreviewAdjust::CycleColor);
+        addAction(static_cast<std::uint64_t>(nxui::Button::ZL), [adjust]() {
+            adjust(PreviewAdjust::SizeDown);
+        });
+        addAction(static_cast<std::uint64_t>(nxui::Button::ZR), [adjust]() {
+            adjust(PreviewAdjust::SizeUp);
+        });
+        addAction(static_cast<std::uint64_t>(nxui::Button::X), [adjust]() {
+            adjust(PreviewAdjust::ToggleVisible);
+        });
+        addAction(static_cast<std::uint64_t>(nxui::Button::Y), [this, adjust]() {
+            m_previewColorEdit = !m_previewColorEdit;
+            if (m_previewColorEdit) m_previewColorMetric = 0;
+            adjust(PreviewAdjust::ToggleColorEdit);
+        });
         return;
     }
     // No-password lock: only A resumes/unlocks. Every other button is inert so
@@ -202,7 +238,7 @@ void LockScreen::wireActions() {
 }
 
 void LockScreen::handleFrame(const nxui::Input& input, float dt) {
-    if (!m_active || !m_previewMode || !m_previewMoveCb)
+    if (!m_active || !m_previewMode)
         return;
     constexpr float kDead = 0.28f;
     auto shape = [kDead](float v) {
@@ -212,12 +248,38 @@ void LockScreen::handleFrame(const nxui::Input& input, float dt) {
         const float n = std::min(1.f, (a - kDead) / (1.f - kDead));
         return (v < 0.f ? -1.f : 1.f) * n;
     };
+    const float step = std::clamp(dt, 0.f, 0.05f);
+
+    // ZL/ZR: a tap changes size by 1%; holding repeats continuously.
+    const bool zl = input.isHeld(nxui::Button::ZL);
+    const bool zr = input.isHeld(nxui::Button::ZR);
+    if (zl == zr) {
+        m_previewSizeHoldDir = 0;
+        m_previewSizeHoldSec = 0.f;
+    } else {
+        const int dir = zr ? 1 : -1;
+        if (dir != m_previewSizeHoldDir) {
+            m_previewSizeHoldDir = dir;
+            m_previewSizeHoldSec = 0.f;
+        } else {
+            m_previewSizeHoldSec += step;
+            if (m_previewSizeHoldSec >= 0.32f && m_previewScaleCb)
+                m_previewScaleCb(m_previewElement, dir * 28.f * step);
+        }
+    }
+
     const float lx = shape(input.leftStickX());
     const float ly = shape(input.leftStickY());
-    if (lx == 0.f && ly == 0.f)
+    if (m_previewColorEdit) {
+        if (lx == 0.f || !m_previewColorCb)
+            return;
+        const float speed = m_previewColorMetric == 0 ? 90.f : 60.f;
+        m_previewColorCb(m_previewElement, m_previewColorMetric, lx * speed * step);
+        return;
+    }
+    if (!m_previewMoveCb || (lx == 0.f && ly == 0.f))
         return;
     constexpr float kSpeedPctPerSec = 36.f;
-    const float step = std::clamp(dt, 0.f, 0.05f);
     // Stick up (ly > 0) moves the element up on screen (smaller Y percent).
     m_previewMoveCb(m_previewElement,
                     lx * kSpeedPctPerSec * step,
@@ -1069,11 +1131,20 @@ void LockScreen::render(nxui::Renderer& ren) {
                 std::clamp(st.sat, 0.f, 1.f) * 100.f));
             const int lightPct = static_cast<int>(std::lround(
                 std::clamp(st.light, 0.f, 1.f) * 100.f));
-            colorText = i18n.tr("lock.preview_color_hsl",
-                                "色相 {h}° 饱和度 {s}% 亮度 {l}%");
-            colorText = replaceAll(colorText, "{h}", std::to_string(hueDeg));
-            colorText = replaceAll(colorText, "{s}", std::to_string(satPct));
-            colorText = replaceAll(colorText, "{l}", std::to_string(lightPct));
+            const std::string hueName = i18n.tr("lock.customize.hue", "色相");
+            const std::string satName = i18n.tr("lock.customize.sat", "饱和度");
+            const std::string lightName = i18n.tr("lock.customize.light", "亮度");
+            auto part = [&](const std::string& label, int value, const char* suffix,
+                            bool active) {
+                std::string s = label + " " + std::to_string(value) + suffix;
+                return active ? ("[" + s + "]") : s;
+            };
+            colorText = part(hueName, hueDeg, "°",
+                             m_previewColorEdit && m_previewColorMetric == 0)
+                + "  " + part(satName, satPct, "%",
+                              m_previewColorEdit && m_previewColorMetric == 1)
+                + "  " + part(lightName, lightPct, "%",
+                              m_previewColorEdit && m_previewColorMetric == 2);
         }
         std::string info = i18n.tr("lock.preview_info",
             "{el}  X {x}%  Y {y}%  大小 {size}%  {color}");
@@ -1084,9 +1155,22 @@ void LockScreen::render(nxui::Renderer& ren) {
         info = replaceAll(info, "{color}", colorText);
         if (!st.visible)
             info += i18n.tr("lock.preview_hidden", "  （已隐藏）");
-        std::string line = i18n.tr("lock.preview_legend",
-            "预览：{el} | L/R 切换 · 左摇杆连续移动 · 十字键微调 · ZL/ZR 大小 · X 显示 · Y 颜色 · A/B 返回");
-        line = replaceAll(line, "{el}", name);
+        std::string line;
+        if (m_previewColorEdit) {
+            static const char* kMetricKeys[3] = {
+                "lock.customize.hue", "lock.customize.sat", "lock.customize.light"};
+            static const char* kMetricFb[3] = { "色相", "饱和度", "亮度" };
+            const int mi = std::clamp(m_previewColorMetric, 0, 2);
+            const std::string metric = i18n.tr(kMetricKeys[mi], kMetricFb[mi]);
+            line = i18n.tr("lock.preview_color_legend",
+                "颜色编辑：{el} · 调整 {metric} | 十字键上下选指标 · 左右微调 · 左摇杆连续调节 · ZL/ZR 大小 · Y 完成 · A/B 返回");
+            line = replaceAll(line, "{el}", name);
+            line = replaceAll(line, "{metric}", metric);
+        } else {
+            line = i18n.tr("lock.preview_legend",
+                "预览：{el} | L/R 切换 · 左摇杆移动 · 十字键微调 · ZL/ZR 大小(按住连续) · X 显示 · Y 颜色编辑 · A/B 返回");
+            line = replaceAll(line, "{el}", name);
+        }
         auto drawPill = [&](const std::string& text, float y) {
             const nxui::Vec2 tsz = small->measure(text);
             const float lx = (g_lockW - tsz.x) * 0.5f;

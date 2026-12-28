@@ -665,6 +665,8 @@ private:
     void closeLockPreview();
     void adjustLockElementFromPreview(int element, LockScreen::PreviewAdjust action);
     void nudgeLockElementFromPreview(int element, float dx, float dy);
+    void nudgeLockElementScaleFromPreview(int element, float dScale);
+    void adjustLockElementColorFromPreview(int element, int metric, float delta);
     LockCustomizeScreen::State lockCustomizeStateFromConfig() const;
     void syncLockElementStyles();
     void openAutoThemeSettings();
@@ -1445,6 +1447,10 @@ private:
     // while previewing Lock element customization.
     float m_lockPreviewX[4] = { 50.f, 50.f, 91.f, 50.f };
     float m_lockPreviewY[4] = { 25.f, 13.f, 8.f, 50.f };
+    float m_lockPreviewScale[4] = { 100.f, 100.f, 100.f, 100.f };
+    float m_lockPreviewHue[4] = { 0.f, 0.f, 0.f, 0.f };
+    float m_lockPreviewSat[4] = { 0.f, 0.f, 0.f, 0.f };
+    float m_lockPreviewLight[4] = { 100.f, 100.f, 100.f, 100.f };
     // Debounced folders.json save after folder color slider changes.
     bool m_folderColorSavePending = false;
     std::uint32_t m_folderColorSaveFolderId = 0;

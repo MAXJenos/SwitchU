@@ -1693,7 +1693,8 @@
   "lock": {
     "enter": "Press A to enter",
     "unlock_home": "Swipe up to enter HOME",
-    "preview_legend": "Preview: {el} | L/R switch · Left stick continuous move · D-pad fine tune · ZL/ZR size · X visible · Y color · A/B back",
+    "preview_legend": "Preview: {el} | L/R switch · Left stick move · D-pad fine tune · ZL/ZR size (hold to repeat) · X visible · Y color edit · A/B back",
+    "preview_color_legend": "Color edit: {el} · {metric} | D-pad Up/Down channel · Left/Right fine tune · Left stick continuous · ZL/ZR size · Y done · A/B back",
     "preview_exit": "Press A / B to return",
     "preview_info": "{el}  X {x}%  Y {y}%  Size {size}%  {color}",
     "preview_color_theme": "Color: theme",

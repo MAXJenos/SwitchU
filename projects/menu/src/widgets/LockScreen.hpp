@@ -67,15 +67,20 @@ public:
         SelectPrev = 0, SelectNext,
         MoveLeft, MoveRight, MoveUp, MoveDown,
         SizeDown, SizeUp, ToggleVisible, CycleColor,
+        ToggleColorEdit,
     };
     // Preview mode (from Lock element customization): A/B exit back; while in
     // preview L/R choose element, D-pad moves (fine steps), left stick moves
-    // continuously, ZL/ZR resizes, X visibility, Y cycles color.
+    // continuously, ZL/ZR resizes (1% per press, hold for continuous), X
+    // visibility, Y enters/exits HSL colour editing (hue/saturation/lightness).
     void setPreviewMode(bool enabled, std::function<void()> exitCb = {},
                         std::function<void(int element, PreviewAdjust)> adjustCb = {},
-                        std::function<void(int element, float dx, float dy)> moveCb = {});
+                        std::function<void(int element, float dx, float dy)> moveCb = {},
+                        std::function<void(int element, int metric, float delta)> colorCb = {},
+                        std::function<void(int element, float delta)> scaleCb = {});
     void setPreviewElement(int element);
-    // Per-frame input for preview adjustments (continuous analog stick move).
+    // Per-frame input for preview adjustments (continuous analog stick move,
+    // continuous colour/zoom while held).
     void handleFrame(const nxui::Input& input, float dt);
     void setBatteryStatus(int percent, bool charging) { m_battery = percent; m_charging = charging; }
     void setBackdropDrawer(BackdropDraw cb) { m_onDrawBackdrop = std::move(cb); }
@@ -185,9 +190,15 @@ private:
     ElementStyles m_styles;
     bool m_previewMode = false;
     int m_previewElement = 0;
+    bool m_previewColorEdit = false;
+    int m_previewColorMetric = 0; // 0 hue, 1 saturation, 2 lightness
+    int m_previewSizeHoldDir = 0;
+    float m_previewSizeHoldSec = 0.f;
     std::function<void()> m_previewExitCb;
     std::function<void(int, PreviewAdjust)> m_previewAdjustCb;
     std::function<void(int, float, float)> m_previewMoveCb;
+    std::function<void(int, int, float)> m_previewColorCb;
+    std::function<void(int, float)> m_previewScaleCb;
     bool m_canResume = false;
 
     nxui::Texture m_heroTex;

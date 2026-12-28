@@ -1569,7 +1569,8 @@
   "lock": {
     "enter": "按 A 進入",
     "unlock_home": "上滑進入主畫面",
-    "preview_legend": "預覽：{el} | L/R 切換 · 左搖桿連續移動 · 十字鍵微調 · ZL/ZR 大小 · X 顯示 · Y 顏色 · A/B 返回",
+    "preview_legend": "預覽：{el} | L/R 切換 · 左搖桿移動 · 十字鍵微調 · ZL/ZR 大小(按住連續) · X 顯示 · Y 顏色編輯 · A/B 返回",
+    "preview_color_legend": "顏色編輯：{el} · 調整 {metric} | 十字鍵上下選指標 · 左右微調 · 左搖桿連續調節 · ZL/ZR 大小 · Y 完成 · A/B 返回",
     "preview_exit": "按 A / B 返回自訂",
     "preview_info": "{el}  X {x}%  Y {y}%  大小 {size}%  {color}",
     "preview_color_theme": "顏色 主題色",
