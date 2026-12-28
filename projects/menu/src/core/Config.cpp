@@ -205,7 +205,7 @@ bool AppConfig::load() {
     readJsonOpt(j, "lockClockY", lockClockY); lockClockY = std::clamp(lockClockY, -1, 100);
     readJsonOpt(j, "lockClockScale", lockClockScale); lockClockScale = std::clamp(lockClockScale, 50, 200);
     readJsonOpt(j, "lockClockUseThemeColor", lockClockUseThemeColor);
-    readJsonOpt(j, "lockClockHue", lockClockHue); lockClockHue = std::clamp(lockClockHue, 0, 100);
+    readJsonOpt(j, "lockClockHue", lockClockHue); lockClockHue = std::clamp(lockClockHue, 0, 360);
     readJsonOpt(j, "lockClockSat", lockClockSat); lockClockSat = std::clamp(lockClockSat, 0, 100);
     readJsonOpt(j, "lockClockLight", lockClockLight); lockClockLight = std::clamp(lockClockLight, 0, 100);
     readJsonOpt(j, "lockShowDate", lockShowDate);
@@ -213,7 +213,7 @@ bool AppConfig::load() {
     readJsonOpt(j, "lockDateY", lockDateY); lockDateY = std::clamp(lockDateY, -1, 100);
     readJsonOpt(j, "lockDateScale", lockDateScale); lockDateScale = std::clamp(lockDateScale, 50, 200);
     readJsonOpt(j, "lockDateUseThemeColor", lockDateUseThemeColor);
-    readJsonOpt(j, "lockDateHue", lockDateHue); lockDateHue = std::clamp(lockDateHue, 0, 100);
+    readJsonOpt(j, "lockDateHue", lockDateHue); lockDateHue = std::clamp(lockDateHue, 0, 360);
     readJsonOpt(j, "lockDateSat", lockDateSat); lockDateSat = std::clamp(lockDateSat, 0, 100);
     readJsonOpt(j, "lockDateLight", lockDateLight); lockDateLight = std::clamp(lockDateLight, 0, 100);
     readJsonOpt(j, "lockShowBattery", lockShowBattery);
@@ -221,7 +221,7 @@ bool AppConfig::load() {
     readJsonOpt(j, "lockBatteryY", lockBatteryY); lockBatteryY = std::clamp(lockBatteryY, -1, 100);
     readJsonOpt(j, "lockBatteryScale", lockBatteryScale); lockBatteryScale = std::clamp(lockBatteryScale, 50, 200);
     readJsonOpt(j, "lockBatteryUseThemeColor", lockBatteryUseThemeColor);
-    readJsonOpt(j, "lockBatteryHue", lockBatteryHue); lockBatteryHue = std::clamp(lockBatteryHue, 0, 100);
+    readJsonOpt(j, "lockBatteryHue", lockBatteryHue); lockBatteryHue = std::clamp(lockBatteryHue, 0, 360);
     readJsonOpt(j, "lockBatterySat", lockBatterySat); lockBatterySat = std::clamp(lockBatterySat, 0, 100);
     readJsonOpt(j, "lockBatteryLight", lockBatteryLight); lockBatteryLight = std::clamp(lockBatteryLight, 0, 100);
     readJsonOpt(j, "lockShowHint", lockShowHint);
@@ -229,7 +229,7 @@ bool AppConfig::load() {
     readJsonOpt(j, "lockHintY", lockHintY); lockHintY = std::clamp(lockHintY, -1, 100);
     readJsonOpt(j, "lockHintScale", lockHintScale); lockHintScale = std::clamp(lockHintScale, 50, 200);
     readJsonOpt(j, "lockHintUseThemeColor", lockHintUseThemeColor);
-    readJsonOpt(j, "lockHintHue", lockHintHue); lockHintHue = std::clamp(lockHintHue, 0, 100);
+    readJsonOpt(j, "lockHintHue", lockHintHue); lockHintHue = std::clamp(lockHintHue, 0, 360);
     readJsonOpt(j, "lockHintSat", lockHintSat); lockHintSat = std::clamp(lockHintSat, 0, 100);
     readJsonOpt(j, "lockHintLight", lockHintLight); lockHintLight = std::clamp(lockHintLight, 0, 100);
     readJsonOpt(j, "themeLockClockFontOverride", themeLockClockFontOverride);
@@ -475,7 +475,7 @@ bool AppConfig::save() const {
     j["lockClockY"] = std::clamp(lockClockY, -1, 100);
     j["lockClockScale"] = std::clamp(lockClockScale, 50, 200);
     j["lockClockUseThemeColor"] = lockClockUseThemeColor;
-    j["lockClockHue"] = std::clamp(lockClockHue, 0, 100);
+    j["lockClockHue"] = std::clamp(lockClockHue, 0, 360);
     j["lockClockSat"] = std::clamp(lockClockSat, 0, 100);
     j["lockClockLight"] = std::clamp(lockClockLight, 0, 100);
     j["lockShowDate"] = lockShowDate;
@@ -483,7 +483,7 @@ bool AppConfig::save() const {
     j["lockDateY"] = std::clamp(lockDateY, -1, 100);
     j["lockDateScale"] = std::clamp(lockDateScale, 50, 200);
     j["lockDateUseThemeColor"] = lockDateUseThemeColor;
-    j["lockDateHue"] = std::clamp(lockDateHue, 0, 100);
+    j["lockDateHue"] = std::clamp(lockDateHue, 0, 360);
     j["lockDateSat"] = std::clamp(lockDateSat, 0, 100);
     j["lockDateLight"] = std::clamp(lockDateLight, 0, 100);
     j["lockShowBattery"] = lockShowBattery;
@@ -491,7 +491,7 @@ bool AppConfig::save() const {
     j["lockBatteryY"] = std::clamp(lockBatteryY, -1, 100);
     j["lockBatteryScale"] = std::clamp(lockBatteryScale, 50, 200);
     j["lockBatteryUseThemeColor"] = lockBatteryUseThemeColor;
-    j["lockBatteryHue"] = std::clamp(lockBatteryHue, 0, 100);
+    j["lockBatteryHue"] = std::clamp(lockBatteryHue, 0, 360);
     j["lockBatterySat"] = std::clamp(lockBatterySat, 0, 100);
     j["lockBatteryLight"] = std::clamp(lockBatteryLight, 0, 100);
     j["lockShowHint"] = lockShowHint;
@@ -499,7 +499,7 @@ bool AppConfig::save() const {
     j["lockHintY"] = std::clamp(lockHintY, -1, 100);
     j["lockHintScale"] = std::clamp(lockHintScale, 50, 200);
     j["lockHintUseThemeColor"] = lockHintUseThemeColor;
-    j["lockHintHue"] = std::clamp(lockHintHue, 0, 100);
+    j["lockHintHue"] = std::clamp(lockHintHue, 0, 360);
     j["lockHintSat"] = std::clamp(lockHintSat, 0, 100);
     j["lockHintLight"] = std::clamp(lockHintLight, 0, 100);
     j["themeLockClockFontOverride"] = themeLockClockFontOverride;

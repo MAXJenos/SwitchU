@@ -13,6 +13,9 @@ public:
         std::string name;
         int itemCount = 0;
         int colorIndex = 0;
+        int colorHue = -1;
+        int colorSat = 0;
+        int colorLight = 50;
         // Internal capacity: Small / Medium / Large.
         int sizeIndex = 1;
         // HOME grid span: canonical index into kGameTileSizes.
@@ -32,7 +35,8 @@ public:
     void onOpen(VoidCb cb) { m_openCb = std::move(cb); }
     void onRename(VoidCb cb) { m_renameCb = std::move(cb); }
     void onDelete(VoidCb cb) { m_deleteCb = std::move(cb); }
-    void onColorChange(IntCb cb) { m_colorCb = std::move(cb); }
+    using ColorChangeCb = std::function<void(int colorIndex, int hue, int sat, int light)>;
+    void onColorChange(ColorChangeCb cb) { m_colorCb = std::move(cb); }
     void onSizeChange(IntCb cb) { m_sizeCb = std::move(cb); }
     void onTileSizeChange(IntCb cb) { m_tileSizeCb = std::move(cb); }
     void setTileSizePreviewState(bool enabled) { m_tileSizePreview = enabled; }
@@ -80,7 +84,7 @@ private:
     VoidCb m_openCb;
     VoidCb m_renameCb;
     VoidCb m_deleteCb;
-    IntCb m_colorCb;
+    ColorChangeCb m_colorCb;
     IntCb m_sizeCb;
     IntCb m_tileSizeCb;
     IntCb m_styleCb;

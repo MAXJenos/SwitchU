@@ -14,7 +14,7 @@ public:
         int y = -1;
         int scale = 100;  // percent 50..200
         bool useThemeColor = true;
-        int hue = 0;      // 0..100 -> 0..360deg
+        int hue = 0;      // 0..360 degrees
         int sat = 0;      // 0..100%
         int light = 100;  // 0..100%
     };

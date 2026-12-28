@@ -131,10 +131,12 @@ LockScreen::LockScreen() {
 }
 
 void LockScreen::setPreviewMode(bool enabled, std::function<void()> exitCb,
-                                std::function<void(int, PreviewAdjust)> adjustCb) {
+                                std::function<void(int, PreviewAdjust)> adjustCb,
+                                std::function<void(int, float, float)> moveCb) {
     m_previewMode = enabled;
     m_previewExitCb = std::move(exitCb);
     m_previewAdjustCb = std::move(adjustCb);
+    m_previewMoveCb = std::move(moveCb);
     wireActions();
 }
 
@@ -168,14 +170,21 @@ void LockScreen::wireActions() {
         auto addNav = [this, adjust](nxui::Button btn, PreviewAdjust act) {
             addAction(static_cast<std::uint64_t>(btn), [adjust, act]() { adjust(act); });
         };
+        // D-pad: fine 1% steps (held D-pad repeats slowly for precision).
         addNav(nxui::Button::DLeft, PreviewAdjust::MoveLeft);
-        addNav(nxui::Button::LStickL, PreviewAdjust::MoveLeft);
         addNav(nxui::Button::DRight, PreviewAdjust::MoveRight);
-        addNav(nxui::Button::LStickR, PreviewAdjust::MoveRight);
         addNav(nxui::Button::DUp, PreviewAdjust::MoveUp);
-        addNav(nxui::Button::LStickU, PreviewAdjust::MoveUp);
         addNav(nxui::Button::DDown, PreviewAdjust::MoveDown);
-        addNav(nxui::Button::LStickD, PreviewAdjust::MoveDown);
+        // Analog sticks are consumed here and handled per-frame in handleFrame
+        // so the left stick moves the selected element continuously.
+        auto consumeStick = []() {};
+        for (nxui::Button stickBtn : {
+                 nxui::Button::LStickL, nxui::Button::LStickR,
+                 nxui::Button::LStickU, nxui::Button::LStickD,
+                 nxui::Button::RStickL, nxui::Button::RStickR,
+                 nxui::Button::RStickU, nxui::Button::RStickD }) {
+            addAction(static_cast<std::uint64_t>(stickBtn), consumeStick);
+        }
         addNav(nxui::Button::ZL, PreviewAdjust::SizeDown);
         addNav(nxui::Button::ZR, PreviewAdjust::SizeUp);
         addNav(nxui::Button::X, PreviewAdjust::ToggleVisible);
@@ -190,6 +199,29 @@ void LockScreen::wireActions() {
         else
             unlock();
     });
+}
+
+void LockScreen::handleFrame(const nxui::Input& input, float dt) {
+    if (!m_active || !m_previewMode || !m_previewMoveCb)
+        return;
+    constexpr float kDead = 0.28f;
+    auto shape = [kDead](float v) {
+        const float a = std::abs(v);
+        if (a <= kDead)
+            return 0.f;
+        const float n = std::min(1.f, (a - kDead) / (1.f - kDead));
+        return (v < 0.f ? -1.f : 1.f) * n;
+    };
+    const float lx = shape(input.leftStickX());
+    const float ly = shape(input.leftStickY());
+    if (lx == 0.f && ly == 0.f)
+        return;
+    constexpr float kSpeedPctPerSec = 36.f;
+    const float step = std::clamp(dt, 0.f, 0.05f);
+    // Stick up (ly > 0) moves the element up on screen (smaller Y percent).
+    m_previewMoveCb(m_previewElement,
+                    lx * kSpeedPctPerSec * step,
+                    -ly * kSpeedPctPerSec * step);
 }
 
 void LockScreen::warmTimeFont() {
@@ -1016,21 +1048,56 @@ void LockScreen::render(nxui::Renderer& ren) {
             "lock.customize.tab_battery", "lock.customize.tab_hint",
         };
         static const char* kElemFb[4] = { "时钟", "日期", "电池", "按键提示" };
-        const std::string name = i18n.tr(kElemKeys[std::clamp(m_previewElement, 0, 3)],
-                                         kElemFb[std::clamp(m_previewElement, 0, 3)]);
+        const int el = std::clamp(m_previewElement, 0, 3);
+        const std::string name = i18n.tr(kElemKeys[el], kElemFb[el]);
+        const ElementStyle& st = el == 0 ? m_styles.clock
+            : (el == 1 ? m_styles.date
+                       : (el == 2 ? m_styles.battery : m_styles.hint));
+        static const int kDefX[4] = { 50, 50, 91, 50 };
+        static const int kDefY[4] = { 25, 13, 8, 50 };
+        const int xp = st.x >= 0.f ? static_cast<int>(std::lround(st.x)) : kDefX[el];
+        const int yp = st.y >= 0.f ? static_cast<int>(std::lround(st.y)) : kDefY[el];
+        const int sz = static_cast<int>(std::lround(
+            std::clamp(st.scale, 0.5f, 2.f) * 100.f));
+        std::string colorText;
+        if (st.useThemeColor) {
+            colorText = i18n.tr("lock.preview_color_theme", "颜色 主题色");
+        } else {
+            const int hueDeg = static_cast<int>(std::lround(
+                std::clamp(st.hue, 0.f, 1.f) * 360.f)) % 360;
+            const int satPct = static_cast<int>(std::lround(
+                std::clamp(st.sat, 0.f, 1.f) * 100.f));
+            const int lightPct = static_cast<int>(std::lround(
+                std::clamp(st.light, 0.f, 1.f) * 100.f));
+            colorText = i18n.tr("lock.preview_color_hsl",
+                                "色相 {h}° 饱和度 {s}% 亮度 {l}%");
+            colorText = replaceAll(colorText, "{h}", std::to_string(hueDeg));
+            colorText = replaceAll(colorText, "{s}", std::to_string(satPct));
+            colorText = replaceAll(colorText, "{l}", std::to_string(lightPct));
+        }
+        std::string info = i18n.tr("lock.preview_info",
+            "{el}  X {x}%  Y {y}%  大小 {size}%  {color}");
+        info = replaceAll(info, "{el}", name);
+        info = replaceAll(info, "{x}", std::to_string(xp));
+        info = replaceAll(info, "{y}", std::to_string(yp));
+        info = replaceAll(info, "{size}", std::to_string(sz));
+        info = replaceAll(info, "{color}", colorText);
+        if (!st.visible)
+            info += i18n.tr("lock.preview_hidden", "  （已隐藏）");
         std::string line = i18n.tr("lock.preview_legend",
-            "预览：{el} | L/R 切换 · 十字键移动 · ZL/ZR 大小 · X 显示 · Y 颜色 · A/B 返回");
-        const std::string token = "{el}";
-        const auto pos = line.find(token);
-        if (pos != std::string::npos)
-            line.replace(pos, token.size(), name);
-        const nxui::Vec2 lsz = small->measure(line);
-        const float lx = (g_lockW - lsz.x) * 0.5f;
-        const float ly = 18.f;
-        ren.drawRoundedRect({lx - 14.f, ly - 5.f, lsz.x + 28.f, lsz.y + 10.f},
-                            nxui::Color(0.f, 0.f, 0.f, 0.48f * fade), 10.f);
-        ren.drawText(line, {lx, ly}, small,
-                     nxui::Color::white().withAlpha(0.94f * fade));
+            "预览：{el} | L/R 切换 · 左摇杆连续移动 · 十字键微调 · ZL/ZR 大小 · X 显示 · Y 颜色 · A/B 返回");
+        line = replaceAll(line, "{el}", name);
+        auto drawPill = [&](const std::string& text, float y) {
+            const nxui::Vec2 tsz = small->measure(text);
+            const float lx = (g_lockW - tsz.x) * 0.5f;
+            ren.drawRoundedRect({lx - 14.f, y - 5.f, tsz.x + 28.f, tsz.y + 10.f},
+                                nxui::Color(0.f, 0.f, 0.f, 0.52f * fade), 10.f);
+            ren.drawText(text, {lx, y}, small,
+                         nxui::Color::white().withAlpha(0.94f * fade));
+        };
+        const nxui::Vec2 isz = small->measure(info);
+        drawPill(info, 14.f);
+        drawPill(line, 14.f + isz.y + 14.f);
     }
 
     if (clipped)

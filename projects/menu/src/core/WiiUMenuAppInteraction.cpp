@@ -4995,21 +4995,28 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
         m_navigator.resetToHome();
         renameFolder(folderId);
     });
-    m_folderOptions->onColorChange([this, folderId](int colorIndex) {
-        if (!m_folderStore.setColorIndex(folderId, colorIndex) ||
-            !saveFoldersOrReport("folder_color"))
+    m_folderOptions->onColorChange([this, folderId](int colorIndex, int hue,
+                                                    int sat, int light) {
+        if (!m_folderStore.setFolderColor(folderId, colorIndex, hue, sat, light))
             return;
+        const nxui::Color folderColor = switchu::folders::resolveColor(
+            colorIndex, hue, sat, light);
         const std::uint64_t id = folderTitleId(folderId);
         const int index = findTitleIndex(id);
         if (index >= 0 && index < m_model.count()) {
             m_model.at(index).folderColorIndex = colorIndex;
+            m_model.at(index).folderColor = folderColor;
             const auto& icons = m_grid->allIcons();
             if (index < static_cast<int>(icons.size()) && icons[static_cast<std::size_t>(index)])
-                icons[static_cast<std::size_t>(index)]->setFolderColorIndex(colorIndex);
+                icons[static_cast<std::size_t>(index)]->setFolderColor(colorIndex, folderColor);
         }
         if (m_openFolderId == folderId && m_pageIndicator)
-            m_pageIndicator->setActiveColor(switchu::folders::colorForIndex(colorIndex));
-        refreshFolderPeekComposite(folderId);
+            m_pageIndicator->setActiveColor(folderColor);
+        // HSL sliders fire on every tick: debounce the SD commit, and rebake
+        // the peek composite once the color settles.
+        m_folderColorSavePending = true;
+        m_folderColorSaveFolderId = folderId;
+        m_folderColorSaveDelay = 0.35f;
     });
     m_folderOptions->onSizeChange([this, folderId](int sizeIndex) {
         if (!m_folderStore.setSizeIndex(folderId, sizeIndex))
@@ -5727,6 +5734,16 @@ void WiiUMenuApp::handleSystemAction(SysAction a) {
             } else {
                 markSuspendedIcon(m_launcher.suspendedTitleId());
                 focusTitle(returnFocusId);
+            }
+            // Rail-pin return: grid focus only holds the restored page/carousel
+            // position, so never leave a second focus ring on a grid tile.
+            if (m_grid) {
+                auto* cur = focusManager().current();
+                if (cur && cur->tag() != "glossy_icon") {
+                    if (auto* gf = m_grid->focusManager().current();
+                        gf && gf->tag() == "glossy_icon")
+                        gf->onFocusLost();
+                }
             }
             break;
         }

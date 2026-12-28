@@ -555,6 +555,9 @@ private:
     void warmFolderCoversOnCurrentPage(bool allowColdLoad);
     /// At splash handoff: disk-attach nearby composites, queue-bake the rest.
     void warmFolderCompositesEarly();
+    /// Unlock from Lock screen: re-arm and reattach HOME folder covers/peeks
+    /// that were dropped while the desktop was hidden under Lock.
+    void rearmHomeFolderCoversAfterLock();
     /// Cap peeks/composites/covers; drip-destroy far-from-focus entries.
     void trimFolderArtCachesDrip();
     int nextFolderCoverFillIndex(int focus) const;
@@ -661,6 +664,7 @@ private:
     void openLockPreview();
     void closeLockPreview();
     void adjustLockElementFromPreview(int element, LockScreen::PreviewAdjust action);
+    void nudgeLockElementFromPreview(int element, float dx, float dy);
     LockCustomizeScreen::State lockCustomizeStateFromConfig() const;
     void syncLockElementStyles();
     void openAutoThemeSettings();
@@ -1437,6 +1441,14 @@ private:
     // wallpaper: drawer draws the live theme background with its image hidden.
     bool m_lockHideHomeWallpaper = false;
     bool m_lockPreviewActive = false;
+    // Fractional X/Y percent accumulators for continuous left-stick movement
+    // while previewing Lock element customization.
+    float m_lockPreviewX[4] = { 50.f, 50.f, 91.f, 50.f };
+    float m_lockPreviewY[4] = { 25.f, 13.f, 8.f, 50.f };
+    // Debounced folders.json save after folder color slider changes.
+    bool m_folderColorSavePending = false;
+    std::uint32_t m_folderColorSaveFolderId = 0;
+    float m_folderColorSaveDelay = 0.f;
     // Last game whose hero was shown on HOME (kept for Settings preview peeks).
     std::uint64_t m_lastGameHeroTitleId = 0;
     bool m_previewHeroActive = false;

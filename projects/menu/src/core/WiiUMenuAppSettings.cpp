@@ -1989,6 +1989,9 @@ void WiiUMenuApp::fillFolderOptionsInfo(FolderOptionsScreen::FolderInfo& info,
     info.name = folder.name;
     info.itemCount = static_cast<int>(folder.titleCount());
     info.colorIndex = folder.colorIndex;
+    info.colorHue = folder.colorHue;
+    info.colorSat = folder.colorSat;
+    info.colorLight = folder.colorLight;
     info.sizeIndex = folder.sizeIndex;
     info.styleIndex = folder.styleIndex >= 0
         ? switchu::folders::normalizeFolderStyle(folder.styleIndex)
@@ -3376,6 +3379,13 @@ void WiiUMenuApp::createFolderOptions() {
         m_config.save();
     });
     m_folderOptions->onClosed([this]() {
+        if (m_folderColorSavePending) {
+            m_folderColorSavePending = false;
+            const std::uint32_t fid = m_folderColorSaveFolderId;
+            m_folderColorSaveFolderId = 0;
+            saveFoldersOrReport("folder_color");
+            refreshFolderPeekComposite(fid);
+        }
         m_navigator.routeDidClose(switchu::navigation::Route::FolderOptions);
         paceShelfAfterOverlayClose();
         if (focusTitle(folderTitleId(m_folderOptionsId))) {
@@ -3456,7 +3466,7 @@ void WiiUMenuApp::syncLockElementStyles() {
         st.y = y >= 0 ? static_cast<float>(std::clamp(y, 0, 100)) : -1.f;
         st.scale = std::clamp(scale, 50, 200) / 100.f;
         st.useThemeColor = useThemeColor;
-        st.hue = std::clamp(hue, 0, 100) / 100.f;
+        st.hue = std::clamp(hue, 0, 360) / 360.f;
         st.sat = std::clamp(sat, 0, 100) / 100.f;
         st.light = std::clamp(light, 0, 100) / 100.f;
         return st;
@@ -3507,16 +3517,20 @@ void WiiUMenuApp::adjustLockElementFromPreview(int element, LockScreen::PreviewA
                int& hue, int& sat, int& light) {
         switch (action) {
             case LockScreen::PreviewAdjust::MoveLeft:
-                x = std::clamp((x < 0 ? kDefaultX[el] : x) - 1, 0, 100);
+                m_lockPreviewX[el] = std::max(0.f, m_lockPreviewX[el] - 1.f);
+                x = std::clamp(static_cast<int>(std::lround(m_lockPreviewX[el])), 0, 100);
                 break;
             case LockScreen::PreviewAdjust::MoveRight:
-                x = std::clamp((x < 0 ? kDefaultX[el] : x) + 1, 0, 100);
+                m_lockPreviewX[el] = std::min(100.f, m_lockPreviewX[el] + 1.f);
+                x = std::clamp(static_cast<int>(std::lround(m_lockPreviewX[el])), 0, 100);
                 break;
             case LockScreen::PreviewAdjust::MoveUp:
-                y = std::clamp((y < 0 ? kDefaultY[el] : y) - 1, 0, 100);
+                m_lockPreviewY[el] = std::max(0.f, m_lockPreviewY[el] - 1.f);
+                y = std::clamp(static_cast<int>(std::lround(m_lockPreviewY[el])), 0, 100);
                 break;
             case LockScreen::PreviewAdjust::MoveDown:
-                y = std::clamp((y < 0 ? kDefaultY[el] : y) + 1, 0, 100);
+                m_lockPreviewY[el] = std::min(100.f, m_lockPreviewY[el] + 1.f);
+                y = std::clamp(static_cast<int>(std::lround(m_lockPreviewY[el])), 0, 100);
                 break;
             case LockScreen::PreviewAdjust::SizeDown:
                 scale = std::clamp(scale - 5, 50, 200);
@@ -3529,10 +3543,11 @@ void WiiUMenuApp::adjustLockElementFromPreview(int element, LockScreen::PreviewA
                 break;
             case LockScreen::PreviewAdjust::CycleColor:
                 if (useTheme) {
-                    useTheme = false; hue = 0; sat = 70; light = 65;
+                    useTheme = false;
+                    if (sat <= 0) { sat = 70; light = 65; }
                 } else {
-                    hue += 5;
-                    if (hue > 100) {
+                    hue += 18;
+                    if (hue > 360) {
                         hue = 0;
                         sat += 20;
                         if (sat > 100) {
@@ -3552,9 +3567,61 @@ void WiiUMenuApp::adjustLockElementFromPreview(int element, LockScreen::PreviewA
     }
 }
 
+void WiiUMenuApp::nudgeLockElementFromPreview(int element, float dx, float dy) {
+    const int el = std::clamp(element, 0, 3);
+    if (dx == 0.f && dy == 0.f)
+        return;
+    auto mutate = [&](auto&& fn) {
+        switch (el) {
+            case 0: fn(m_config.lockShowClock, m_config.lockClockX, m_config.lockClockY,
+                       m_config.lockClockScale, m_config.lockClockUseThemeColor,
+                       m_config.lockClockHue, m_config.lockClockSat, m_config.lockClockLight);
+                    break;
+            case 1: fn(m_config.lockShowDate, m_config.lockDateX, m_config.lockDateY,
+                       m_config.lockDateScale, m_config.lockDateUseThemeColor,
+                       m_config.lockDateHue, m_config.lockDateSat, m_config.lockDateLight);
+                    break;
+            case 2: fn(m_config.lockShowBattery, m_config.lockBatteryX, m_config.lockBatteryY,
+                       m_config.lockBatteryScale, m_config.lockBatteryUseThemeColor,
+                       m_config.lockBatteryHue, m_config.lockBatterySat, m_config.lockBatteryLight);
+                    break;
+            default: fn(m_config.lockShowHint, m_config.lockHintX, m_config.lockHintY,
+                        m_config.lockHintScale, m_config.lockHintUseThemeColor,
+                        m_config.lockHintHue, m_config.lockHintSat, m_config.lockHintLight);
+                     break;
+        }
+    };
+    bool changed = false;
+    mutate([&](bool&, int& x, int& y, int&, bool&, int&, int&, int&) {
+        const float nx = std::clamp(m_lockPreviewX[el] + dx, 0.f, 100.f);
+        const float ny = std::clamp(m_lockPreviewY[el] + dy, 0.f, 100.f);
+        const int ix = std::clamp(static_cast<int>(std::lround(nx)), 0, 100);
+        const int iy = std::clamp(static_cast<int>(std::lround(ny)), 0, 100);
+        m_lockPreviewX[el] = nx;
+        m_lockPreviewY[el] = ny;
+        if (ix != x || iy != y) {
+            x = ix;
+            y = iy;
+            changed = true;
+        }
+    });
+    if (changed)
+        syncLockElementStyles();
+}
+
 void WiiUMenuApp::openLockPreview() {
     if (!m_lockScreen || !m_lockCustomizeScreen) return;
     m_lockPreviewActive = true;
+    auto initPos = [this](int el, int x, int y) {
+        static const int kDefaultX[4] = { 50, 50, 91, 50 };
+        static const int kDefaultY[4] = { 25, 13, 8, 50 };
+        m_lockPreviewX[el] = static_cast<float>(x >= 0 ? x : kDefaultX[el]);
+        m_lockPreviewY[el] = static_cast<float>(y >= 0 ? y : kDefaultY[el]);
+    };
+    initPos(0, m_config.lockClockX, m_config.lockClockY);
+    initPos(1, m_config.lockDateX, m_config.lockDateY);
+    initPos(2, m_config.lockBatteryX, m_config.lockBatteryY);
+    initPos(3, m_config.lockHintX, m_config.lockHintY);
     syncLockElementStyles();
     syncLockCustomizeWallpaper();
     m_lockScreen->setSuspendedTitle(std::string(), false);
@@ -3565,6 +3632,9 @@ void WiiUMenuApp::openLockPreview() {
         true, [this]() { closeLockPreview(); },
         [this](int element, LockScreen::PreviewAdjust action) {
             adjustLockElementFromPreview(element, action);
+        },
+        [this](int element, float dx, float dy) {
+            nudgeLockElementFromPreview(element, dx, dy);
         });
     // Bring Lock above the customization overlay so it is a true fullscreen preview.
     if (m_overlayLayer) {

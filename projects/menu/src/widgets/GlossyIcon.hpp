@@ -74,6 +74,10 @@ public:
     void setFolderPreviewCount(int count) { m_folderPreviewCount = count; }
     void setFolderVisualSeed(std::uint32_t seed) { m_folderVisualSeed = seed; }
     void setFolderColorIndex(int index) { m_folderColorIndex = index; }
+    void setFolderColor(int index, const nxui::Color& accent) {
+        m_folderColorIndex = index;
+        m_folderColor = accent;
+    }
     void setFolderStyleIndex(int index) {
         m_folderStyleIndex = switchu::folders::normalizeFolderStyle(index);
     }
@@ -277,6 +281,7 @@ private:
     int           m_folderPreviewCount = 0;
     std::uint32_t m_folderVisualSeed = 0;
     int           m_folderColorIndex = 0;
+    nxui::Color   m_folderColor = nxui::Color::white();
     int           m_folderStyleIndex = 0;
     bool          m_folderShowCover = false;
     nxui::Texture* m_folderCover = nullptr;

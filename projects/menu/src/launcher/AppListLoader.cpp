@@ -207,6 +207,7 @@ void registerEntries(std::vector<PendingApp>& apps,
         entry.folderId = p.folderId;
         entry.folderPreviewCount = p.folderPreviewCount;
         entry.folderColorIndex = p.folderColorIndex;
+        entry.folderColor = p.folderColor;
         entry.folderCoverTitleId = p.folderCoverTitleId;
         entry.widgetId = p.widgetId;
         entry.widgetType = p.widgetType;

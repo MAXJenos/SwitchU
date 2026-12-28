@@ -69,11 +69,14 @@ public:
         SizeDown, SizeUp, ToggleVisible, CycleColor,
     };
     // Preview mode (from Lock element customization): A/B exit back; while in
-    // preview L/R choose element, D-pad moves, ZL/ZR resizes, X visibility,
-    // Y cycles color.
+    // preview L/R choose element, D-pad moves (fine steps), left stick moves
+    // continuously, ZL/ZR resizes, X visibility, Y cycles color.
     void setPreviewMode(bool enabled, std::function<void()> exitCb = {},
-                        std::function<void(int element, PreviewAdjust)> adjustCb = {});
+                        std::function<void(int element, PreviewAdjust)> adjustCb = {},
+                        std::function<void(int element, float dx, float dy)> moveCb = {});
     void setPreviewElement(int element);
+    // Per-frame input for preview adjustments (continuous analog stick move).
+    void handleFrame(const nxui::Input& input, float dt);
     void setBatteryStatus(int percent, bool charging) { m_battery = percent; m_charging = charging; }
     void setBackdropDrawer(BackdropDraw cb) { m_onDrawBackdrop = std::move(cb); }
     /// Optional Customize lock wallpaper (idle Lock only; hero still wins).
@@ -184,6 +187,7 @@ private:
     int m_previewElement = 0;
     std::function<void()> m_previewExitCb;
     std::function<void(int, PreviewAdjust)> m_previewAdjustCb;
+    std::function<void(int, float, float)> m_previewMoveCb;
     bool m_canResume = false;
 
     nxui::Texture m_heroTex;

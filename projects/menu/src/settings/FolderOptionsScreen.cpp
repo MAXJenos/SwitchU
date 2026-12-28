@@ -5,6 +5,7 @@
 #include <nxui/core/I18n.hpp>
 #include <nxui/core/Renderer.hpp>
 #include <algorithm>
+#include <cmath>
 
 namespace {
 
@@ -31,6 +32,12 @@ void FolderOptionsScreen::setFolder(const FolderInfo& info) {
     m_folder = info;
     m_folder.colorIndex = std::clamp(m_folder.colorIndex, 0,
                                     switchu::folders::kFolderColorMaxIndex);
+    m_folder.colorHue = std::clamp(m_folder.colorHue, -1, 360);
+    m_folder.colorSat = std::clamp(m_folder.colorSat, 0, 100);
+    m_folder.colorLight = std::clamp(m_folder.colorLight, 0, 100);
+    if (m_folder.colorHue < 0)
+        switchu::folders::presetColorHsl(m_folder.colorIndex, m_folder.colorHue,
+                                         m_folder.colorSat, m_folder.colorLight);
     m_folder.sizeIndex = std::clamp(m_folder.sizeIndex, 0, 2);
     m_folder.tileSizeIndex = std::clamp(m_folder.tileSizeIndex, 0,
                                         steamgriddb::slots::kGameTileSizeCount - 1);
@@ -187,60 +194,121 @@ void FolderOptionsScreen::buildTabs() {
     SettingItem colorSection;
     colorSection.type = ItemType::Section;
     colorSection.label = i18n.tr("folder.color", "Folder color");
+    colorSection.description = i18n.tr("folder.color_desc",
+        "Adjust with hue, saturation and lightness, or choose transparent / frosted glass.");
     appearance.items.push_back(std::move(colorSection));
 
-    struct ColorChoice {
+    auto syncSpecialChoices = [this]() {
+        if (m_tabIndex < 0 || m_tabIndex >= (int)m_tabs.size())
+            return;
+        for (auto& row : m_tabs[(size_t)m_tabIndex].items) {
+            if (row.type == ItemType::Choice && row.choiceGroup == "folder_color_special") {
+                const bool selected = row.intVal == m_folder.colorIndex;
+                row.boolVal = selected;
+                row.anim01 = selected ? 1.f : 0.f;
+            }
+        }
+    };
+    auto applyHslColor = [this, syncSpecialChoices](int hue, int sat, int light) {
+        if (m_folder.colorIndex == switchu::folders::kFolderColorTransparent
+            || m_folder.colorIndex == switchu::folders::kFolderColorFrosted) {
+            m_folder.colorIndex = 0;
+            syncSpecialChoices();
+        }
+        m_folder.colorHue = std::clamp(hue, 0, 360);
+        m_folder.colorSat = std::clamp(sat, 0, 100);
+        m_folder.colorLight = std::clamp(light, 0, 100);
+        if (m_colorCb)
+            m_colorCb(m_folder.colorIndex, m_folder.colorHue,
+                      m_folder.colorSat, m_folder.colorLight);
+    };
+
+    struct SpecialChoice {
         const char* key;
         const char* fallback;
+        int index;
     };
-    static constexpr ColorChoice kColors[] = {
-        {"folder.color_blue", "Blue"},
-        {"folder.color_green", "Green"},
-        {"folder.color_yellow", "Yellow"},
-        {"folder.color_orange", "Orange"},
-        {"folder.color_red", "Red"},
-        {"folder.color_pink", "Pink"},
-        {"folder.color_purple", "Purple"},
-        {"folder.color_gray", "Gray"},
-        {"folder.color_teal", "Teal"},
-        {"folder.color_brown", "Brown"},
-        {"folder.color_transparent", "Transparent"},
-        {"folder.color_frosted", "Frosted glass"},
+    static constexpr SpecialChoice kSpecials[] = {
+        {"folder.color_transparent", "Transparent", switchu::folders::kFolderColorTransparent},
+        {"folder.color_frosted", "Frosted glass", switchu::folders::kFolderColorFrosted},
     };
-    const int selectedColor = std::clamp(m_folder.colorIndex, 0,
-                                         switchu::folders::kFolderColorMaxIndex);
-    appearance.items.back().label =
-        i18n.tr("folder.color", "Folder color") + "  ·  "
-        + i18n.tr(kColors[selectedColor].key, kColors[selectedColor].fallback);
-    for (int i = 0; i < switchu::folders::kFolderColorCount; ++i) {
+    for (const auto& sc : kSpecials) {
         SettingItem choice;
         choice.type = ItemType::Choice;
-        choice.choiceGroup = "folder_color";
-        choice.gridColumns = 5;
+        choice.choiceGroup = "folder_color_special";
+        choice.gridColumns = 2;
         choice.compactRow = true;
         choice.showPreviewColor = true;
-        choice.previewColor = switchu::folders::colorForIndex(i);
-        choice.label = i18n.tr(kColors[i].key, kColors[i].fallback);
-        choice.intVal = i;
-        choice.boolVal = (i == selectedColor);
+        choice.previewColor = switchu::folders::colorForIndex(sc.index);
+        choice.label = i18n.tr(sc.key, sc.fallback);
+        choice.intVal = sc.index;
+        choice.boolVal = (m_folder.colorIndex == sc.index);
         choice.anim01 = choice.boolVal ? 1.f : 0.f;
         choice.onChange = [this](SettingItem& self) {
             m_folder.colorIndex = std::clamp(
                 self.intVal, 0, switchu::folders::kFolderColorMaxIndex);
-            if (m_colorCb) m_colorCb(m_folder.colorIndex);
-            if (m_tabIndex >= 0 && m_tabIndex < (int)m_tabs.size()) {
-                auto& i18nNow = nxui::I18n::instance();
-                for (auto& row : m_tabs[m_tabIndex].items) {
-                    if (row.type == ItemType::Section
-                        && row.label.find(i18nNow.tr("folder.color", "Folder color")) == 0) {
-                        row.label = i18nNow.tr("folder.color", "Folder color") + "  ·  "
-                            + self.label;
-                        break;
-                    }
-                }
-            }
+            if (m_colorCb)
+                m_colorCb(m_folder.colorIndex, m_folder.colorHue,
+                          m_folder.colorSat, m_folder.colorLight);
         };
         appearance.items.push_back(std::move(choice));
+    }
+
+    {
+        SettingItem hueItem;
+        hueItem.label = i18n.tr("folder.color_hue", "Hue");
+        hueItem.description = i18n.tr("folder.color_hue_desc", "Hue angle 0°–360°.");
+        hueItem.type = ItemType::Slider;
+        hueItem.sliderSteps = 360;
+        const int hue = std::clamp(m_folder.colorHue, 0, 360);
+        hueItem.floatVal = static_cast<float>(hue) / 360.f;
+        hueItem.anim01 = hueItem.floatVal;
+        hueItem.infoText = std::to_string(hue) + "°";
+        hueItem.onChange = [this, applyHslColor](SettingItem& self) {
+            const int h = std::clamp(
+                static_cast<int>(std::lround(self.floatVal * 360.f)), 0, 360);
+            self.infoText = std::to_string(h) + "°";
+            applyHslColor(h, m_folder.colorSat, m_folder.colorLight);
+        };
+        appearance.items.push_back(std::move(hueItem));
+    }
+    {
+        SettingItem satItem;
+        satItem.label = i18n.tr("folder.color_sat", "Saturation");
+        satItem.description = i18n.tr("folder.color_sat_desc",
+                                      "Color vividness 0%–100%.");
+        satItem.type = ItemType::Slider;
+        satItem.sliderSteps = 100;
+        const int sat = std::clamp(m_folder.colorSat, 0, 100);
+        satItem.floatVal = static_cast<float>(sat) / 100.f;
+        satItem.anim01 = satItem.floatVal;
+        satItem.infoText = std::to_string(sat) + "%";
+        satItem.onChange = [this, applyHslColor](SettingItem& self) {
+            const int s = std::clamp(
+                static_cast<int>(std::lround(self.floatVal * 100.f)), 0, 100);
+            self.infoText = std::to_string(s) + "%";
+            applyHslColor(m_folder.colorHue, s, m_folder.colorLight);
+        };
+        appearance.items.push_back(std::move(satItem));
+    }
+    {
+        SettingItem lightItem;
+        lightItem.label = i18n.tr("folder.color_light", "Lightness");
+        lightItem.description = i18n.tr("folder.color_light_desc",
+                                        "Color brightness 0%–100%.");
+        lightItem.type = ItemType::Slider;
+        lightItem.sliderSteps = 100;
+        const int light = std::clamp(m_folder.colorLight, 0, 100);
+        lightItem.floatVal = static_cast<float>(light) / 100.f;
+        lightItem.anim01 = lightItem.floatVal;
+        lightItem.infoText = std::to_string(light) + "%";
+        lightItem.onChange = [this, applyHslColor](SettingItem& self) {
+            const int l = std::clamp(
+                static_cast<int>(std::lround(self.floatVal * 100.f)), 0, 100);
+            self.infoText = std::to_string(l) + "%";
+            applyHslColor(m_folder.colorHue, m_folder.colorSat, l);
+        };
+        appearance.items.push_back(std::move(lightItem));
     }
     m_tabs.push_back(std::move(appearance));
 
@@ -334,7 +402,8 @@ void FolderOptionsScreen::drawOverlayHeader(nxui::Renderer& ren,
     preview.scale = 1.f;
     preview.opacity = opacity;
     preview.styleIndex = m_folder.styleIndex;
-    preview.accent = switchu::folders::colorForIndex(m_folder.colorIndex);
+    preview.accent = switchu::folders::resolveColor(
+        m_folder.colorIndex, m_folder.colorHue, m_folder.colorSat, m_folder.colorLight);
     preview.colorIndex = m_folder.colorIndex;
     preview.themeMode = m_theme->mode;
     preview.drawName = false;

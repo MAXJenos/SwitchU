@@ -109,6 +109,9 @@ bool FolderStore::load() {
                     item.value("color", static_cast<int>(
                         folder.id % static_cast<std::uint32_t>(kFolderColorStandardCount))),
                     0, kFolderColorMaxIndex);
+                folder.colorHue = item.value("colorHue", -1);
+                folder.colorSat = item.value("colorSat", 0);
+                folder.colorLight = item.value("colorLight", 50);
                 folder.sizeIndex = std::clamp(item.value("size", 1), 0, 2);
                 {
                     const int rawStyle = std::clamp(item.value("style", -1),
@@ -121,10 +124,23 @@ bool FolderStore::load() {
             } catch (...) {
                 folder.colorIndex = static_cast<int>(
                     folder.id % static_cast<std::uint32_t>(kFolderColorStandardCount));
+                folder.colorHue = -1;
+                folder.colorSat = 0;
+                folder.colorLight = 50;
                 folder.sizeIndex = 1;
                 folder.pageCount = 1;
                 folder.overrideTitleHeroes = false;
                 folder.defaultView = -1;
+            }
+            folder.colorIndex = std::clamp(folder.colorIndex, 0, kFolderColorMaxIndex);
+            folder.colorHue = std::clamp(folder.colorHue, -1, 360);
+            if (folder.colorHue < 0) {
+                // Legacy folder saved before HSL colors: derive HSL from preset.
+                presetColorHsl(folder.colorIndex, folder.colorHue,
+                               folder.colorSat, folder.colorLight);
+            } else {
+                folder.colorSat = std::clamp(folder.colorSat, 0, 100);
+                folder.colorLight = std::clamp(folder.colorLight, 0, 100);
             }
             usedIds.insert(folder.id);
             m_nextId = std::max(m_nextId, folder.id + 1);
@@ -185,6 +201,16 @@ bool FolderStore::save() const {
         item["id"] = folder.id;
         item["name"] = folder.name;
         item["color"] = folder.colorIndex;
+        {
+            int hue = folder.colorHue;
+            int sat = folder.colorSat;
+            int light = folder.colorLight;
+            if (hue < 0)
+                presetColorHsl(folder.colorIndex, hue, sat, light);
+            item["colorHue"] = std::clamp(hue, 0, 360);
+            item["colorSat"] = std::clamp(sat, 0, 100);
+            item["colorLight"] = std::clamp(light, 0, 100);
+        }
         item["size"] = folder.sizeIndex;
         if (folder.styleIndex >= 0)
             item["style"] = normalizeFolderStyle(folder.styleIndex);
@@ -297,6 +323,8 @@ std::uint32_t FolderStore::create(std::string name) {
     folder.name = std::move(name);
     folder.colorIndex = static_cast<int>(
         id % static_cast<std::uint32_t>(kFolderColorStandardCount));
+    presetColorHsl(folder.colorIndex, folder.colorHue,
+                   folder.colorSat, folder.colorLight);
     folder.sizeIndex = 1;
     m_folders.push_back(std::move(folder));
     return id;
@@ -471,6 +499,21 @@ bool FolderStore::setColorIndex(std::uint32_t folderId, int colorIndex) {
     if (!folder)
         return false;
     folder->colorIndex = std::clamp(colorIndex, 0, kFolderColorMaxIndex);
+    presetColorHsl(folder->colorIndex, folder->colorHue,
+                   folder->colorSat, folder->colorLight);
+    return true;
+}
+
+bool FolderStore::setFolderColor(std::uint32_t folderId, int colorIndex,
+                                 int hueDeg, int satPct, int lightPct) {
+    Folder* folder = find(folderId);
+    if (!folder)
+        return false;
+    folder->colorIndex = std::clamp(colorIndex, 0, kFolderColorMaxIndex);
+    if (hueDeg >= 0)
+        folder->colorHue = std::clamp(hueDeg, 0, 360);
+    folder->colorSat = std::clamp(satPct, 0, 100);
+    folder->colorLight = std::clamp(lightPct, 0, 100);
     return true;
 }
 

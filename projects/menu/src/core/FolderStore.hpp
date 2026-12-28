@@ -87,6 +87,12 @@ struct Folder {
     std::string name;
     std::vector<std::uint64_t> titleIds;
     int colorIndex = 0;
+    // Custom HSL color (hue 0..360 degrees, sat/light 0..100%). hue < 0 falls
+    // back to the legacy preset colorIndex. Transparent/frosted (colorIndex
+    // 10/11) ignore these and keep their special look.
+    int colorHue = -1;
+    int colorSat = 0;
+    int colorLight = 50;
     // Per-folder folder-card style. -1 = unset (fallback to the legacy global
     // config.folderStyle); otherwise kFolderStyle*.
     int styleIndex = -1;
@@ -136,6 +142,8 @@ public:
     bool removeTitle(std::uint32_t folderId, std::uint64_t titleId);
     bool removeTitleFromAllFolders(std::uint64_t titleId);
     bool setColorIndex(std::uint32_t folderId, int colorIndex);
+    bool setFolderColor(std::uint32_t folderId, int colorIndex,
+                        int hueDeg, int satPct, int lightPct);
     bool setSizeIndex(std::uint32_t folderId, int sizeIndex);
     bool setPageCount(std::uint32_t folderId, int pages);
     bool setOverrideTitleHeroes(std::uint32_t folderId, bool overrideTitleHeroes);

@@ -395,6 +395,10 @@ bool appEntriesRefreshEquivalent(const AppEntry& a, const AppEntry& b) {
            a.folderId == b.folderId &&
            a.folderPreviewCount == b.folderPreviewCount &&
            a.folderColorIndex == b.folderColorIndex &&
+           a.folderColor.r == b.folderColor.r &&
+           a.folderColor.g == b.folderColor.g &&
+           a.folderColor.b == b.folderColor.b &&
+           a.folderColor.a == b.folderColor.a &&
            a.folderCoverTitleId == b.folderCoverTitleId &&
            a.widgetId == b.widgetId &&
            a.widgetType == b.widgetType &&
@@ -891,6 +895,22 @@ LeaveFrameSession WiiUMenuApp::captureLeaveSession() const {
     session.homeOrientation = static_cast<std::uint32_t>(m_config.homeOrientation);
     session.layoutFingerprint = leaveLayoutFingerprint();
 
+    // Last grid/carousel tile the user was looking at (even when focus sits on
+    // a side-rail pin). Restored so HOME returns to the browsed page instead
+    // of snapping to the first page / first single-row tile.
+    if (m_grid) {
+        if (auto* gridCur = m_grid->focusManager().current();
+            gridCur && gridCur->tag() == "glossy_icon") {
+            session.gridFocusTitleId = static_cast<const GlossyIcon*>(gridCur)->titleId();
+        }
+        if (session.gridFocusTitleId == 0) {
+            const int idx = m_grid->focusedGlobalIndex();
+            const auto& icons = m_grid->allIcons();
+            if (idx >= 0 && idx < static_cast<int>(icons.size()) && icons[idx])
+                session.gridFocusTitleId = icons[idx]->titleId();
+        }
+    }
+
     // Prefer the launching title stamped by scheduleLeaveCapture — focusManager
     // can still briefly report the previous icon after a fast hop.
     if (m_leaveCaptureFocusTitleId != 0) {
@@ -903,10 +923,7 @@ LeaveFrameSession WiiUMenuApp::captureLeaveSession() const {
             session.focusTitleId = static_cast<const GlossyIcon*>(cur)->titleId();
     }
     if (session.focusTitleId == 0 && m_grid) {
-        const int idx = m_grid->focusedGlobalIndex();
-        const auto& icons = m_grid->allIcons();
-        if (idx >= 0 && idx < static_cast<int>(icons.size()) && icons[idx])
-            session.focusTitleId = icons[idx]->titleId();
+        session.focusTitleId = session.gridFocusTitleId;
     }
     return session;
 }
@@ -1035,6 +1052,27 @@ void WiiUMenuApp::restoreLeaveSession() {
             // Pin after sidebars exist. Do not open a folder that also
             // contains this title — the launch came from the rail.
             m_leaveRestoreRailTitleId = session.focusTitleId;
+            // The launched title lives on the rail, so focus is not a grid
+            // tile. Still restore the page / single-row carousel position of
+            // the last tile the cursor selected before resuming.
+            const std::uint64_t viewTitle = session.gridFocusTitleId != 0
+                ? session.gridFocusTitleId : session.focusTitleId;
+            const int viewIdx = findTitleIndex(viewTitle);
+            if (m_appLayoutMode == AppLayoutMode::DynamicLine) {
+                if (viewIdx >= 0 && m_grid->focusGlobalIndex(viewIdx, true)) {
+                    // Grid-internal focus only positions the carousel; the
+                    // actual cursor belongs on the rail pin.
+                    const auto& icons = m_grid->allIcons();
+                    if (viewIdx < static_cast<int>(icons.size()) && icons[viewIdx])
+                        icons[viewIdx]->onFocusLost();
+                }
+            } else if (viewIdx >= 0) {
+                const int perPage = std::max(1, m_grid->iconsPerPage());
+                const int page = std::clamp(viewIdx / perPage, 0,
+                                            std::max(0, m_grid->totalPages() - 1));
+                if (page != m_grid->currentPage())
+                    m_grid->setPage(page);
+            }
         }
     }
 
@@ -3360,7 +3398,7 @@ void WiiUMenuApp::reflowHomeGrid() {
             if (rebuiltModel.at(i).isFolder()) {
                 const auto& entry = rebuiltModel.at(i);
                 oldIcons[i]->setFolderPreviewCount(entry.folderPreviewCount);
-                oldIcons[i]->setFolderColorIndex(entry.folderColorIndex);
+                oldIcons[i]->setFolderColor(entry.folderColorIndex, entry.folderColor);
                 oldIcons[i]->setFolderCoverTitleId(entry.folderCoverTitleId);
                 oldIcons[i]->setFolderStyleIndex(folderStyleFor(entry.folderId));
                 oldIcons[i]->setFolderShowCover(m_config.folderShowCover);
@@ -4024,6 +4062,8 @@ void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
         item.folderId = folder.id;
         item.folderPreviewCount = static_cast<int>(folder.titleCount());
         item.folderColorIndex = folder.colorIndex;
+        item.folderColor = switchu::folders::resolveColor(
+            folder.colorIndex, folder.colorHue, folder.colorSat, folder.colorLight);
         item.folderCoverTitleId = resolveFolderCoverTitleId(
             folder, preferSingleRowPosters());
         {
@@ -4315,6 +4355,8 @@ GridModel WiiUMenuApp::buildRootFolderModel() {
         entry.folderId = folder.id;
         entry.folderPreviewCount = static_cast<int>(folder.titleCount());
         entry.folderColorIndex = folder.colorIndex;
+        entry.folderColor = switchu::folders::resolveColor(
+            folder.colorIndex, folder.colorHue, folder.colorSat, folder.colorLight);
         entry.folderCoverTitleId = resolveFolderCoverTitleId(
             folder, preferSingleRowPosters());
         {
@@ -7778,7 +7820,8 @@ void WiiUMenuApp::openCapturedFolder() {
     if (m_leftSidebar) m_leftSidebar->setVisible(false);
     if (m_rightSidebar) m_rightSidebar->setVisible(false);
     if (m_pageIndicator)
-        m_pageIndicator->setActiveColor(switchu::folders::colorForIndex(folder->colorIndex));
+        m_pageIndicator->setActiveColor(switchu::folders::resolveColor(
+            folder->colorIndex, folder->colorHue, folder->colorSat, folder->colorLight));
     if (m_folderHeaderLabel) {
         m_folderHeaderLabel->setText(folder->name);
         m_folderHeaderLabel->setTextColor(m_homeChrome.textPrimary);
@@ -7841,7 +7884,8 @@ void WiiUMenuApp::openCapturedFolder() {
     }
     // The panel is sized from the laid-out folder grid, so place it afterwards.
     if (m_folderZoom) {
-        const nxui::Color tint = switchu::folders::colorForIndex(folder->colorIndex);
+        const nxui::Color tint = switchu::folders::resolveColor(
+            folder->colorIndex, folder->colorHue, folder->colorSat, folder->colorLight);
         if (zoom) {
             m_folderZoom->open(m_folderZoomOriginRect, folderPanelRect(), tint,
                                [this]() { snapCursorToFocus(); });
@@ -7938,7 +7982,8 @@ void WiiUMenuApp::refreshOpenFolderChrome() {
     // the folder name does not stay missing / off-screen.
     const nxui::Rect panel = folderPanelRect();
     if (m_folderZoom) {
-        const nxui::Color tint = switchu::folders::colorForIndex(folder->colorIndex);
+        const nxui::Color tint = switchu::folders::resolveColor(
+            folder->colorIndex, folder->colorHue, folder->colorSat, folder->colorLight);
         m_folderZoom->showStatic(panel, tint);
     }
     if (m_folderHeaderLabel) {
@@ -8140,7 +8185,10 @@ void WiiUMenuApp::closeFolder(bool preserveEditMode, bool animated) {
     cancelHomeChordShortcuts();
     const std::uint32_t oldId = m_openFolderId;
     const auto* old = m_folderStore.find(oldId);
-    const nxui::Color tint = switchu::folders::colorForIndex(old ? old->colorIndex : 0);
+    const nxui::Color tint = old
+        ? switchu::folders::resolveColor(old->colorIndex, old->colorHue,
+                                         old->colorSat, old->colorLight)
+        : switchu::folders::colorForIndex(0);
 
     if (m_folderClosing) {
         // A second B/tap waits for the running close; anything else needs the
@@ -8335,22 +8383,40 @@ void WiiUMenuApp::resumeSuspendedApplication(std::uint64_t titleId,
         || cached.homeOrientation
             != static_cast<std::uint32_t>(m_config.homeOrientation)
         || cached.layoutFingerprint != liveFingerprint;
-    if (titleChanged || chromeChanged) {
+    // The user may have browsed to another page / single-row tile before
+    // pressing HOME to resume. Recapture then so the next HOME return restores
+    // the view they were actually looking at.
+    const int livePage = m_grid ? m_grid->currentPage() : 0;
+    std::uint64_t liveGridFocus = 0;
+    if (m_grid) {
+        if (auto* gridCur = m_grid->focusManager().current();
+            gridCur && gridCur->tag() == "glossy_icon") {
+            liveGridFocus = static_cast<const GlossyIcon*>(gridCur)->titleId();
+        }
+        if (liveGridFocus == 0) {
+            const int idx = m_grid->focusedGlobalIndex();
+            const auto& icons = m_grid->allIcons();
+            if (idx >= 0 && idx < static_cast<int>(icons.size()) && icons[idx])
+                liveGridFocus = icons[idx]->titleId();
+        }
+    }
+    const bool viewChanged = haveCached
+        && (cached.page != livePage || cached.gridFocusTitleId != liveGridFocus);
+    if (titleChanged || chromeChanged || viewChanged) {
         DebugLog::log(
             "[leave] recapture on resume tid=%016lX cachedFocus=%016lX "
-            "titleChanged=%d chromeChanged=%d layout=%u→%u orient=%u→%u "
-            "fp=%016llX→%016llX",
+            "titleChanged=%d chromeChanged=%d viewChanged=%d page=%d→%d "
+            "gridFocus=%016llX→%016llX",
             static_cast<unsigned long>(titleId),
             static_cast<unsigned long>(haveCached ? cached.focusTitleId : 0ull),
             titleChanged ? 1 : 0,
             chromeChanged ? 1 : 0,
-            haveCached ? cached.appLayoutMode : 0u,
-            static_cast<unsigned>(m_appLayoutMode),
-            haveCached ? cached.homeOrientation : 0u,
-            static_cast<unsigned>(m_config.homeOrientation),
+            viewChanged ? 1 : 0,
+            haveCached ? cached.page : 0,
+            livePage,
             static_cast<unsigned long long>(
-                haveCached ? cached.layoutFingerprint : 0ull),
-            static_cast<unsigned long long>(liveFingerprint));
+                haveCached ? cached.gridFocusTitleId : 0ull),
+            static_cast<unsigned long long>(liveGridFocus));
         scheduleLeaveCapture(std::move(finishResume), titleId);
         return;
     }
@@ -9339,6 +9405,30 @@ void WiiUMenuApp::warmFolderCompositesEarly() {
                   focus, diskAttached, bakeQueued);
 }
 
+void WiiUMenuApp::rearmHomeFolderCoversAfterLock() {
+    if (!m_grid || m_frameTapLightActive)
+        return;
+    // Allow an immediate retry of covers that failed their cooldown while the
+    // desktop was hidden under Lock.
+    for (auto it = m_folderCoverCache.begin(); it != m_folderCoverCache.end();) {
+        if (!it->second.texture)
+            it = m_folderCoverCache.erase(it);
+        else
+            ++it;
+    }
+    m_folderCoverFillDone.clear();
+    m_lastFolderCoverWarmPage = -1;
+    m_lastFolderPeekWarmFocus = -1;
+    m_pendingFolderCoverFill = true;
+    m_pendingFolderCoverNext = 0;
+    m_pendingFolderCoverSkipRadius = -1;
+    warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
+    if (preferSingleRowPosters() && m_appLayoutMode == AppLayoutMode::DynamicLine)
+        warmFolderPeeksAroundFocus(2);
+    m_pendingFolderCoverFill = true;
+    m_pendingFolderCoverNext = 0;
+}
+
 void WiiUMenuApp::trimFolderArtCachesDrip() {
     if (m_frameTapLightActive || leaveSplashActive())
         return;
@@ -9822,7 +9912,7 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
     icon->setEntryKind(entry.kind);
     icon->setFolderPreviewCount(entry.folderPreviewCount);
     icon->setFolderVisualSeed(entry.folderId);
-    icon->setFolderColorIndex(entry.folderColorIndex);
+    icon->setFolderColor(entry.folderColorIndex, entry.folderColor);
     icon->setFolderStyleIndex(folderStyleFor(entry.folderId));
     icon->setThemeMode(m_theme.mode);
     if (entry.kind == GridEntryKind::WidgetContinuation) {
@@ -9964,7 +10054,7 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
         icon->setFolderCoverTitleId(entry.folderCoverTitleId);
         icon->setFolderShowCover(m_config.folderShowCover);
         icon->setFolderStyleIndex(folderStyleFor(entry.folderId));
-        icon->setFolderColorIndex(entry.folderColorIndex);
+        icon->setFolderColor(entry.folderColorIndex, entry.folderColor);
         icon->setFolderPreviewCount(entry.folderPreviewCount);
         icon->setGridSpan(entry.widgetColumns, entry.widgetRows);
         const bool tallPosterTile = switchu::widgets::isTallPosterGameTile(
@@ -10450,6 +10540,7 @@ void WiiUMenuApp::buildGrid() {
             m_cursor->setVisible(false);
         restoreFocusAfterLock();
         snapCursorToFocus();
+        rearmHomeFolderCoversAfterLock();
     });
     m_lockScreen->setOnEnterSettled([this]() {
         // Enter finished — tuck HOME chrome away; live wallpaper stays on bgLayer.
@@ -11062,6 +11153,13 @@ void WiiUMenuApp::buildGrid() {
     const bool railReturn = m_leaveRestoreRailTitleId != 0
         && focusSideRailTitle(m_leaveRestoreRailTitleId);
     m_leaveRestoreRailTitleId = 0;
+    if (railReturn && m_grid) {
+        // Grid-internal focus only positions the restored page / single-row
+        // carousel; the visible cursor is the rail pin.
+        if (auto* gf = m_grid->focusManager().current();
+            gf && gf->tag() == "glossy_icon" && gf != focusManager().current())
+            gf->onFocusLost();
+    }
 
     // Prefer suspended → leave-restored title → last opened → first tile.
     // Always re-pin after the HUD/nav wire so chrome strip setup cannot leave
@@ -12136,6 +12234,7 @@ void WiiUMenuApp::finishExitLockView(bool resumeSuspended) {
     m_lockExitCursorHoldFrames = 3;
     restoreFocusAfterLock();
     snapCursorToFocus();
+    rearmHomeFolderCoversAfterLock();
     if (m_cursor) {
         if (auto* cur = focusManager().current())
             m_cursor->moveTo(cur->focusRect().expanded(4.f), 0.f);
@@ -12940,6 +13039,17 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
 
     if (m_lockAuthPasswordLockout > 0.f)
         m_lockAuthPasswordLockout = std::max(0.f, m_lockAuthPasswordLockout - dt);
+
+    if (m_folderColorSavePending) {
+        m_folderColorSaveDelay -= dt;
+        if (m_folderColorSaveDelay <= 0.f) {
+            m_folderColorSavePending = false;
+            const std::uint32_t fid = m_folderColorSaveFolderId;
+            m_folderColorSaveFolderId = 0;
+            saveFoldersOrReport("folder_color");
+            refreshFolderPeekComposite(fid);
+        }
+    }
 
     if (m_lockExitCursorHoldFrames > 0) {
         --m_lockExitCursorHoldFrames;
@@ -14343,6 +14453,8 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
                && !(m_textEntry && m_textEntry->isActive())) {
         m_lockScreen->handleTouch(app().input());
     }
+    if (!debugTouchBlocked && m_lockPreviewActive && m_lockScreen)
+        m_lockScreen->handleFrame(app().input(), dt);
 
     if (m_dialogWasActive && !dialogActiveNow) {
         if (isCurrentFocusableWidget(m_dialogReturnFocus)) {

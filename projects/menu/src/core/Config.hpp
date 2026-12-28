@@ -164,7 +164,7 @@ struct AppConfig {
     int lockScreenWipeDir = 1;
     // Lock screen element customization (clock/date/battery/key hint).
     // Position is percent of logical canvas center; -1 = automatic/original.
-    // Scale percent 50..200; color index 0=theme, 1..9 presets.
+    // Scale percent 50..200; hue is 0..360 degrees, sat/light 0..100%.
     bool lockShowClock = true;
     int lockClockX = -1, lockClockY = -1, lockClockScale = 100;
     bool lockClockUseThemeColor = true;

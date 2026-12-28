@@ -596,6 +596,7 @@ void GlossyIcon::copyWidgetPresentationFrom(GlossyIcon& source) {
     m_folderPreviewCount = source.m_folderPreviewCount;
     m_folderVisualSeed = source.m_folderVisualSeed;
     m_folderColorIndex = source.m_folderColorIndex;
+    m_folderColor = source.m_folderColor;
     m_folderStyleIndex = source.m_folderStyleIndex;
     m_folderShowCover = source.m_folderShowCover;
     m_folderCover = source.m_folderCover;
@@ -1556,7 +1557,7 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
         args.scale = s;
         args.opacity = m_opacity;
         args.styleIndex = style;
-        args.accent = switchu::folders::colorForIndex(m_folderColorIndex);
+        args.accent = m_folderColor;
         args.colorIndex = m_folderColorIndex;
         args.themeMode = m_themeMode;
         args.font = m_font;

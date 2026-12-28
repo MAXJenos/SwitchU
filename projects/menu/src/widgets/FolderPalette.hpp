@@ -2,6 +2,7 @@
 
 #include <nxui/core/Types.hpp>
 #include <algorithm>
+#include <cmath>
 
 namespace switchu::folders {
 
@@ -33,5 +34,34 @@ inline nxui::Color colorForIndex(int index) {
 
 constexpr int kFolderColorCount = 12;
 constexpr int kFolderColorMaxIndex = kFolderColorCount - 1;
+
+inline nxui::Color colorFromHsl(int hueDeg, int satPct, int lightPct) {
+    return nxui::Color::fromHSL(
+        static_cast<float>(std::clamp(hueDeg, 0, 360)) / 360.f,
+        static_cast<float>(std::clamp(satPct, 0, 100)) / 100.f,
+        static_cast<float>(std::clamp(lightPct, 0, 100)) / 100.f,
+        1.f);
+}
+
+// Converts an existing palette preset to hue (0–360°), saturation and
+// lightness (0–100%). Used when loading folders saved before HSL colors.
+inline void presetColorHsl(int index, int& hueDeg, int& satPct, int& lightPct) {
+    const nxui::Color c = colorForIndex(index);
+    float h = 0.f, s = 0.f, l = 0.f;
+    c.toHSL(h, s, l);
+    hueDeg = static_cast<int>(std::lround(h * 360.f)) % 360;
+    satPct = static_cast<int>(std::lround(s * 100.f));
+    lightPct = static_cast<int>(std::lround(l * 100.f));
+}
+
+// Resolved folder accent: transparent/frosted keep their special rendering;
+// otherwise the HSL values win (hue < 0 falls back to the legacy preset).
+inline nxui::Color resolveColor(int colorIndex, int hueDeg, int satPct, int lightPct) {
+    if (colorIndex == kFolderColorTransparent || colorIndex == kFolderColorFrosted)
+        return colorForIndex(colorIndex);
+    if (hueDeg >= 0)
+        return colorFromHsl(hueDeg, satPct, lightPct);
+    return colorForIndex(colorIndex);
+}
 
 } // namespace switchu::folders

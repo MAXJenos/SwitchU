@@ -19,6 +19,10 @@ struct LeaveFrameSession {
     std::uint32_t homeOrientation = 0;  // HomeOrientation
     // Tile arrangement (slots / sort / sizes). Resume recaptures on mismatch.
     std::uint64_t layoutFingerprint = 0;
+    // Last grid/carousel tile the cursor rested on when captured. Kept even
+    // when focusTitleId is a side-rail pin so HOME return restores the browsed
+    // page / single-row position while focusing the rail pin.
+    std::uint64_t gridFocusTitleId = 0;
 };
 
 struct LeaveFrameImage {

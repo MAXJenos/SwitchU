@@ -161,6 +161,10 @@ private:
     // Hero -> no-hero/chrome: animate the current hero out (cursor-linked
     // slide / zoom / fade) while the wallpaper fades back in naturally.
     bool startHeroExitAnimation();
+    // Focus returned to a hero while its exit animation is still running:
+    // continue the transition from the current exit frame along the cursor
+    // direction instead of popping the hero back on screen.
+    void resumeHeroEnter(int setIndex, std::uint64_t titleId);
     void resolveEffectSlide(int effect, float& slideX, float& slideY) const;
     bool hasGpuArtwork(std::uint64_t titleId) const;
     bool hasGpuArtwork(std::uint64_t titleId, bool portrait) const;

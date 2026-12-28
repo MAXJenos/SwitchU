@@ -19,7 +19,7 @@ namespace switchu::folders::peek_composite {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x43465053; // "SPFC" SwitchU Peek Folder Composite
-constexpr std::uint32_t kVersion = 1;
+constexpr std::uint32_t kVersion = 2;
 constexpr const char* kCacheDir = "sdmc:/config/SwitchU/folder_peeks";
 
 struct SourceStamp {
@@ -34,14 +34,28 @@ struct Header {
     std::uint32_t height = 0;
     std::uint32_t folderId = 0;
     std::uint32_t colorIndex = 0;
+    std::uint32_t colorHue = 0;
+    std::uint32_t colorSat = 0;
+    std::uint32_t colorLight = 0;
     std::uint32_t layoutVersion = kLayoutVersion;
-    std::uint32_t reserved = 0;
     std::uint64_t titleIds[kFolderPeekCompositeSlots]{};
     std::uint64_t sourceSize[kFolderPeekCompositeSlots]{};
     std::int64_t sourceWriteTime[kFolderPeekCompositeSlots]{};
     std::uint64_t payloadSize = 0;
 };
-static_assert(sizeof(Header) == 184);
+static_assert(sizeof(Header) == 192);
+
+void folderColorStamp(const Folder& folder, std::uint32_t& hue,
+                      std::uint32_t& sat, std::uint32_t& light) {
+    int h = folder.colorHue;
+    int s = folder.colorSat;
+    int l = folder.colorLight;
+    if (h < 0)
+        presetColorHsl(folder.colorIndex, h, s, l);
+    hue = static_cast<std::uint32_t>(std::clamp(h, 0, 360));
+    sat = static_cast<std::uint32_t>(std::clamp(s, 0, 100));
+    light = static_cast<std::uint32_t>(std::clamp(l, 0, 100));
+}
 
 SourceStamp stampForTitle(std::uint64_t titleId) {
     SourceStamp stamp;
@@ -68,6 +82,7 @@ void fillHeader(Header& header, const Folder& folder,
     header.height = kHeight;
     header.folderId = folder.id;
     header.colorIndex = static_cast<std::uint32_t>(std::max(0, folder.colorIndex));
+    folderColorStamp(folder, header.colorHue, header.colorSat, header.colorLight);
     header.layoutVersion = kLayoutVersion;
     for (int i = 0; i < kFolderPeekCompositeSlots; ++i) {
         header.titleIds[i] = titles[static_cast<std::size_t>(i)];
@@ -88,6 +103,10 @@ bool headerMatches(const Header& header, const Folder& folder,
     if (header.folderId != folder.id)
         return false;
     if (header.colorIndex != static_cast<std::uint32_t>(std::max(0, folder.colorIndex)))
+        return false;
+    std::uint32_t hue = 0, sat = 0, light = 0;
+    folderColorStamp(folder, hue, sat, light);
+    if (header.colorHue != hue || header.colorSat != sat || header.colorLight != light)
         return false;
     if (header.layoutVersion != kLayoutVersion)
         return false;
@@ -325,7 +344,8 @@ BakedImage bake(const Folder& folder) {
     out.rgba.assign(static_cast<std::size_t>(kWidth) * kHeight * 4u, 0);
 
     const auto titles = memberTitleIds(folder);
-    const nxui::Color accent = colorForIndex(folder.colorIndex);
+    const nxui::Color accent = resolveColor(folder.colorIndex, folder.colorHue,
+                                            folder.colorSat, folder.colorLight);
 
     // Match drawPeekGrid margins/gaps on a fixed 256×384 content canvas.
     constexpr int kCols = 2;
