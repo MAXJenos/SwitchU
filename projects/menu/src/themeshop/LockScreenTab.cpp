@@ -250,6 +250,21 @@ ThemeShopScreen::Tab themeshop::tabs::LockScreenTab::build(ThemeShopScreen& scre
         t.items.push_back(std::move(it));
     }
 
+    {
+        SettingItem it;
+        it.label = i18n.tr("themeshop.options.lock_customize", "自定义锁屏元素");
+        it.description = i18n.tr(
+            "themeshop.options.lock_customize_desc",
+            "自定义时钟、日期、电池和按键提示的位置、颜色、大小及显示开关。");
+        it.type = ItemType::Action;
+        it.buttonLabel = i18n.tr("themeshop.options.lock_customize_btn", "自定义");
+        it.onChange = [&screen](SettingItem&) {
+            if (screen.m_lockElementsCb)
+                screen.m_lockElementsCb();
+        };
+        t.items.push_back(std::move(it));
+    }
+
     t.onUpdate = [&screen](Tab& tab, TabbedOverlayScreen&) {
         if (tab.items.size() < 8)
             return;

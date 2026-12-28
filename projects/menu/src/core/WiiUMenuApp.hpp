@@ -43,6 +43,7 @@
 #include "settings/PaletteCustomizeScreen.hpp"
 #include "settings/FolderOptionsScreen.hpp"
 #include "settings/AutoThemeScreen.hpp"
+#include "settings/LockCustomizeScreen.hpp"
 #include "settings/ControllerTestScreen.hpp"
 #include "settings/TextEntryScreen.hpp"
 #include "themeshop/ThemeShopScreen.hpp"
@@ -655,6 +656,9 @@ private:
     void createGameOptions();
     void createFolderOptions();
     void createAutoThemeScreen();
+    void createLockCustomizeScreen();
+    void openLockCustomizeSettings();
+    void syncLockElementStyles();
     void openAutoThemeSettings();
     void refreshAutoThemeSummary();
     void pushGeoDisplayToScreen();
@@ -929,6 +933,7 @@ private:
     std::shared_ptr<PaletteCustomizeScreen> m_paletteCustomize;
     std::shared_ptr<FolderOptionsScreen> m_folderOptions;
     std::shared_ptr<AutoThemeScreen>   m_autoThemeScreen;
+    std::shared_ptr<LockCustomizeScreen> m_lockCustomizeScreen;
     std::shared_ptr<ControllerTestScreen> m_controllerTest;
     std::shared_ptr<ProfileCarouselScreen> m_profileCarousel;
     std::shared_ptr<LockScreen> m_lockScreen;

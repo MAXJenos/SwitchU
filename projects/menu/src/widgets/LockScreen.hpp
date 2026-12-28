@@ -22,6 +22,20 @@ class LockScreen : public nxui::GlassWidget {
 public:
     using BackdropDraw = std::function<void(nxui::Renderer& ren, float dy, float opacity, float scale)>;
 
+    struct ElementStyle {
+        bool visible = true;
+        float x = -1.f;       // percent of canvas width; <0 = automatic
+        float y = -1.f;       // percent of canvas height; <0 = automatic
+        float scale = 1.f;    // 0.5 .. 2.0
+        int color = 0;        // 0 theme, 1..9 presets
+    };
+    struct ElementStyles {
+        ElementStyle clock;
+        ElementStyle date;
+        ElementStyle battery;
+        ElementStyle hint;
+    };
+
     enum class Transition : int {
         Curtain = 0,
         Dissolve = 1,
@@ -45,6 +59,7 @@ public:
     void setTheme(const nxui::Theme* theme) { m_theme = theme; }
     void setClockService(switchu::services::ClockService* clock) { m_clock = clock; }
     void setUse12HourClock(bool enabled) { m_use12Hour = enabled; m_lastMinute = -1; }
+    void setElementStyles(const ElementStyles& styles) { m_styles = styles; }
     void setBatteryStatus(int percent, bool charging) { m_battery = percent; m_charging = charging; }
     void setBackdropDrawer(BackdropDraw cb) { m_onDrawBackdrop = std::move(cb); }
     /// Optional Customize lock wallpaper (idle Lock only; hero still wins).
@@ -125,7 +140,8 @@ private:
     void resetSwipe();
     void drawAtmosphere(nxui::Renderer& ren, float dx, float dy, float zoom, float fade) const;
     void drawClock(nxui::Renderer& ren, float dx, float dy, float zoom, float fade,
-                   const nxui::Color& ink, const nxui::Color& inkSoft) const;
+                   const nxui::Color& clockInk, const nxui::Color& clockSoft,
+                   const nxui::Color& dateInk, const nxui::Color& dateSoft) const;
 
     nxui::Font* m_font = nullptr;
     nxui::Font* m_smallFont = nullptr;
@@ -149,6 +165,7 @@ private:
     int m_lastMinute = -1;
     int m_battery = -1;
     bool m_charging = false;
+    ElementStyles m_styles;
     bool m_canResume = false;
 
     nxui::Texture m_heroTex;

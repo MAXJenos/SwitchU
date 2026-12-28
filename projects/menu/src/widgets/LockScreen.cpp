@@ -74,6 +74,21 @@ nxui::Vec2 mapLockPt(float x, float y, float dx, float dy, float zoom) {
     return {cx + (x - cx) * zoom + dx, cy + (y - cy) * zoom + dy};
 }
 
+nxui::Color lockPresetColor(int index) {
+    switch (index) {
+        case 1: return nxui::Color(1.f, 1.f, 1.f, 1.f);           // white
+        case 2: return nxui::Color(0.05f, 0.05f, 0.06f, 1.f);    // black
+        case 3: return nxui::Color(1.f, 0.95f, 0.85f, 1.f);      // warm white
+        case 4: return nxui::Color(1.f, 0.88f, 0.40f, 1.f);      // yellow
+        case 5: return nxui::Color(0.45f, 0.78f, 1.f, 1.f);      // sky blue
+        case 6: return nxui::Color(1.f, 0.55f, 0.72f, 1.f);      // pink
+        case 7: return nxui::Color(0.55f, 0.92f, 0.55f, 1.f);    // green
+        case 8: return nxui::Color(1.f, 0.40f, 0.40f, 1.f);      // red
+        case 9: return nxui::Color(0.78f, 0.65f, 1.f, 1.f);      // lavender
+        default: return nxui::Color(1.f, 1.f, 1.f, 1.f);
+    }
+}
+
 void drawCentered(nxui::Renderer& ren, const std::string& text, float y,
                   nxui::Font* font, const nxui::Color& color, float scale,
                   float dx, float dy, float zoom = 1.f) {
@@ -578,16 +593,42 @@ void LockScreen::drawAtmosphere(nxui::Renderer& ren, float dx, float dy, float z
 }
 
 void LockScreen::drawClock(nxui::Renderer& ren, float dx, float dy, float zoom, float fade,
-                           const nxui::Color& ink, const nxui::Color& inkSoft) const {
+                           const nxui::Color& clockInk, const nxui::Color& clockSoft,
+                           const nxui::Color& dateInk, const nxui::Color& dateSoft) const {
     nxui::Font* dateFont = m_font ? m_font : m_smallFont;
-    const float dateT = std::clamp(m_dateReveal.value(), 0.f, 1.f);
-    const float dateDrop = (1.f - dateT) * 16.f;
-    drawCentered(ren, m_dateStr, 72.f + dateDrop, dateFont,
-                 inkSoft.withAlpha(inkSoft.a * dateT), kDateScale, dx, dy, zoom);
-
+    if (m_styles.date.visible && dateFont && !m_dateStr.empty()) {
+        const float dateT = std::clamp(m_dateReveal.value(), 0.f, 1.f);
+        const float dateDrop = (1.f - dateT) * 16.f;
+        const float dateScale = kDateScale
+            * std::clamp(m_styles.date.scale, 0.5f, 2.f);
+        const nxui::Vec2 dsz = dateFont->measure(m_dateStr);
+        const float baseX = m_styles.date.x >= 0.f
+            ? g_lockW * std::clamp(m_styles.date.x, 0.f, 100.f) * 0.01f
+            : g_lockW * 0.5f;
+        const float baseY = m_styles.date.y >= 0.f
+            ? g_lockH * std::clamp(m_styles.date.y, 0.f, 100.f) * 0.01f
+            : 72.f + dsz.y * 0.5f;
+        const nxui::Vec2 c = mapLockPt(baseX, baseY + dateDrop, dx, dy, zoom);
+        const float zs = dateScale * zoom;
+        ren.drawText(m_dateStr,
+                     {c.x - dsz.x * zs * 0.5f, c.y - dsz.y * zs * 0.5f},
+                     dateFont, dateSoft.withAlpha(dateSoft.a * dateT), zs);
+    }
+    if (!m_styles.clock.visible || m_timeStr.empty())
+        return;
+    const float timeScale = std::clamp(m_styles.clock.scale, 0.5f, 2.f);
     const float colonPulse = 0.45f + 0.55f * (0.5f + 0.5f * std::sin(m_atmosPhase * 2.4f));
-    auto drawTimePass = [&](const nxui::Color& color) {
-        if (m_timeFont) {
+    if (m_timeFont) {
+        const nxui::Vec2 fullSz = m_timeFont->measure(m_timeStr);
+        const float anchorX = m_styles.clock.x >= 0.f
+            ? g_lockW * std::clamp(m_styles.clock.x, 0.f, 100.f) * 0.01f
+            : g_lockW * 0.5f;
+        const float anchorY = m_styles.clock.y >= 0.f
+            ? g_lockH * std::clamp(m_styles.clock.y, 0.f, 100.f) * 0.01f
+            : 122.f + fullSz.y * 0.5f;
+        const nxui::Vec2 cpt = mapLockPt(anchorX, anchorY, dx, dy, zoom);
+        const float zs = timeScale * zoom;
+        auto drawTimePass = [&](const nxui::Color& color) {
             const auto colon = m_timeStr.find(':');
             if (colon != std::string::npos) {
                 const std::string left = m_timeStr.substr(0, colon);
@@ -596,46 +637,51 @@ void LockScreen::drawClock(nxui::Renderer& ren, float dx, float dy, float zoom, 
                 const nxui::Vec2 colonSz = m_timeFont->measure(":");
                 const nxui::Vec2 rightSz = m_timeFont->measure(right);
                 const float total = leftSz.x + colonSz.x + rightSz.x;
-                const float baseX = (g_lockW - total) * 0.5f;
-                const float baseY = 122.f;
-                auto drawGlyph = [&](const std::string& g, float gx, float gw,
-                                     const nxui::Color& c) {
-                    const nxui::Vec2 cpt = mapLockPt(gx + gw * 0.5f, baseY + leftSz.y * 0.5f,
-                                                    dx, dy, zoom);
-                    ren.drawText(g, {cpt.x - gw * zoom * 0.5f, cpt.y - leftSz.y * zoom * 0.5f},
-                                 m_timeFont.get(), c, zoom);
-                };
-                drawGlyph(left, baseX, leftSz.x, color);
-                drawGlyph(":", baseX + leftSz.x, colonSz.x,
-                          color.withAlpha(color.a * colonPulse));
-                drawGlyph(right, baseX + leftSz.x + colonSz.x, rightSz.x, color);
+                const float leftX = cpt.x - total * zs * 0.5f;
+                const float topY = cpt.y - fullSz.y * zs * 0.5f;
+                ren.drawText(left, {leftX, topY}, m_timeFont.get(), color, zs);
+                ren.drawText(":", {leftX + leftSz.x * zs, topY},
+                             m_timeFont.get(), color.withAlpha(color.a * colonPulse), zs);
+                ren.drawText(right,
+                             {leftX + (leftSz.x + colonSz.x) * zs, topY},
+                             m_timeFont.get(), color, zs);
                 return total;
             }
-            const nxui::Vec2 tsz = m_timeFont->measure(m_timeStr);
-            const nxui::Vec2 cpt = mapLockPt((g_lockW) * 0.5f, 122.f + tsz.y * 0.5f, dx, dy, zoom);
-            ren.drawText(m_timeStr, {cpt.x - tsz.x * zoom * 0.5f, cpt.y - tsz.y * zoom * 0.5f},
-                         m_timeFont.get(), color, zoom);
-            return tsz.x;
+            ren.drawText(m_timeStr,
+                         {cpt.x - fullSz.x * zs * 0.5f, cpt.y - fullSz.y * zs * 0.5f},
+                         m_timeFont.get(), color, zs);
+            return fullSz.x;
+        };
+        const float totalW = drawTimePass(clockInk);
+        if (totalW > 1.f && fade > 0.05f) {
+            const float band = std::max(72.f, totalW * 0.32f) * timeScale * zoom;
+            const float span = totalW * timeScale * zoom + band * 2.f;
+            const float waveX = std::fmod(m_atmosPhase * 95.f, span) - band;
+            const float originX = cpt.x - totalW * timeScale * zoom * 0.5f;
+            const float originY = cpt.y - fullSz.y * timeScale * zoom * 0.5f;
+            ren.pushClipRect({originX + waveX, originY - 8.f * zoom,
+                              band, fullSz.y * timeScale * zoom});
+            const nxui::Color hi = nxui::Color::lerp(clockInk, nxui::Color::white(), 0.55f)
+                                       .withAlpha(clockInk.a * 0.55f);
+            drawTimePass(hi);
+            ren.popClipRect();
         }
-        drawCentered(ren, m_timeStr, 128.f, m_font, color, 2.35f, dx, dy, zoom);
-        return m_font ? m_font->measure(m_timeStr).x * 2.35f : 0.f;
-    };
-
-    const float totalW = drawTimePass(ink);
-    // Soft highlight wave drifting through the digits.
-    if (totalW > 1.f && fade > 0.05f) {
-        const float band = std::max(72.f, totalW * 0.32f) * zoom;
-        const float span = totalW * zoom + band * 2.f;
-        const float waveX = std::fmod(m_atmosPhase * 95.f, span) - band;
-        const nxui::Vec2 origin = mapLockPt((g_lockW - totalW) * 0.5f, 122.f, dx, dy, zoom);
-        const float clockH = (m_timeFont ? static_cast<float>(m_timeFont->ptSize()) * 1.35f
-                                         : 90.f) * zoom;
-        ren.pushClipRect({origin.x + waveX, origin.y - 8.f * zoom, band, clockH});
-        const nxui::Color hi = nxui::Color::lerp(ink, nxui::Color::white(), 0.55f)
-                                   .withAlpha(ink.a * 0.55f);
-        drawTimePass(hi);
-        ren.popClipRect();
+        return;
     }
+    if (!m_font)
+        return;
+    const nxui::Vec2 sz = m_font->measure(m_timeStr);
+    const float sc = 2.35f * timeScale;
+    const float anchorX = m_styles.clock.x >= 0.f
+        ? g_lockW * std::clamp(m_styles.clock.x, 0.f, 100.f) * 0.01f
+        : g_lockW * 0.5f;
+    const float anchorY = m_styles.clock.y >= 0.f
+        ? g_lockH * std::clamp(m_styles.clock.y, 0.f, 100.f) * 0.01f
+        : 128.f + sz.y * sc * 0.5f;
+    const nxui::Vec2 c = mapLockPt(anchorX, anchorY, dx, dy, zoom);
+    const float zs = sc * zoom;
+    ren.drawText(m_timeStr, {c.x - sz.x * zs * 0.5f, c.y - sz.y * zs * 0.5f},
+                 m_font, clockInk, zs);
 }
 
 void LockScreen::render(nxui::Renderer& ren) {
@@ -759,27 +805,56 @@ void LockScreen::render(nxui::Renderer& ren) {
                                     .withAlpha((lightInk ? 0.82f : 0.90f) * fade);
     nxui::Font* small = m_smallFont ? m_smallFont : m_font;
 
-    if (m_battery >= 0) {
+    auto elementTint = [&](const ElementStyle& st, bool soft) {
+        if (st.color <= 0)
+            return soft ? inkSoft : ink;
+        return lockPresetColor(st.color).withAlpha((soft ? 0.88f : 1.f) * fade);
+    };
+
+    if (m_styles.battery.visible && m_battery >= 0) {
+        const float bScale = std::clamp(m_styles.battery.scale, 0.5f, 2.f);
+        const nxui::Color bInk = elementTint(m_styles.battery, false);
+        const nxui::Color bSoft = elementTint(m_styles.battery, true);
         const std::string pct = std::to_string(m_battery) + "%";
         const nxui::Vec2 psz = small->measure(pct);
-        const float right = g_lockW - kMargin;
-        const nxui::Vec2 pctC = mapLockPt(right - psz.x * 0.5f, 44.f + psz.y * 0.5f, dx, dy, zoom);
-        ren.drawText(pct, {pctC.x - psz.x * zoom * 0.5f, pctC.y - psz.y * zoom * 0.5f},
-                     small, inkSoft, zoom);
-        const nxui::Rect body = at({right - psz.x - 52.f, 48.f, 40.f, 20.f});
-        ren.drawRoundedRectOutline(body, inkSoft, 4.f * zoom, 1.6f * zoom);
-        ren.drawRect({body.right() + 2.f * zoom, body.y + 5.f * zoom, 3.f * zoom, 10.f * zoom}, inkSoft);
+        const float iconW = 40.f;
+        const float gap = 12.f;
+        const float totalW = psz.x + gap + iconW;
+        const float baseX = m_styles.battery.x >= 0.f
+            ? g_lockW * std::clamp(m_styles.battery.x, 0.f, 100.f) * 0.01f
+            : g_lockW - kMargin - totalW * 0.5f;
+        const float baseY = m_styles.battery.y >= 0.f
+            ? g_lockH * std::clamp(m_styles.battery.y, 0.f, 100.f) * 0.01f
+            : 58.f;
+        const nxui::Vec2 bc = mapLockPt(baseX, baseY, dx, dy, zoom);
+        const float zs = bScale * zoom;
+        const float left = bc.x - totalW * zs * 0.5f;
+        ren.drawText(pct,
+                     {left, bc.y - psz.y * zs * 0.5f},
+                     small, bSoft, zs);
+        nxui::Rect body{left + (psz.x + gap) * zs, bc.y - 10.f * zs,
+                        iconW * zs, 20.f * zs};
+        ren.drawRoundedRectOutline(body, bSoft, 4.f * zs, 1.6f * zs);
+        ren.drawRect({body.right() + 2.f * zs, body.y + 5.f * zs,
+                      3.f * zs, 10.f * zs}, bSoft);
         const float fill = std::clamp(m_battery / 100.f, 0.f, 1.f);
-        ren.drawRoundedRect({body.x + 2.5f * zoom, body.y + 2.5f * zoom,
-                             (body.width - 5.f * zoom) * fill, body.height - 5.f * zoom},
-                            ink.withAlpha(fade * 0.92f), 2.5f * zoom);
+        ren.drawRoundedRect({body.x + 2.5f * zs, body.y + 2.5f * zs,
+                             (body.width - 5.f * zs) * fill,
+                             body.height - 5.f * zs},
+                            bInk.withAlpha(fade * 0.92f), 2.5f * zs);
         if (m_charging)
             switchu::battery_drawing::drawLightningBolt(
-                ren, {body.x + 10.f * zoom, body.y - 2.f * zoom, 18.f * zoom, 22.f * zoom},
-                ink, th.background.withAlpha(fade), 1.f);
+                ren, {body.x + 10.f * zs, body.y - 2.f * zs,
+                      18.f * zs, 22.f * zs},
+                bInk, th.background.withAlpha(fade), 1.f);
     }
 
-    drawClock(ren, dx, dy, zoom, fade, ink, inkSoft);
+    const nxui::Color clockInk = elementTint(m_styles.clock, false);
+    const nxui::Color clockSoft = elementTint(m_styles.clock, true);
+    const nxui::Color dateInk = elementTint(m_styles.date, false);
+    const nxui::Color dateSoft = elementTint(m_styles.date, true);
+    const nxui::Color hintSoft = elementTint(m_styles.hint, true);
+    drawClock(ren, dx, dy, zoom, fade, clockInk, clockSoft, dateInk, dateSoft);
 
     if (m_canResume) {
         if (m_hasIcon) {
@@ -841,18 +916,41 @@ void LockScreen::render(nxui::Renderer& ren) {
                      {btn.x + (btn.width - rsz.x * zoom) * 0.5f,
                       btn.y + (btn.height - rsz.y * zoom) * 0.5f},
                      m_font, ink, zoom);
-        drawCentered(ren, m_unlockText, unlockHintY(), small, inkSoft, 1.0f, dx, dy, zoom);
+        if (m_styles.hint.visible && !m_unlockText.empty()) {
+            const float hScale = std::clamp(m_styles.hint.scale, 0.5f, 2.f);
+            const nxui::Vec2 hsz = small->measure(m_unlockText);
+            const float hx = m_styles.hint.x >= 0.f
+                ? g_lockW * std::clamp(m_styles.hint.x, 0.f, 100.f) * 0.01f
+                : g_lockW * 0.5f;
+            const float hy = m_styles.hint.y >= 0.f
+                ? g_lockH * std::clamp(m_styles.hint.y, 0.f, 100.f) * 0.01f
+                : unlockHintY() + hsz.y * 0.5f;
+            const nxui::Vec2 hc = mapLockPt(hx, hy, dx, dy, zoom);
+            const float hzs = hScale * zoom;
+            ren.drawText(m_unlockText,
+                         {hc.x - hsz.x * hzs * 0.5f, hc.y - hsz.y * hzs * 0.5f},
+                         small, hintSoft, hzs);
+        }
     } else {
         // No suspended tile: vertically center on the canvas (348 was landscape-only).
-        constexpr float kEnterScale = 1.05f;
-        float enterY = 348.f;
-        if (m_font && !m_unlockText.empty()) {
+        if (m_styles.hint.visible && m_font && !m_unlockText.empty()) {
+            const float kEnterScale = 1.05f;
+            const float hScale = std::clamp(m_styles.hint.scale, 0.5f, 2.f)
+                * kEnterScale;
             const nxui::Vec2 sz = m_font->measure(m_unlockText);
-            enterY = (g_lockH - sz.y * kEnterScale) * 0.5f;
-        } else {
-            enterY = g_lockH * 0.5f;
+            const float enterY = (g_lockH - sz.y * hScale) * 0.5f;
+            const float hx = m_styles.hint.x >= 0.f
+                ? g_lockW * std::clamp(m_styles.hint.x, 0.f, 100.f) * 0.01f
+                : g_lockW * 0.5f;
+            const float hy = m_styles.hint.y >= 0.f
+                ? g_lockH * std::clamp(m_styles.hint.y, 0.f, 100.f) * 0.01f
+                : enterY + sz.y * hScale * 0.5f;
+            const nxui::Vec2 hc = mapLockPt(hx, hy, dx, dy, zoom);
+            const float hzs = hScale * zoom;
+            ren.drawText(m_unlockText,
+                         {hc.x - sz.x * hzs * 0.5f, hc.y - sz.y * hzs * 0.5f},
+                         m_font, hintSoft, hzs);
         }
-        drawCentered(ren, m_unlockText, enterY, m_font, inkSoft, kEnterScale, dx, dy, zoom);
     }
 
     if (clipped)

@@ -2246,6 +2246,8 @@ nxui::Widget* WiiUMenuApp::focusRoot() {
             return m_profileCarousel ? m_profileCarousel.get() : &rootBox();
         case switchu::navigation::Route::AutoTheme:
             return m_autoThemeScreen ? m_autoThemeScreen.get() : &rootBox();
+        case switchu::navigation::Route::LockCustomize:
+            return m_lockCustomizeScreen ? m_lockCustomizeScreen.get() : &rootBox();
         case switchu::navigation::Route::Home:
             break;
     }

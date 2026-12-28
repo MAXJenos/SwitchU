@@ -10404,6 +10404,7 @@ void WiiUMenuApp::buildGrid() {
     m_lockScreen->setTheme(&m_theme);
     m_lockScreen->setClockService(&m_clockService);
     m_lockScreen->setUse12HourClock(m_config.clockUse12Hour);
+    syncLockElementStyles();
     m_lockScreen->setTransition(static_cast<LockScreen::Transition>(
         std::clamp(m_config.lockScreenTransition, 0, 3)));
     m_lockScreen->setZoomDir(m_config.lockScreenZoomDir);

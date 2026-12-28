@@ -89,6 +89,7 @@ public:
     }
     void onLockScreenZoomDirChange(IntCb cb) { m_lockScreenZoomDirCb = std::move(cb); }
     void onLockScreenWipeDirChange(IntCb cb) { m_lockScreenWipeDirCb = std::move(cb); }
+    void onLockElementsCustomize(VoidCb cb) { m_lockElementsCb = std::move(cb); }
     void onLockAuthModeChange(IntCb cb) { m_lockAuthModeCb = std::move(cb); }
     void onLockAuthGuardChange(BoolCb cb) { m_lockAuthGuardCb = std::move(cb); }
     void onLockAuthSetup(IntCb cb) { m_lockAuthSetupCb = std::move(cb); } // mode to enroll
@@ -612,6 +613,7 @@ private:
     IntCb m_lockScreenTransitionCb;
     IntCb m_lockScreenZoomDirCb;
     IntCb m_lockScreenWipeDirCb;
+    VoidCb m_lockElementsCb;
     IntCb m_lockAuthModeCb;
     BoolCb m_lockAuthGuardCb;
     IntCb m_lockAuthSetupCb;

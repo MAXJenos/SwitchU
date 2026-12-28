@@ -158,6 +158,8 @@ void SteamGridDbBackdrop::releaseGpuArtwork() {
     m_holdDisplayedHero = false;
     m_showPreviousDuringCrossfade = false;
     m_currentDisplayedStale = false;
+    m_heroExiting = false;
+    m_heroExitT = 0.f;
 }
 
 bool SteamGridDbBackdrop::hasGpuArtwork(std::uint64_t titleId) const {
@@ -386,9 +388,10 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
         m_requestedLogoTitleId = 0;
         ++m_requestGeneration;
         m_appliedGeneration = m_requestGeneration;
-        m_showPreviousDuringCrossfade = false;
-        m_currentDisplayedStale = true;
         if (forceReload) {
+            m_heroExiting = false;
+            m_showPreviousDuringCrossfade = false;
+            m_currentDisplayedStale = true;
             // Instant wipe (folder close) — no fade of the previous hero.
             for (auto& set : m_sets) {
                 set.titleId = 0;
@@ -399,7 +402,12 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
             }
             m_artworkOpacity.setImmediate(0.f);
             m_fade.setImmediate(1.f);
+        } else if (startHeroExitAnimation()) {
+            DebugLog::log("[steamgriddb-ui] hero exit animation: no title effect=%d",
+                          m_heroExitEffect);
         } else {
+            m_showPreviousDuringCrossfade = false;
+            m_currentDisplayedStale = true;
             m_artworkOpacity.set(0.f, 0.22f, nxui::Easing::outCubic);
         }
         DebugLog::log("[steamgriddb-ui] artwork cleared: selection has no title");
@@ -463,9 +471,11 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
         m_requestedLogoTitleId = logoTitleId;
         ++m_requestGeneration;
         m_appliedGeneration = m_requestGeneration;
-        m_showPreviousDuringCrossfade = false;
-        m_currentDisplayedStale = true;
-        m_artworkOpacity.set(0.f, 0.22f, nxui::Easing::outCubic);
+        if (!startHeroExitAnimation()) {
+            m_showPreviousDuringCrossfade = false;
+            m_currentDisplayedStale = true;
+            m_artworkOpacity.set(0.f, 0.22f, nxui::Easing::outCubic);
+        }
         DebugLog::log("[steamgriddb-ui] artwork cleared: title=%016llX has no assets",
                       static_cast<unsigned long long>(heroTitleId));
         return;
@@ -490,14 +500,17 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
             if (m_missingArtworkTitleIds.size() > kMissingCacheLimit)
                 m_missingArtworkTitleIds.erase(m_missingArtworkTitleIds.begin());
         }
-        m_showPreviousDuringCrossfade = false;
-        m_currentDisplayedStale = true;
-        m_artworkOpacity.set(0.f, 0.22f, nxui::Easing::outCubic);
+        if (!startHeroExitAnimation()) {
+            m_showPreviousDuringCrossfade = false;
+            m_currentDisplayedStale = true;
+            m_artworkOpacity.set(0.f, 0.22f, nxui::Easing::outCubic);
+        }
         DebugLog::log("[steamgriddb-ui] artwork fading out: title=%016llX has no files",
                       static_cast<unsigned long long>(heroTitleId));
         return;
     }
 
+    const bool wasExitingHero = m_heroExiting;
     if (!forceReload && heroTitleId != 0) {
         const bool titleChanged = heroTitleId != m_requestedTitleId;
         for (int i = 0; i < static_cast<int>(m_sets.size()); ++i) {
@@ -522,8 +535,17 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
             // from a no-hero game after the previous fade-out), restart the
             // transition animation when the title actually changed.
             if (i != m_current || titleChanged) {
-                beginCrossfade(i, heroTitleId);
+                if (wasExitingHero && i == m_current) {
+                    m_heroExiting = false;
+                    m_currentDisplayedStale = false;
+                    m_fade.setImmediate(1.f);
+                    m_artworkOpacity.set(1.f, 0.18f, nxui::Easing::outCubic);
+                } else {
+                    m_heroExiting = false;
+                    beginCrossfade(i, heroTitleId);
+                }
             } else {
+                m_heroExiting = false;
                 m_currentDisplayedStale = false;
                 m_fade.setImmediate(1.f);
                 m_artworkOpacity.set(1.f, 0.18f, nxui::Easing::outCubic);
@@ -562,6 +584,8 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
         }
     }
 
+    m_heroExiting = false;
+    if (forceReload) m_heroExiting = false;
     m_requestedTitleId = heroTitleId;
     m_requestedLogoTitleId = logoTitleId;
     ++m_requestGeneration;
@@ -765,7 +789,58 @@ bool SteamGridDbBackdrop::hasDisplayedHero() const {
     if (m_artworkOpacity.value() <= 0.05f)
         return false;
     const auto& set = m_sets[m_current];
+    if (m_heroExiting && m_heroExitDur > 0.001f
+        && m_heroExitT >= m_heroExitDur * 0.92f)
+        return false;
     return set.hasHero && set.hero.valid();
+}
+
+void SteamGridDbBackdrop::resolveEffectSlide(int effect, float& slideX,
+                                             float& slideY) const {
+    slideX = 0.f;
+    slideY = 0.f;
+    switch (effect) {
+        case 3: slideX = 1.f; break;
+        case 4: slideY = 1.f; break;
+        case 5: slideX = -1.f; break;
+        case 6: slideY = -1.f; break;
+        case 7: {
+            if (std::abs(m_switchDirX) >= std::abs(m_switchDirY)) {
+                if (m_switchDirX > 0.001f) slideX = 1.f;
+                else if (m_switchDirX < -0.001f) slideX = -1.f;
+                else slideX = 1.f;
+            } else {
+                slideY = (m_switchDirY > 0.f) ? 1.f : -1.f;
+            }
+            break;
+        }
+        default: break;
+    }
+}
+
+bool SteamGridDbBackdrop::startHeroExitAnimation() {
+    const auto& cur = m_sets[m_current];
+    if (!(cur.hasHero || cur.hasLogo) || m_artworkOpacity.value() <= 0.05f)
+        return false;
+    const int effect = std::clamp(m_heroSwitchEffect, 0, 9);
+    if (effect == 2) {
+        // Instant: wipe immediately.
+        m_heroExiting = false;
+        m_showPreviousDuringCrossfade = false;
+        m_currentDisplayedStale = true;
+        m_artworkOpacity.setImmediate(0.f);
+        m_fade.setImmediate(1.f);
+        return true;
+    }
+    m_heroExiting = true;
+    m_heroExitT = 0.f;
+    m_heroExitEffect = effect;
+    resolveEffectSlide(effect, m_heroExitSlideX, m_heroExitSlideY);
+    const bool slide = (m_heroExitSlideX != 0.f || m_heroExitSlideY != 0.f);
+    m_heroExitDur = slide ? 0.85f : (effect == 9 ? 0.95f : 0.90f);
+    m_artworkOpacity.setImmediate(1.f);
+    m_fade.setImmediate(1.f);
+    return true;
 }
 
 float SteamGridDbBackdrop::displayedHeroOpacity() const {
@@ -774,6 +849,15 @@ float SteamGridDbBackdrop::displayedHeroOpacity() const {
     const float art = std::clamp(m_artworkOpacity.value(), 0.f, 1.f);
     if (art <= 0.002f)
         return 0.f;
+    if (m_heroExiting) {
+        const float t = m_heroExitDur > 0.001f
+            ? std::clamp(m_heroExitT / m_heroExitDur, 0.f, 1.f)
+            : 1.f;
+        const auto& curSet = m_sets[m_current];
+        if (!(curSet.hasHero && curSet.hero.valid()))
+            return 0.f;
+        return art * (1.f - nxui::Easing::outCubic(t));
+    }
     const auto& cur = m_sets[m_current];
     const auto& prev = m_sets[1 - m_current];
     const bool curHero = cur.hasHero && cur.hero.valid();
@@ -858,6 +942,7 @@ void SteamGridDbBackdrop::startPendingDecode(std::uint64_t heroTitleId,
 }
 
 void SteamGridDbBackdrop::beginCrossfade(int nextSet, std::uint64_t titleId) {
+    m_heroExiting = false;
     // Same game with a different hero file = view switch (hero ↔ wide hero);
     // otherwise it is a cursor move between games.
     const bool viewSwitch = m_sets[m_current].titleId == titleId
@@ -964,6 +1049,16 @@ void SteamGridDbBackdrop::drawSet(nxui::Renderer& renderer,
 void SteamGridDbBackdrop::onUpdate(float dt) {
     m_fade.update(std::min(dt, 0.04f));
     m_artworkOpacity.update(std::min(dt, 0.04f));
+    if (m_heroExiting) {
+        m_heroExitT += std::min(std::max(dt, 0.f), 0.05f);
+        if (m_heroExitT >= m_heroExitDur) {
+            m_heroExiting = false;
+            m_showPreviousDuringCrossfade = false;
+            m_currentDisplayedStale = true;
+            m_artworkOpacity.setImmediate(0.f);
+            m_fade.setImmediate(1.f);
+        }
+    }
     if (m_preloadGapSec > 0.f)
         m_preloadGapSec = std::max(0.f, m_preloadGapSec - dt);
 
@@ -1214,6 +1309,39 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
 
 void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
     if (!m_enabled || opacity() <= 0.002f) return;
+    if (m_heroExiting) {
+        const float raw = m_heroExitDur > 0.001f
+            ? std::clamp(m_heroExitT / m_heroExitDur, 0.f, 1.f) : 1.f;
+        const float baseAlpha = std::clamp(m_artworkOpacity.value(), 0.f, 1.f) * opacity();
+        const bool exitingSlide =
+            (m_heroExitSlideX != 0.f || m_heroExitSlideY != 0.f);
+        float alpha = baseAlpha;
+        float scale = 1.f;
+        float dxFrac = 0.f, dyFrac = 0.f;
+        if (exitingSlide) {
+            const float e = nxui::Easing::inOutCubic(raw);
+            // Old hero leaves opposite to cursor movement direction.
+            dxFrac = -m_heroExitSlideX * e;
+            dyFrac = -m_heroExitSlideY * e;
+            alpha = baseAlpha * (1.f - 0.10f * raw);
+        } else if (m_heroExitEffect == 1) {
+            const float e = nxui::Easing::outCubic(raw);
+            scale = 1.f + 0.12f * e;
+            alpha = baseAlpha * (1.f - e);
+        } else if (m_heroExitEffect == 8) {
+            const float e = nxui::Easing::outCubic(raw);
+            scale = 1.f - 0.14f * e;
+            alpha = baseAlpha * (1.f - e);
+        } else if (m_heroExitEffect == 9) {
+            const float e = nxui::Easing::outCubic(raw);
+            scale = 1.f - 0.28f * e;
+            alpha = baseAlpha * (1.f - e);
+        } else {
+            alpha = baseAlpha * (1.f - nxui::Easing::inOutCubic(raw));
+        }
+        drawSet(renderer, m_sets[m_current], alpha, scale, dxFrac, dyFrac);
+        return;
+    }
     const float t = std::clamp(m_fade.value(), 0.f, 1.f);
     const float artworkOpacity = std::clamp(m_artworkOpacity.value(), 0.f, 1.f)
                                * opacity();

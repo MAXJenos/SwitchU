@@ -162,6 +162,17 @@ struct AppConfig {
     int lockScreenZoomDir = 0;
     // Wipe exit direction: 0 = Up, 1 = Right, 2 = Down, 3 = Left.
     int lockScreenWipeDir = 1;
+    // Lock screen element customization (clock/date/battery/key hint).
+    // Position is percent of logical canvas center; -1 = automatic/original.
+    // Scale percent 50..200; color index 0=theme, 1..9 presets.
+    bool lockShowClock = true;
+    int lockClockX = -1, lockClockY = -1, lockClockScale = 100, lockClockColor = 0;
+    bool lockShowDate = true;
+    int lockDateX = -1, lockDateY = -1, lockDateScale = 100, lockDateColor = 0;
+    bool lockShowBattery = true;
+    int lockBatteryX = -1, lockBatteryY = -1, lockBatteryScale = 100, lockBatteryColor = 0;
+    bool lockShowHint = true;
+    int lockHintX = -1, lockHintY = -1, lockHintScale = 100, lockHintColor = 0;
     // Theme Shop → Lock Screen: applying a theme with fonts may set clock face.
     bool themeLockClockFontOverride = true;
     // Theme Shop → Interface: applying a theme with icons may switch icon pack.
