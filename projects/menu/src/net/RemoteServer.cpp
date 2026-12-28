@@ -21,6 +21,9 @@
 #include <vector>
 #include "core/DebugLog.hpp"
 #include "launcher/AppListLoader.hpp"
+#include <nxui/third_party/stb/stb_image.h>
+#include <nxui/third_party/stb/stb_image_write.h>
+#include <functional>
 
 namespace switchu::remote {
 namespace {
@@ -221,6 +224,71 @@ std::string ftpDirOf(const std::string& cwd,const std::string& arg){
     std::string out="/"; for(size_t i=0;i<parts.size();++i){ if(i) out+="/"; out+=parts[i]; } return out;
 }
 void ftpReply(int fd,const std::string& line){ std::string s=line+"\r\n"; send(fd,s.data(),s.size(),0); }
+// Wait for a passive data connection while still honouring stopFtp(): a blind
+// accept() could block menu shutdown for the full timeout if PASV was left open.
+int ftpAcceptData(int pasv){
+    if(pasv < 0) return -1;
+    for(int i=0;i<120 && g_ftpRunning.load(); ++i){
+        fd_set rfds; FD_ZERO(&rfds); FD_SET(pasv,&rfds);
+        timeval tv{}; tv.tv_sec=1; tv.tv_usec=0;
+        int sel = select(pasv+1,&rfds,nullptr,nullptr,&tv);
+        if(sel < 0){ if(errno==EINTR) continue; return -1; }
+        if(sel == 0) continue;
+        if(FD_ISSET(pasv,&rfds)) return accept(pasv,nullptr,nullptr);
+    }
+    return -1;
+}
+// Server-side thumbnail: PC/APK managers only need small previews for the
+// game list / strip. Generating a JPEG here avoids transferring multi-MB
+// full artwork over Wi-Fi for every cell.
+bool ftpMakeThumb(const std::string& full, int maxDim, std::vector<unsigned char>& out){
+    std::ifstream f(full, std::ios::binary);
+    if(!f) return false;
+    f.seekg(0, std::ios::end);
+    std::streamoff len = f.tellg();
+    if(len <= 0 || len > 32ll * 1024ll * 1024ll) return false;
+    f.seekg(0, std::ios::beg);
+    std::vector<unsigned char> raw((size_t)len);
+    if(!f.read(reinterpret_cast<char*>(raw.data()), len)) return false;
+    int w=0, h=0, n=0;
+    stbi_uc* px = stbi_load_from_memory(raw.data(), (int)raw.size(), &w, &h, &n, 4);
+    if(!px || w <= 0 || h <= 0){ if(px) stbi_image_free(px); return false; }
+    maxDim = std::clamp(maxDim, 32, 512);
+    int tw = w, th = h;
+    if(std::max(w, h) > maxDim){
+        if(w >= h){ tw = maxDim; th = std::max(1, (int)std::lround((double)h * tw / w)); }
+        else { th = maxDim; tw = std::max(1, (int)std::lround((double)w * th / h)); }
+    }
+    std::vector<unsigned char> rgb((size_t)tw * (size_t)th * 3);
+    const bool sameSize = (tw == w && th == h);
+    for(int y=0; y<th; ++y){
+        double fy = sameSize ? (double)y : ((y + 0.5) * h / th - 0.5);
+        int y0 = std::clamp((int)std::floor(fy), 0, h - 1);
+        int y1 = std::min(y0 + 1, h - 1);
+        double wy = std::clamp(fy - y0, 0.0, 1.0);
+        for(int x=0; x<tw; ++x){
+            double fx = sameSize ? (double)x : ((x + 0.5) * w / tw - 0.5);
+            int x0 = std::clamp((int)std::floor(fx), 0, w - 1);
+            int x1 = std::min(x0 + 1, w - 1);
+            double wx = std::clamp(fx - x0, 0.0, 1.0);
+            for(int c=0; c<3; ++c){
+                double a = px[((size_t)y0 * w + x0) * 4 + c] * (1.0 - wx) + px[((size_t)y0 * w + x1) * 4 + c] * wx;
+                double b = px[((size_t)y1 * w + x0) * 4 + c] * (1.0 - wx) + px[((size_t)y1 * w + x1) * 4 + c] * wx;
+                rgb[((size_t)y * tw + x) * 3 + c] = (unsigned char)std::clamp(a * (1.0 - wy) + b * wy + 0.5, 0.0, 255.0);
+            }
+        }
+    }
+    stbi_image_free(px);
+    out.clear();
+    auto cb = [](void* ctx, void* data, int size){
+        auto* v = static_cast<std::vector<unsigned char>*>(ctx);
+        auto* p = static_cast<unsigned char*>(data);
+        v->insert(v->end(), p, p + size);
+    };
+    if(!stbi_write_jpg_to_func(cb, &out, tw, th, 3, rgb.data(), 82) || out.empty())
+        return false;
+    return true;
+}
 void ftpSession(int c){
     std::string cwd="/"; int pasv=-1; char buf[2048]; std::string pending;
     DebugLog::log("[ftp] client connected fd=%d", c);
@@ -228,6 +296,7 @@ void ftpSession(int c){
     while(true){
         std::string acc;
         while(true){
+            if(!g_ftpRunning.load()) goto done;
             size_t nl=pending.find('\n');
             if(nl!=std::string::npos){ acc=pending.substr(0,nl); pending.erase(0,nl+1); break; }
             // Wait for the current client while also watching the listen socket:
@@ -242,6 +311,7 @@ void ftpSession(int c){
             if(lfd>=0){ FD_SET(lfd,&rfds); if(lfd>maxfd) maxfd=lfd; }
             timeval tv{}; tv.tv_sec=1; tv.tv_usec=0;
             const int sel=select(maxfd+1,&rfds,nullptr,nullptr,&tv);
+            if(!g_ftpRunning.load()) goto done;
             if(sel<0){ if(errno==EINTR) continue; goto done; }
             if(sel==0) continue;
             if(lfd>=0 && FD_ISSET(lfd,&rfds)){
@@ -269,6 +339,20 @@ void ftpSession(int c){
         {
             std::string cmd,arg; size_t sp=acc.find(' '); if(sp==std::string::npos){cmd=acc;} else {cmd=acc.substr(0,sp); arg=acc.substr(sp+1);} acc.clear();
             for(auto&ch:cmd) ch=(char)std::toupper((unsigned char)ch);
+            int thumbSize = 160;
+            if(cmd=="THUMB"){
+                size_t sp2 = arg.find(' ');
+                if(sp2 != std::string::npos){
+                    thumbSize = std::atoi(arg.substr(0, sp2).c_str());
+                    arg = arg.substr(sp2 + 1);
+                }
+            }
+            bool recursiveList = false;
+            if((cmd=="LIST"||cmd=="NLST") && arg.size() >= 2 && arg[0]=='-' && (arg[1]=='R'||arg[1]=='r')){
+                recursiveList = true;
+                arg.erase(0, 2);
+                while(!arg.empty() && arg[0]==' ') arg.erase(0, 1);
+            }
             std::string full=ftpSd(arg,cwd);
             if(cmd=="USER"||cmd=="ACCT"||cmd=="TYPE"||cmd=="OPTS"||cmd=="NOOP"){ ftpReply(c,"200 OK"); }
             else if(cmd=="PASS"){ ftpReply(c,"230 Login successful"); }
@@ -295,19 +379,46 @@ void ftpSession(int c){
             }
             else if(cmd=="LIST"||cmd=="NLST"){
                 if(pasv<0){ ftpReply(c,"425 Use PASV first"); continue; }
-                ftpReply(c,"150 Opening data connection"); int d=accept(pasv,nullptr,nullptr); close(pasv); pasv=-1;
+                ftpReply(c,"150 Opening data connection"); int d=ftpAcceptData(pasv); close(pasv); pasv=-1;
                 if(d<0) DebugLog::log("[ftp] LIST accept failed");
                 if(d>=0){ ftpSetTimeout(d, 120); std::error_code ec; if(!full.empty()&&std::filesystem::is_directory(full,ec)){
-                        std::error_code dec;
-                        for(auto& e: std::filesystem::directory_iterator(full,dec)){ std::string nm=e.path().filename().string(); bool dir=e.is_directory(ec); if(cmd=="NLST"){ std::string l=nm+"\r\n"; send(d,l.data(),l.size(),0);} else { char line[512]; std::snprintf(line,sizeof(line),"%s 1 owner group %10llu Jan 01 00:00 %s\r\n",dir?"drwxr-xr-x":"-rw-r--r--",(unsigned long long)(dir?0:e.file_size(ec)),nm.c_str()); send(d,line,strlen(line),0); } }
+                        if(recursiveList){
+                            std::function<void(const std::filesystem::path&, const std::string&)> walk;
+                            walk = [&](const std::filesystem::path& dir, const std::string& rel){
+                                std::error_code dec;
+                                for(auto& e: std::filesystem::directory_iterator(dir,dec)){
+                                    if(!g_ftpRunning.load()) return;
+                                    std::string nm=e.path().filename().string();
+                                    bool isdir=e.is_directory(ec);
+                                    std::string relp = rel.empty() ? nm : rel + "/" + nm;
+                                    if(cmd=="NLST"){ std::string l=relp+"\r\n"; send(d,l.data(),l.size(),0); }
+                                    else { char line[1024]; std::snprintf(line,sizeof(line),"%s 1 owner group %10llu Jan 01 00:00 %s\r\n",isdir?"drwxr-xr-x":"-rw-r--r--",(unsigned long long)(isdir?0:e.file_size(ec)),relp.c_str()); send(d,line,strlen(line),0); }
+                                    if(isdir) walk(e.path(), relp);
+                                }
+                            };
+                            walk(full, "");
+                        } else {
+                            std::error_code dec;
+                            for(auto& e: std::filesystem::directory_iterator(full,dec)){ std::string nm=e.path().filename().string(); bool dir=e.is_directory(ec); if(cmd=="NLST"){ std::string l=nm+"\r\n"; send(d,l.data(),l.size(),0);} else { char line[512]; std::snprintf(line,sizeof(line),"%s 1 owner group %10llu Jan 01 00:00 %s\r\n",dir?"drwxr-xr-x":"-rw-r--r--",(unsigned long long)(dir?0:e.file_size(ec)),nm.c_str()); send(d,line,strlen(line),0); } }
+                        }
                     } else { std::string l=arg+"\r\n"; send(d,l.data(),l.size(),0); }
                     close(d); }
+                ftpReply(c,"226 Transfer complete");
+            }
+            else if(cmd=="THUMB"){
+                if(pasv<0){ ftpReply(c,"425 Use PASV first"); continue; }
+                std::error_code ec;
+                if(full.empty()||!std::filesystem::is_regular_file(full,ec)){ ftpReply(c,"550 File not found"); continue; }
+                std::vector<unsigned char> jpg;
+                if(!ftpMakeThumb(full, thumbSize, jpg)){ ftpReply(c,"550 Thumb failed"); continue; }
+                ftpReply(c,"150 Opening data connection"); int d=ftpAcceptData(pasv); close(pasv); pasv=-1;
+                if(d>=0){ ftpSetTimeout(d, 120); size_t off=0; while(off<jpg.size()){ ssize_t w=send(d,reinterpret_cast<const char*>(jpg.data())+off,jpg.size()-off,0); if(w<=0) break; off+=(size_t)w; } close(d); }
                 ftpReply(c,"226 Transfer complete");
             }
             else if(cmd=="RETR"){
                 if(pasv<0){ ftpReply(c,"425 Use PASV first"); continue; }
                 std::error_code ec; if(full.empty()||!std::filesystem::is_regular_file(full,ec)){ DebugLog::log("[ftp] RETR not found: %s", full.c_str()); ftpReply(c,"550 File not found"); continue; }
-                ftpReply(c,"150 Opening data connection"); int d=accept(pasv,nullptr,nullptr); close(pasv); pasv=-1;
+                ftpReply(c,"150 Opening data connection"); int d=ftpAcceptData(pasv); close(pasv); pasv=-1;
                 if(d<0) DebugLog::log("[ftp] RETR accept failed");
                 if(d>=0){ ftpSetTimeout(d, 120); std::ifstream f(full,std::ios::binary); std::vector<char> b(32768); while(f){ f.read(b.data(),(std::streamsize)b.size()); std::streamsize n=f.gcount(); if(n>0){ ssize_t off=0; while(off<n){ ssize_t w=send(d,b.data()+off,(size_t)(n-off),0); if(w<=0)break; off+=w; } } } close(d); }
                 ftpReply(c,"226 Transfer complete");
@@ -315,7 +426,7 @@ void ftpSession(int c){
             else if(cmd=="STOR"){
                 if(pasv<0){ ftpReply(c,"425 Use PASV first"); continue; }
                 std::error_code ec; std::filesystem::create_directories(std::filesystem::path(full).parent_path(),ec);
-                ftpReply(c,"150 Opening data connection"); int d=accept(pasv,nullptr,nullptr); close(pasv); pasv=-1;
+                ftpReply(c,"150 Opening data connection"); int d=ftpAcceptData(pasv); close(pasv); pasv=-1;
                 bool ok=false;
                 if(d>=0){ ftpSetTimeout(d, 120); std::ofstream f(full,std::ios::binary|std::ios::trunc); ssize_t n; while((n=recv(d,buf,sizeof(buf),0))>0) f.write(buf,n); ok=f.good(); f.close(); close(d); }
                 requestReload(); ftpReply(c,ok?"226 Transfer complete":"426 Transfer aborted");
@@ -336,6 +447,7 @@ void ftpLoop(void*){
     while(g_ftpRunning.load()){
         int c=accept(g_ftpListen,nullptr,nullptr);
         if(c<0){ if(!g_ftpRunning.load()) break; svcSleepThread(20000000ULL); continue; }
+        if(!g_ftpRunning.load()){ close(c); break; }
         ftpSetTimeout(c, 120);
         g_ftpClientFd.store(c);
         DebugLog::log("[ftp] serving client fd=%d", c);
