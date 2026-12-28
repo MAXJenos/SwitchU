@@ -1272,7 +1272,7 @@ void WiiUMenuApp::updateLeaveSplashHandoff(float dt) {
                 m_pendingFolderCoverSkipRadius = -1;
                 // FT light: skip folder covers entirely (user rule + inventory).
                 m_frameTapStatus.probe(0.f, 0.f);
-                if (m_frameTapLightActive || m_frameTapStatus.viewerConnected())
+                if (folderArtSuppressedByLite() || m_frameTapStatus.viewerConnected())
                     clearFolderCoversForFrameTapLight();
                 else
                     warmFolderCompositesEarly();
@@ -7024,6 +7024,16 @@ bool WiiUMenuApp::frameTapArtSuppressed() const {
     return false;
 }
 
+bool WiiUMenuApp::folderArtSuppressedByLite() const {
+    if (!m_frameTapLightActive)
+        return false;
+    // Frame Tap streaming needs the memory; user-selected Battery Saver still
+    // shows folder covers/peeks so albums are recognizable.
+    if (m_frameTapStatus.viewerConnected())
+        return true;
+    return !m_config.batterySaver;
+}
+
 void WiiUMenuApp::layoutPrefetchWindow(int& page, int& pageSize) const {
     page = 0;
     pageSize = 1;
@@ -8746,7 +8756,7 @@ void WiiUMenuApp::activateApplication(GlossyIcon* source, AppEntry* entry,
 nxui::Texture* WiiUMenuApp::folderCoverTexture(std::uint64_t titleId,
                                                bool preferPoster,
                                                bool allowColdLoad) {
-    if (m_frameTapLightActive)
+    if (folderArtSuppressedByLite())
         return nullptr;
     if (titleId == 0)
         return nullptr;
@@ -8820,7 +8830,7 @@ nxui::Texture* WiiUMenuApp::folderCoverTexture(std::uint64_t titleId,
 }
 
 void WiiUMenuApp::prefetchFolderCoverDecodes(int focus, int maxInFlight) {
-    if (m_frameTapLightActive || !m_grid)
+    if (folderArtSuppressedByLite() || !m_grid)
         return;
     // Bound work and memory: a few decoded posters at most, whether or not the
     // fill has consumed them yet.
@@ -8958,7 +8968,7 @@ nxui::Texture* WiiUMenuApp::findResidentAppTexture(std::uint64_t titleId) const 
 nxui::Texture* WiiUMenuApp::folderPeekTexture(std::uint64_t titleId,
                                               bool allowBorrow,
                                               bool allowColdLoad) {
-    if (m_frameTapLightActive)
+    if (folderArtSuppressedByLite())
         return nullptr;
     if (titleId == 0)
         return nullptr;
@@ -9184,7 +9194,7 @@ void WiiUMenuApp::refreshFolderPeekComposite(std::uint32_t folderId) {
 }
 
 void WiiUMenuApp::requestFolderPeekCompositeBake(std::uint32_t folderId) {
-    if (m_frameTapLightActive)
+    if (folderArtSuppressedByLite())
         return;
     if (folderId == 0)
         return;
@@ -9375,7 +9385,7 @@ void WiiUMenuApp::clearFolderCoversForFrameTapLight() {
 void WiiUMenuApp::warmFolderPeeksAroundFocus(int radius) {
     if (!m_grid || !preferSingleRowPosters())
         return;
-    if (m_frameTapLightActive)
+    if (folderArtSuppressedByLite())
         return;
     if (m_grid->isLayoutMorphing() || leaveSplashActive())
         return;
@@ -9398,7 +9408,7 @@ void WiiUMenuApp::warmFolderPeeksAroundFocus(int radius) {
 }
 
 void WiiUMenuApp::warmFolderCoversOnCurrentPage(bool allowColdLoad) {
-    if (!m_grid || m_frameTapLightActive)
+    if (!m_grid || folderArtSuppressedByLite())
         return;
     if (m_grid->isLayoutMorphing() || leaveSplashActive())
         return;
@@ -9459,7 +9469,7 @@ void WiiUMenuApp::warmFolderCoversOnCurrentPage(bool allowColdLoad) {
 void WiiUMenuApp::warmFolderCompositesEarly() {
     if (!m_grid || !preferSingleRowPosters())
         return;
-    if (m_frameTapLightActive)
+    if (folderArtSuppressedByLite())
         return;
     ensureFolderCoverFillDoneSize();
     const int focus = m_grid->focusedGlobalIndex();
@@ -9489,7 +9499,7 @@ void WiiUMenuApp::warmFolderCompositesEarly() {
 }
 
 void WiiUMenuApp::rearmHomeFolderCoversAfterLock() {
-    if (!m_grid || m_frameTapLightActive)
+    if (!m_grid || folderArtSuppressedByLite())
         return;
     if (m_folderArtReloadAfterWake) {
         // Console sleep/wake can invalidate the preserved folder art GPU
@@ -9537,7 +9547,7 @@ void WiiUMenuApp::rearmHomeFolderCoversAfterLock() {
 }
 
 void WiiUMenuApp::trimFolderArtCachesDrip() {
-    if (m_frameTapLightActive || leaveSplashActive())
+    if (folderArtSuppressedByLite() || leaveSplashActive())
         return;
     if (m_grid && m_grid->isLayoutMorphing())
         return;
@@ -9721,7 +9731,7 @@ void WiiUMenuApp::trimFolderArtCachesDrip() {
 
 void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
                                            bool allowColdLoad) {
-    if (m_frameTapLightActive)
+    if (folderArtSuppressedByLite())
         return;
     if (!m_grid)
         return;
@@ -10766,7 +10776,7 @@ void WiiUMenuApp::buildGrid() {
             m_pendingFolderCoverNext = 0;
             m_pendingFolderCoverSkipRadius = -1;
             m_frameTapStatus.probe(0.f, 0.f);
-            if (m_frameTapLightActive || m_frameTapStatus.viewerConnected())
+            if (folderArtSuppressedByLite() || m_frameTapStatus.viewerConnected())
                 clearFolderCoversForFrameTapLight();
             else
                 warmFolderCompositesEarly();
@@ -12536,7 +12546,17 @@ void WiiUMenuApp::enterFrameTapLightPath(const char* reason) {
         }
     }
 
-    clearFolderCoversForFrameTapLight();
+    if (folderArtSuppressedByLite()) {
+        clearFolderCoversForFrameTapLight();
+    } else {
+        // Battery Saver keeps folder covers visible (bounded by the art trim).
+        m_pendingFolderCoverFill = true;
+        m_pendingFolderCoverNext = 0;
+        m_pendingFolderCoverSkipRadius = -1;
+        m_lastFolderCoverWarmPage = -1;
+        m_lastFolderPeekWarmFocus = -1;
+        m_folderCoverFillDelayFrames = 0;
+    }
     // Drop poster tiles → square icons while art is suppressed (soft art-kind flip).
     if (dropArt)
         syncSingleRowPosterPresentation(false);
@@ -13497,7 +13517,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
             && presentationLayoutMode() == AppLayoutMode::DynamicLine
             && !leaveSplashActive()) {
             const int focus = m_grid->focusedGlobalIndex();
-            if (!m_frameTapLightActive
+            if (!folderArtSuppressedByLite()
                 && focus != m_lastFolderPeekWarmFocus
                 && focus >= 0 && focus < m_model.count()
                 && m_model.at(focus).isFolder()) {
@@ -13510,7 +13530,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         if (m_grid && m_appLayoutMode == AppLayoutMode::Grid
             && !preferSingleRowPosters()
             && !leaveSplashActive()
-            && !m_frameTapLightActive) {
+            && !folderArtSuppressedByLite()) {
             const int page = m_grid->currentPage();
             if (page != m_lastFolderCoverWarmPage) {
                 // Return settle: attach cached covers only; uncached folders
@@ -15283,6 +15303,7 @@ void WiiUMenuApp::renderActionHintBar(nxui::Renderer& ren) {
     const nxui::Color tint = m_homeChrome.panelBase.withAlpha(
         m_homeChrome.mode == nxui::ThemeMode::Dark ? 0.42f : 0.36f);
 
+    const std::string sortGlyph = buttonGlyph(nxui::Button::R);
     auto drawChip = [&](const HintCapsule& c, float x, float y) {
         const nxui::Rect cap = {x, y, c.width, kHintCapH};
         const float radius = kHintCapH * 0.5f;
@@ -15293,6 +15314,18 @@ void WiiUMenuApp::renderActionHintBar(nxui::Renderer& ren) {
                              m_homeChrome.panelBorder.withAlpha(0.24f * reveal),
                              m_homeChrome.panelHighlight.withAlpha(0.08f * reveal),
                              radius, 0.86f);
+
+        // R (sort mode): hold progress traced around the capsule outline.
+        if (m_sortHoldProgress > 0.001f && startsWith(c.icon, sortGlyph)) {
+            const float p = std::clamp(m_sortHoldProgress, 0.f, 1.f);
+            const nxui::Rect ring = cap.expanded(1.5f);
+            ren.pushClipRect({ring.x - 2.f, ring.y - 2.f,
+                              (ring.width + 4.f) * p, ring.height + 4.f});
+            ren.drawRoundedRectOutline(
+                ring, m_homeChrome.cursorNormal.withAlpha(0.95f * reveal),
+                radius + 1.5f, 2.4f);
+            ren.popClipRect();
+        }
 
         const nxui::Vec2 iconSize = m_fontIcons.measure(c.icon);
         const float iconW = iconSize.x * kHintIconScale;

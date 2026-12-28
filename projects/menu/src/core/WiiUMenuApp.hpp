@@ -787,6 +787,9 @@ private:
     // Posters / heroes down: Battery Saver, or Frame Tap mapping its capture
     // memory. A viewer merely watching HOME keeps the art.
     bool frameTapArtSuppressed() const;
+    // Lite HOME normally drops folder covers; Battery Saver keeps them on
+    // unless Frame Tap's viewer is actually streaming.
+    bool folderArtSuppressedByLite() const;
     // NeedHeadroom that free memory already covers (logs when true).
     bool frameTapHeadroomCoveredWithoutReclaim(std::uint32_t needMb) const;
     // Present at start: a connected viewer always gets the hard reclaim again.
@@ -1520,6 +1523,8 @@ private:
     bool m_accessibilityToggleComboHeld = false;
     bool m_plusExitPending = false;
     float m_plusExitPendingTimer = 0.f;
+    // R sort-mode hold progress (0..1 over 0.5 s) for the hint capsule outline.
+    float m_sortHoldProgress = 0.f;
     // >=0 while an armed HOME shortcut is pending; <0 idle.
     float m_pendingHomeChordSec[static_cast<std::size_t>(HomeChordShortcut::Count)] = {
         -1.f, -1.f, -1.f, -1.f, -1.f, -1.f, -1.f, -1.f,

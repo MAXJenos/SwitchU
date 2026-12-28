@@ -2383,6 +2383,7 @@ void WiiUMenuApp::armHomeChordShortcut(HomeChordShortcut which) {
 void WiiUMenuApp::cancelHomeChordShortcuts() {
     for (float& pending : m_pendingHomeChordSec)
         pending = -1.f;
+    m_sortHoldProgress = 0.f;
 }
 
 void WiiUMenuApp::openFocusedSelectionProperties() {
@@ -4216,6 +4217,7 @@ void WiiUMenuApp::tickHomeChordShortcutGuards(float dt) {
                 continue;
             m_pendingHomeChordSec[i] = -1.f;
         }
+        m_sortHoldProgress = 0.f;
         m_rewrapHold = 0.f;
         m_rewrapPressSec = 0.f;
         m_rewrapHoldTitleId = 0;
@@ -4253,13 +4255,36 @@ void WiiUMenuApp::tickHomeChordShortcutGuards(float dt) {
             return;
         openQuickSettings();
     });
-    settleTapOnly(HomeChordShortcut::Sort, nxui::Button::R, [this]() {
-        if (m_navigator.route() != switchu::navigation::Route::Home ||
-            focusRoot() != &rootBox() || m_openFolderId != 0 || m_editMode ||
-            m_appLayoutMode == AppLayoutMode::DynamicLine)
-            return;
-        cycleSortMode();
-    });
+    // R on HOME: hold 0.5 s to cycle grid sort mode; releasing early cancels.
+    // The hold fills the R hint-capsule outline as a progress indicator.
+    {
+        constexpr float kSortHoldSec = 0.5f;
+        float& pendingSec =
+            m_pendingHomeChordSec[static_cast<std::size_t>(HomeChordShortcut::Sort)];
+        if (pendingSec >= 0.f) {
+            if (homeChordHasCompanions(input, nxui::Button::R)) {
+                pendingSec = -1.f;
+                m_sortHoldProgress = 0.f;
+            } else if (!input.isHeld(nxui::Button::R)) {
+                pendingSec = -1.f; // released before threshold: no switch
+                m_sortHoldProgress = 0.f;
+            } else {
+                pendingSec += dt;
+                m_sortHoldProgress = std::clamp(pendingSec / kSortHoldSec, 0.f, 1.f);
+                if (pendingSec >= kSortHoldSec) {
+                    pendingSec = -1.f;
+                    m_sortHoldProgress = 0.f;
+                    if (m_navigator.route() == switchu::navigation::Route::Home &&
+                        focusRoot() == &rootBox() && m_openFolderId == 0 &&
+                        !m_editMode &&
+                        m_appLayoutMode != AppLayoutMode::DynamicLine)
+                        cycleSortMode();
+                }
+            }
+        } else {
+            m_sortHoldProgress = 0.f;
+        }
+    }
     settleTapOnly(HomeChordShortcut::EditMove, nxui::Button::Y, [this]() {
         if ((m_contextMenu && m_contextMenu->isActive()) ||
             (m_dialog && m_dialog->isActive()) ||
