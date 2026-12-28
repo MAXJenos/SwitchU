@@ -1890,6 +1890,25 @@ void WiiUMenuApp::reapplyHomeOrientationAfterWake() {
 }
 
 void WiiUMenuApp::applyHomeOrientationState(bool saveConfig) {
+    const int targetOrientation = m_config.homeOrientation;
+    if (m_appliedHomeOrientation == targetOrientation) {
+        // Orientation unchanged (wake / dock / operation-mode notification):
+        // only re-assert display orientation + projection. A full reflow
+        // rebuilds the grid, steals focus and replays the hero transition
+        // under Lock.
+        reapplyHomeOrientationAfterWake();
+        if (m_lockViewActive && m_lockScreen && m_lockScreen->isActive()) {
+            if (m_lockAuthOverlay && m_lockAuthOverlay->isActive())
+                focusManager().setFocus(m_lockAuthOverlay.get());
+            else
+                focusManager().setFocus(m_lockScreen.get());
+            if (m_cursor) m_cursor->setVisible(false);
+        }
+        if (saveConfig)
+            m_config.save();
+        return;
+    }
+    m_appliedHomeOrientation = targetOrientation;
     m_config.homeOrientationCycle = sanitizeHomeOrientationCycle(
         m_config.homeOrientationCycle,
         m_config.homeOrientation,
@@ -10625,6 +10644,8 @@ void WiiUMenuApp::buildGrid() {
         m_leaveCaptureLockCursor = true;
         if (m_cursor)
             m_cursor->setVisible(false);
+        if (m_steamGridDbBackdrop)
+            m_steamGridDbBackdrop->settleForUnlock();
         restoreFocusAfterLock();
         snapCursorToFocus();
         // Reveal HOME's normal wallpaper/hero balance immediately under the
@@ -11922,6 +11943,8 @@ void WiiUMenuApp::enterLockView(bool instant) {
             m_lockReturnTitleId = icons[idx]->titleId();
     }
     m_lockViewActive = true;
+    if (m_steamGridDbBackdrop)
+        m_steamGridDbBackdrop->captureForLock();
     // Show the real wallpaper behind/through the Lock enter instead of the
     // theme gradient left when a HOME hero faded the wallpaper out.
     {
@@ -14599,6 +14622,14 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     }
     if (!debugTouchBlocked && m_lockPreviewActive && m_lockScreen)
         m_lockScreen->handleFrame(app().input(), dt);
+
+    // HOME is hidden under an opaque Lock, so its widget tree is not ticked
+    // by Application. Keep the backdrop's async decode/upload progressing so
+    // the hero is already loaded (and settled) when the lock is lifted.
+    if (m_lockViewActive && m_steamGridDbBackdrop && m_contentLayer
+        && !m_contentLayer->isVisible()) {
+        m_steamGridDbBackdrop->update(dt);
+    }
 
     if (m_dialogWasActive && !dialogActiveNow) {
         if (isCurrentFocusableWidget(m_dialogReturnFocus)) {

@@ -366,6 +366,7 @@ void LockScreen::show(bool instant) {
     m_unlocking = false;
     m_awaitEnterSettle = !instant;
     m_age = 0.f;
+    m_pendingUnlock = false;
     m_clockTimer = 0.f;
     m_atmosPhase = 0.f;
     m_suspendPulse = 0.f;
@@ -419,6 +420,7 @@ void LockScreen::hide() {
     m_active = false;
     m_unlocking = false;
     m_awaitEnterSettle = false;
+    m_pendingUnlock = false;
     setVisible(false);
     m_releaseTimer = 0.f;
     resetSwipe();
@@ -496,8 +498,13 @@ void LockScreen::beginCurtainUnlock() {
 }
 
 void LockScreen::unlock() {
-    if (!m_active || m_unlocking || m_age < kInputGuard)
+    if (!m_active || m_unlocking)
         return;
+    if (m_age < kInputGuard) {
+        // Queue an early A press so it unlocks as soon as the guard elapses.
+        m_pendingUnlock = true;
+        return;
+    }
     if (m_authGate && !m_authGate(false)) {
         // Swipe may have pulled the curtain — ease it shut while Sign-in shows.
         if (m_curtain.value() > 0.01f) {
@@ -511,8 +518,12 @@ void LockScreen::unlock() {
 }
 
 void LockScreen::resumeGame() {
-    if (!m_active || !m_canResume || m_unlocking || m_age < kInputGuard)
+    if (!m_active || !m_canResume || m_unlocking)
         return;
+    if (m_age < kInputGuard) {
+        m_pendingUnlock = true;
+        return;
+    }
     if (m_authGate && !m_authGate(true))
         return;
     // Keep Lock painted until the suspended title takes the foreground —
@@ -652,6 +663,13 @@ void LockScreen::update(float dt) {
     if (!m_active)
         return;
     m_age += dt;
+    if (m_pendingUnlock && !m_unlocking && m_age >= kInputGuard) {
+        m_pendingUnlock = false;
+        if (m_canResume)
+            resumeGame();
+        else
+            unlock();
+    }
     m_atmosPhase += dt;
     if (m_canResume)
         m_suspendPulse += dt * 2.8f;

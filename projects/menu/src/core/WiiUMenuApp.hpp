@@ -1473,6 +1473,7 @@ private:
     mutable int m_logoAreaCacheFocus = -1;
     mutable int m_logoAreaCacheCount = -1;
     mutable nxui::Rect m_logoAreaCacheFocusRect{};
+    int m_appliedHomeOrientation = -1;
     bool m_previewHeroActive = false;
     std::uint64_t m_previewHeroLastId = 0;
     std::uint64_t m_lastHeroFocusTitleId = 0;

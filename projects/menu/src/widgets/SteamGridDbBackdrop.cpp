@@ -160,6 +160,7 @@ void SteamGridDbBackdrop::releaseGpuArtwork() {
     m_currentDisplayedStale = false;
     m_heroExiting = false;
     m_heroExitT = 0.f;
+    m_snapNextCrossfade = false;
 }
 
 bool SteamGridDbBackdrop::hasGpuArtwork(std::uint64_t titleId) const {
@@ -286,18 +287,39 @@ bool SteamGridDbBackdrop::isArtworkBusy() const {
         || m_uploadStage > 0;
 }
 
+void SteamGridDbBackdrop::captureForLock() {
+    m_lockCaptured = m_requestedTitleId != 0;
+    m_lockTitleId = m_requestedTitleId;
+    m_lockLogoTitleId = m_requestedLogoTitleId;
+    m_lockHeroPath = m_requestedHeroPath;
+    DebugLog::log("[steamgriddb-ui] lock capture title=%016llX path=%s",
+                  static_cast<unsigned long long>(m_lockTitleId),
+                  m_lockHeroPath.c_str());
+}
+
 void SteamGridDbBackdrop::settleForUnlock() {
+    const bool useSnapshot = m_lockCaptured && m_lockTitleId != 0;
+    const std::uint64_t wantTitle = useSnapshot ? m_lockTitleId : m_requestedTitleId;
+    const std::string wantPath = useSnapshot ? m_lockHeroPath : m_requestedHeroPath;
     int target = -1;
     for (int i = 0; i < static_cast<int>(m_sets.size()); ++i) {
         const auto& set = m_sets[static_cast<std::size_t>(i)];
-        if (m_requestedTitleId != 0
-            && set.titleId == m_requestedTitleId
-            && set.heroPath == m_requestedHeroPath
+        if (wantTitle != 0 && set.titleId == wantTitle
             && set.portrait == m_portraitBackdrop
             && (set.hasHero || set.hasLogo)) {
-            target = i;
-            break;
+            if (target < 0) target = i;
+            if (!wantPath.empty() && set.heroPath == wantPath) {
+                target = i;
+                break;
+            }
         }
+    }
+    if (useSnapshot) {
+        // Restore the requested target to the pre-lock one so the first
+        // post-unlock sync is a no-op instead of starting a new animation.
+        m_requestedTitleId = m_lockTitleId;
+        m_requestedLogoTitleId = m_lockLogoTitleId;
+        m_requestedHeroPath = m_lockHeroPath;
     }
     if (target >= 0) {
         if (m_pendingDecode && m_pendingDecode->state)
@@ -307,6 +329,11 @@ void SteamGridDbBackdrop::settleForUnlock() {
         m_uploadStage = 0;
         m_current = target;
         m_appliedGeneration = m_requestGeneration;
+        m_snapNextCrossfade = false;
+    } else {
+        // Still decoding/uploading: let the decode finish, but do not play a
+        // crossfade animation when the upload lands.
+        m_snapNextCrossfade = wantTitle != 0;
     }
     m_heroExiting = false;
     m_heroExitT = 0.f;
@@ -314,8 +341,13 @@ void SteamGridDbBackdrop::settleForUnlock() {
     m_holdDisplayedHero = false;
     m_currentDisplayedStale = false;
     m_fade.setImmediate(1.f);
-    if (target >= 0)
-        m_artworkOpacity.setImmediate(1.f);
+    if (target >= 0 || wantTitle == 0)
+        m_artworkOpacity.setImmediate(target >= 0 ? 1.f : 0.f);
+    m_lockCaptured = false;
+    DebugLog::log("[steamgriddb-ui] lock settle title=%016llX set=%d hasHero=%d snapNext=%d",
+                  static_cast<unsigned long long>(m_requestedTitleId), target,
+                  (target >= 0 && m_sets[static_cast<std::size_t>(target)].hasHero) ? 1 : 0,
+                  m_snapNextCrossfade ? 1 : 0);
 }
 
 void SteamGridDbBackdrop::showTitle(std::uint64_t titleId, bool forceReload) {
@@ -1059,6 +1091,18 @@ void SteamGridDbBackdrop::startPendingDecode(std::uint64_t heroTitleId,
 
 void SteamGridDbBackdrop::beginCrossfade(int nextSet, std::uint64_t titleId) {
     m_heroExiting = false;
+    if (m_snapNextCrossfade) {
+        m_snapNextCrossfade = false;
+        m_showPreviousDuringCrossfade = false;
+        m_sets[nextSet].titleId = titleId;
+        m_sets[nextSet].logoTitleId = m_requestedLogoTitleId;
+        m_current = nextSet;
+        m_currentDisplayedStale = false;
+        m_holdDisplayedHero = false;
+        m_fade.setImmediate(1.f);
+        m_artworkOpacity.setImmediate(1.f);
+        return;
+    }
     // Same game with a different hero file = view switch (hero ↔ wide hero);
     // otherwise it is a cursor move between games.
     const bool viewSwitch = m_sets[m_current].titleId == titleId

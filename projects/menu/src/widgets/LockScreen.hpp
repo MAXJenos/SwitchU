@@ -139,7 +139,7 @@ public:
     bool canResume() const { return m_canResume; }
 
     void tickRelease(float dt);
-    void rearmInput() { m_age = 0.f; }
+    void rearmInput() { m_age = 0.f; m_pendingUnlock = false; }
     void refreshNow() { m_lastMinute = -1; refreshClock(); }
     void handleTouch(nxui::Input& input);
     void requestUnlock() { unlock(); }
@@ -220,6 +220,7 @@ private:
     bool m_unlocking = false;
     bool m_awaitEnterSettle = false;
     float m_age = 0.f;
+    bool m_pendingUnlock = false;
     float m_clockTimer = 0.f;
     float m_atmosPhase = 0.f;
     bool m_dateRevealStarted = false;

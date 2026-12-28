@@ -85,7 +85,10 @@ public:
     // Folder override/fallback: hero from one id, logo from another (0 = none).
     void showArtwork(std::uint64_t heroTitleId, std::uint64_t logoTitleId,
                      bool forceReload = false);
-    // Lock unlock: snap the already-loaded requested hero on-screen with no
+    // Lock entry: remember the hero/target currently requested so the lock
+    // screen cannot lose it while HOME layers are hidden under Lock.
+    void captureForLock();
+    // Lock unlock: snap the captured/pre-lock hero on-screen with no
     // crossfade/exit/enter animation (unlock reveals a settled backdrop).
     void settleForUnlock();
     /// Override which hero file (hero.img / widehero.img) is used for a title.
@@ -239,6 +242,11 @@ private:
     int m_activeSwitchEffect = 0;
     float m_switchDirX = 0.f;
     float m_switchDirY = 0.f;
+    bool m_lockCaptured = false;
+    std::uint64_t m_lockTitleId = 0;
+    std::uint64_t m_lockLogoTitleId = 0;
+    std::string m_lockHeroPath;
+    bool m_snapNextCrossfade = false;
     // Alternate hero variant (widehero ↔ hero) prefetched once per request so
     // the first switch while the cursor stays on the same game is instant.
     std::uint64_t m_altHeroWarmCheckedGen = ~std::uint64_t{0};

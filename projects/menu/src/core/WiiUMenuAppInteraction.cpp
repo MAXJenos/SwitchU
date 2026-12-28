@@ -1829,6 +1829,18 @@ bool WiiUMenuApp::moveFocusedIcon(nxui::FocusDirection dir) {
 
 void WiiUMenuApp::wireFocusCallback() {
     focusManager().onFocusChanged([this](nxui::Widget*, nxui::Widget* cur) {
+        // While a settled/entering Lock plane is visible, never let background
+        // HOME code steal focus from it (A would stop unlocking). Unlocking
+        // intentionally hands focus back to the returned tile.
+        if (m_lockViewActive && m_lockScreen && m_lockScreen->isActive()
+            && !m_lockScreen->isUnlocking()
+            && !(m_lockAuthOverlay && m_lockAuthOverlay->isActive())
+            && cur != m_lockScreen.get()) {
+            m_suppressNextNavigateSfx = true;
+            focusManager().setFocus(m_lockScreen.get());
+            if (m_cursor) m_cursor->setVisible(false);
+            return;
+        }
         updateCursor();
         announceFocusedWidget(cur);
 
@@ -4625,6 +4637,16 @@ void WiiUMenuApp::wireGlobalActions() {
     // Atmosphere title override and still launches. Chrome widgets activate
     // immediately. Edit-mode icons keep their own A action.
     root.addAction(static_cast<uint64_t>(nxui::Button::A), [this]() {
+        if (m_lockViewActive && m_lockScreen && m_lockScreen->isActive()
+            && !m_lockScreen->isUnlocking()) {
+            if (!(m_lockAuthOverlay && m_lockAuthOverlay->isActive())
+                && focusManager().current() != m_lockScreen.get()) {
+                m_suppressNextNavigateSfx = true;
+                focusManager().setFocus(m_lockScreen.get());
+                m_lockScreen->requestUnlock();
+            }
+            return;
+        }
         if (m_editPlacementConsumedA) {
             m_editPlacementConsumedA = false;
             return;
