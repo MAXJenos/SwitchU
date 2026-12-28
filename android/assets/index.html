@@ -110,6 +110,20 @@ input:focus, select:focus { border-color: #3b82f6; }
 .hint { font-size: 12px; color: #8b949e; line-height: 1.5; margin-top: 4px; }
 .sheetBtns { display: flex; gap: 8px; margin-top: 10px; }
 .sheetBtns .btn { flex: 1; min-height: 44px; font-size: 15px; }
+
+/* ---------- local image gallery ---------- */
+#localMask { position: fixed; inset: 0; background: #0d1117; z-index: 80; display: none; flex-direction: column; }
+#localMask.open { display: flex; }
+#localBar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: #161b22; border-bottom: 1px solid #2b3444; flex: 0 0 auto; }
+#localBarTitle { flex: 1; font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#localGrid { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 6px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 4px; align-content: start; }
+.localTile { position: relative; aspect-ratio: 1 / 1; background: #161b22; border: 1px solid #2b3444;
+  border-radius: 6px; overflow: hidden; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.localTile:active { border-color: #3b82f6; }
+.localTile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.localTile .nm { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 3px; font-size: 8px; line-height: 1.1;
+  color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.78)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>
 </head>
 <body>
@@ -148,13 +162,21 @@ input:focus, select:focus { border-color: #3b82f6; }
     </div>
     <div id="gridWrap"><div id="grid"></div></div>
     <div id="actionBar">
-      <label class="btn small" for="localFile" style="display:inline-flex;align-items:center;justify-content:center;cursor:pointer">本地图片</label>
+      <button class="btn small" onclick="openLocalPicker()">本地图片</button>
       <input id="localFile" type="file" accept="image/*" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0" onchange="onLocalFile(event)">
       <select id="target"></select>
       <button class="btn small" onclick="applyOther()">设为类别</button>
       <button class="btn primary grow" onclick="applySelected()">应用选中</button>
     </div>
   </section>
+
+  <div id="localMask">
+    <div id="localBar">
+      <button class="btn small" onclick="closeLocalPicker()">取消</button>
+      <div id="localBarTitle">本地图片</div>
+    </div>
+    <div id="localGrid"></div>
+  </div>
 
   <div id="sheetMask" onclick="if(event.target===this)closeSettings()">
     <div id="sheet">
@@ -270,7 +292,7 @@ function showEditor(){
   state.view="editor"; $("viewGames").classList.remove("active"); $("viewEditor").classList.add("active");
   $("backBtn").style.display="flex"; $("barTitle").textContent=state.selname||"图片管理";
 }
-window.androidBack = function(){ if(state.view==="editor"){ showGames(); return true; } if($("sheetMask").classList.contains("open")){ closeSettings(); return true; } return false; };
+window.androidBack = function(){ if($("localMask") && $("localMask").classList.contains("open")){ closeLocalPicker(); return true; } if(state.view==="editor"){ showGames(); return true; } if($("sheetMask").classList.contains("open")){ closeSettings(); return true; } return false; };
 
 function setupKinds(){
   const kd=$("kinds"); kd.innerHTML="";
@@ -318,13 +340,31 @@ function connect(){
       $("connChip").textContent="已连接"; $("connChip").classList.add("on");
       showGames(); renderRows();
       if(!apps.length){ err("已连接，但没有读取到游戏列表"); progIdle(); return; }
-      msg("已连接 FTP，"+apps.length+" 个游戏"); scanExisting();
+      msg("已连接 FTP，"+apps.length+" 个游戏"); startFtpStatusWatch(); scanExisting();
       startLayoutWatch();
     }catch(e){ state.m=false; $("connChip").textContent="未连接"; $("connChip").classList.remove("on");
       err("连接失败: "+(e.message||e)); progIdle(); try{ alert("连接失败: "+(e.message||e)); }catch(_){} }
   },30);
 }
 function refreshTap(){ if(!state.m){ msg("请先连接 Switch"); openSettings(); return; } scanExisting(); }
+function markDisconnected(showMsg){
+  if(!state.m) return;
+  state.m=false;
+  const chip=$("connChip"); if(chip){ chip.textContent="未连接"; chip.classList.remove("on"); }
+  if(state.layoutTimer){ clearInterval(state.layoutTimer); state.layoutTimer=null; }
+  progIdle();
+  if(showMsg!==false) msg("FTP 连接已断开，请重新连接");
+}
+window.checkFtpStatus = function(){
+  if(!state.m) return;
+  let ok=false;
+  try{ ok = jcall(SU.ftpStatus())==="OK"; }catch(e){ ok=false; }
+  if(!ok) markDisconnected(true);
+};
+function startFtpStatusWatch(){
+  if(state.ftpStatusTimer) clearInterval(state.ftpStatusTimer);
+  state.ftpStatusTimer=setInterval(()=>{ window.checkFtpStatus(); },2500);
+}
 function applyLayoutOrder(layoutB64, settingsB64, foldersB64){
   const order=parsePageOrder(layoutB64,settingsB64,foldersB64);
   state.pageInfo={}; Object.keys(order).forEach(t=>{ state.pageInfo[t]=order[t].page; });
@@ -783,52 +823,142 @@ function applyKind(target){
   },20);
 }
 
-function onLocalFile(ev){
-  const f=ev.target.files && ev.target.files[0]; ev.target.value="";
-  if(!f){ return; }
-  if(!state.m){ msg("请先连接 Switch"); return; }
+function applyLocalB64(b64){
+  if(!state.m){ err("FTP 未连接，请先连接 Switch"); return; }
   if(isGlobalKind(state.kind)){
     // Wallpaper / lockscreen mode works without a selected game.
   } else if(!state.sel){ msg("先连接并选择游戏"); return; }
   const target=$("target").value || state.kind;
   if(isGlobalKind(state.kind)){
     msg("正在应用本地图片为 "+((THEME_SLOTS.find(x=>x[1]===state.kind)||["壁纸/锁屏"])[0])+"..."); progBusy("应用本地图片");
-    const rd0=new FileReader();
-    rd0.onload=()=>{
-      const u8=new Uint8Array(rd0.result); let bin=""; const CH=0x8000;
-      for(let i=0;i<u8.length;i+=CH) bin+=String.fromCharCode.apply(null, u8.subarray(i,i+CH));
-      const b64=btoa(bin);
-      setTimeout(()=>{
-        try{ jcall(SU.applyGlobal(state.kind, "", b64, keyVal())); msg("已应用本地图片"); progDone("应用完成"); }
-        catch(e){ err("应用失败: "+e.message); progIdle(); try{ alert("应用失败: "+e.message); }catch(_){} }
-      },10);
-    };
-    rd0.readAsArrayBuffer(f); return;
+    setTimeout(()=>{
+      try{ jcall(SU.applyGlobal(state.kind, "", b64, keyVal())); msg("已应用本地图片"); progDone("应用完成"); }
+      catch(e){ err("应用失败: "+e.message); progIdle(); try{ alert("应用失败: "+e.message); }catch(_){} }
+    },10);
+    return;
   }
   if(target==="custom"){ msg("请选择目标类别"); return; }
   const lbl=KIND_LABEL[target]||target;
   msg("正在应用本地图片为 "+lbl+"..."); progBusy("应用本地图片");
+  const tid=state.sel, title=state.selname, query=$("query").value.trim();
+  setTimeout(()=>{
+    try{ jcall(SU.applyLocal(tid,title,target,b64,query)); }
+    catch(e){ err("应用失败: "+e.message); progIdle(); try{ alert("应用失败: "+e.message); }catch(_){}
+      setTimeout(()=>{ try{ jcall(SU.ftpConnect($("host").value.trim(), $("port").value.trim())); state.m=true; startFtpStatusWatch(); }catch(_){ } },20);
+      return; }
+    const ks=state.existing[tid]||[];
+    if(ks.indexOf(target)<0) state.existing[tid]=KIND_ORDER.filter(k=>k===target||ks.indexOf(k)>=0);
+    delete state.thumbCache[tid+"_"+target]; delete state.thumbPending[tid+"_"+target];
+    updateRow(tid); renderStrip();
+    msg("本地图片已应用为 "+lbl); progDone("已应用 "+lbl);
+    if(target!==state.kind) setKind(target,true);
+  },10);
+}
+
+function onLocalFile(ev){
+  const f=ev.target.files && ev.target.files[0]; ev.target.value="";
+  if(!f){ return; }
+  if(!state.m){ msg("请先连接 Switch"); return; }
   const rd=new FileReader();
   rd.onload=()=>{
     const u8=new Uint8Array(rd.result); let bin=""; const CH=0x8000;
     for(let i=0;i<u8.length;i+=CH) bin+=String.fromCharCode.apply(null, u8.subarray(i,i+CH));
-    const b64=btoa(bin);
-    const tid=state.sel, title=state.selname, query=$("query").value.trim();
-    setTimeout(()=>{
-      try{ jcall(SU.applyLocal(tid,title,target,b64,query)); }
-      catch(e){ err("应用失败: "+e.message); progIdle(); try{ alert("应用失败: "+e.message); }catch(_){}
-        setTimeout(()=>{ try{ jcall(SU.ftpConnect($("host").value.trim(), $("port").value.trim())); state.m=true; }catch(_){ } },20);
-        return; }
-      const ks=state.existing[tid]||[];
-      if(ks.indexOf(target)<0) state.existing[tid]=KIND_ORDER.filter(k=>k===target||ks.indexOf(k)>=0);
-      delete state.thumbCache[tid+"_"+target]; delete state.thumbPending[tid+"_"+target];
-      updateRow(tid); renderStrip();
-      msg("本地图片已应用为 "+lbl); progDone("已应用 "+lbl);
-      if(target!==state.kind) setKind(target,true);
-    },10);
+    applyLocalB64(btoa(bin));
   };
   rd.onerror=()=>{ err("读取本地图片失败"); progIdle(); };
   rd.readAsArrayBuffer(f);
+}
+
+/* ---------- fast in-app local gallery (MediaStore) ---------- */
+const localPick = { images:[], cache:{}, queue:[], running:0, observer:null };
+function closeLocalPicker(){
+  $("localMask").classList.remove("open");
+  if(localPick.observer){ try{ localPick.observer.disconnect(); }catch(_){} localPick.observer=null; }
+  localPick.queue=[]; localPick.images=[];
+}
+function requestLocalGallery(){
+  try{
+    const pr=jcall(SU.requestGalleryPermission());
+    if(pr==="OK") openLocalPicker();
+  }catch(e){ err("请求相册权限失败: "+e.message); }
+}
+window.onGalleryPermission = function(ok){
+  if(ok) openLocalPicker();
+  else err("需要授予相册/图片读取权限");
+};
+function openLocalPicker(){
+  if(!state.m){ msg("请先连接 Switch"); openSettings(); return; }
+  let res;
+  try{ res=jcall(SU.listLocalImages()); }
+  catch(e){
+    const m=String(e.message||e);
+    if(m.indexOf("permission")>=0){ requestLocalGallery(); return; }
+    err("读取本地图片失败: "+m); return;
+  }
+  let arr=[]; try{ arr=JSON.parse(res); }catch(_){}
+  localPick.images=arr; localPick.cache={}; localPick.queue=[]; localPick.running=0;
+  if(localPick.observer){ try{ localPick.observer.disconnect(); }catch(_){} localPick.observer=null; }
+  $("localMask").classList.add("open");
+  $("localBarTitle").textContent="本地图片（"+arr.length+"）";
+  const grid=$("localGrid"); grid.innerHTML="";
+  if(!arr.length){ grid.innerHTML='<div class="empty">相册里没有图片</div>'; return; }
+  arr.forEach((im, idx)=>{
+    const d=document.createElement("div"); d.className="localTile"; d.dataset.idx=String(idx);
+    const ph=document.createElement("div"); ph.className="nm"; ph.textContent=im.name||""; d.appendChild(ph);
+    d.addEventListener("click",()=>pickLocalImage(im, idx));
+    grid.appendChild(d);
+  });
+  const loadTile=(el)=>{
+    if(el.dataset.loaded) return;
+    el.dataset.loaded="1";
+    const im=localPick.images[+el.dataset.idx]; if(!im) return;
+    const cached=localPick.cache[im.id];
+    if(cached!==undefined){ showLocalThumb(el, cached, im.name); return; }
+    localPick.queue.push({el, id:im.id, name:im.name||""});
+    pumpLocalThumbs();
+  };
+  if("IntersectionObserver" in window){
+    localPick.observer=new IntersectionObserver((entries)=>{
+      for(const en of entries){
+        if(en.isIntersecting){ loadTile(en.target); try{ localPick.observer.unobserve(en.target); }catch(_){} }
+      }
+    }, {root:grid, rootMargin:"320px"});
+    grid.querySelectorAll(".localTile").forEach(el=>localPick.observer.observe(el));
+  } else {
+    grid.querySelectorAll(".localTile").forEach(loadTile);
+  }
+}
+function showLocalThumb(el, url, name){
+  el.innerHTML="";
+  const img=document.createElement("img"); img.src=url; img.alt=""; el.appendChild(img);
+  if(name){ const nm=document.createElement("div"); nm.className="nm"; nm.textContent=name; el.appendChild(nm); }
+}
+function pumpLocalThumbs(){
+  while(localPick.running<4 && localPick.queue.length){
+    const job=localPick.queue.shift();
+    localPick.running++;
+    setTimeout(()=>{
+      try{
+        const b64=jcall(SU.localThumb(job.id, 180));
+        const url="data:image/jpeg;base64,"+b64;
+        localPick.cache[job.id]=url;
+        if(job.el && job.el.isConnected) showLocalThumb(job.el, url, job.name);
+      }catch(e){}
+      localPick.running--;
+      pumpLocalThumbs();
+    },0);
+  }
+}
+function pickLocalImage(im, idx){
+  if(!state.m){ err("FTP 未连接"); return; }
+  closeLocalPicker();
+  msg("正在读取本地图片..."); progBusy("读取本地图片");
+  setTimeout(()=>{
+    let b64;
+    try{ b64=jcall(SU.readLocalImage(im.id)); }
+    catch(e){ err("读取图片失败: "+e.message); progIdle(); return; }
+    applyLocalB64(b64);
+  },10);
 }
 
 window.addEventListener("load", ()=>{

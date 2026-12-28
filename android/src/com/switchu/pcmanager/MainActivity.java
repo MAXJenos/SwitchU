@@ -32,7 +32,7 @@ public class MainActivity extends Activity {
         s.setLoadWithOverviewMode(false);
         s.setUseWideViewPort(false);
         s.setTextZoom(100);
-        web.addJavascriptInterface(new Bridge(web), "SU");
+        web.addJavascriptInterface(new Bridge(this, web), "SU");
         web.setWebViewClient(new WebViewClient());
         web.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -57,6 +57,19 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (web != null) {
+            web.post(new Runnable() {
+                @Override public void run() {
+                    web.evaluateJavascript(
+                        "window.checkFtpStatus && window.checkFtpStatus()", null);
+                }
+            });
+        }
+    }
+
+    @Override
     public void onBackPressed() {
         web.evaluateJavascript("(window.androidBack && window.androidBack()) ? '1' : '0'",
                 new ValueCallback<String>() {
@@ -65,6 +78,27 @@ public class MainActivity extends Activity {
                         if (!"\"1\"".equals(value)) finish();
                     }
                 });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 2002) {
+            boolean ok = false;
+            if (grantResults != null) {
+                for (int r : grantResults) {
+                    if (r == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        ok = true;
+                        break;
+                    }
+                }
+            }
+            if (web != null) {
+                web.evaluateJavascript(
+                    "window.onGalleryPermission && window.onGalleryPermission(" + (ok ? "true" : "false") + ")",
+                    null);
+            }
+        }
     }
 
     @Override

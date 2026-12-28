@@ -1,11 +1,19 @@
 package com.switchu.pcmanager;
 
+import android.Manifest;
+import android.app.Activity;
+import android.content.ContentUris;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.BitmapFactory;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.MediaStore;
 import android.util.Base64;
+import android.util.Size;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 
@@ -29,10 +37,16 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 public class Bridge {
+    private final Activity activity;
     private final WebView web;
     private FtpClient ftp;
-    public Bridge(WebView web) { this.web = web; }
+    public Bridge(Activity activity, WebView web) { this.activity = activity; this.web = web; }
     private static final String BASE = "config/SwitchU/steamgriddb/";
+    private static final int REQ_MEDIA = 2002;
+
+    private static String ftpError(Exception e) {
+        return "ERR:" + (e.getMessage() == null ? e.toString() : e.getMessage());
+    }
 
     private static String[] fileFor(String kind) {
         if ("icon".equals(kind)) return new String[]{"icon.img", "icon", "selectedIconId"};
@@ -63,6 +77,148 @@ public class Bridge {
         try { if (ftp != null) ftp.close(); } catch (Exception ignored) {}
         ftp = null;
         return "OK";
+    }
+
+    @JavascriptInterface
+    public String ftpStatus() {
+        if (ftp == null) return "ERR:not connected";
+        try {
+            return ftp.isAlive() ? "OK" : "ERR:disconnected";
+        } catch (Throwable e) {
+            return "ERR:disconnected";
+        }
+    }
+
+    // ---- Local image gallery (MediaStore) --------------------------------
+    private static String[] mediaPermissions() {
+        if (Build.VERSION.SDK_INT >= 34) {
+            return new String[]{
+                Manifest.permission.READ_MEDIA_IMAGES,
+                "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
+            };
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            return new String[]{Manifest.permission.READ_MEDIA_IMAGES};
+        }
+        return new String[]{Manifest.permission.READ_EXTERNAL_STORAGE};
+    }
+
+    private boolean hasMediaPermission() {
+        for (String p : mediaPermissions()) {
+            if (activity.checkSelfPermission(p)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                return true;
+        }
+        return false;
+    }
+
+    @JavascriptInterface
+    public String requestGalleryPermission() {
+        try {
+            if (hasMediaPermission()) return "OK";
+            activity.runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        activity.requestPermissions(mediaPermissions(), REQ_MEDIA);
+                    } catch (Throwable ignored) {}
+                }
+            });
+            return "REQUESTED";
+        } catch (Throwable e) {
+            return "ERR:" + e;
+        }
+    }
+
+    @JavascriptInterface
+    public String listLocalImages() {
+        try {
+            if (!hasMediaPermission()) return "ERR:permission";
+            JSONArray out = new JSONArray();
+            Uri uri = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+            String[] proj = {
+                MediaStore.Images.Media._ID,
+                MediaStore.Images.Media.DISPLAY_NAME,
+                MediaStore.Images.Media.WIDTH,
+                MediaStore.Images.Media.HEIGHT,
+                MediaStore.Images.Media.DATE_MODIFIED
+            };
+            Cursor c = activity.getContentResolver().query(
+                uri, proj, null, null,
+                MediaStore.Images.Media.DATE_MODIFIED + " DESC");
+            if (c == null) return "[]";
+            int idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID);
+            int nameCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME);
+            int wCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.WIDTH);
+            int hCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.HEIGHT);
+            int limit = 0;
+            while (c.moveToNext() && limit < 1200) {
+                try {
+                    JSONObject o = new JSONObject();
+                    o.put("id", c.getLong(idCol));
+                    o.put("name", c.getString(nameCol) == null ? "" : c.getString(nameCol));
+                    o.put("w", c.getInt(wCol));
+                    o.put("h", c.getInt(hCol));
+                    out.put(o);
+                    ++limit;
+                } catch (Throwable ignored) {}
+            }
+            c.close();
+            return out.toString();
+        } catch (SecurityException e) {
+            return "ERR:permission";
+        } catch (Throwable e) {
+            return "ERR:" + e;
+        }
+    }
+
+    @JavascriptInterface
+    public String localThumb(long id, int size) {
+        try {
+            int s = Math.max(64, Math.min(512, size));
+            Uri uri = ContentUris.withAppendedId(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id);
+            Bitmap bmp = null;
+            if (Build.VERSION.SDK_INT >= 29) {
+                try {
+                    bmp = activity.getContentResolver().loadThumbnail(
+                        uri, new Size(s, s), null);
+                } catch (Throwable ignored) {}
+            }
+            if (bmp == null) {
+                try {
+                    bmp = MediaStore.Images.Thumbnails.getThumbnail(
+                        activity.getContentResolver(), id,
+                        MediaStore.Images.Thumbnails.MINI_KIND, null);
+                } catch (Throwable ignored) {}
+            }
+            if (bmp == null) return "ERR:no thumb";
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            bmp.compress(Bitmap.CompressFormat.JPEG, 82, bos);
+            bmp.recycle();
+            return Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP);
+        } catch (Throwable e) {
+            return "ERR:" + e;
+        }
+    }
+
+    @JavascriptInterface
+    public String readLocalImage(long id) {
+        try {
+            Uri uri = ContentUris.withAppendedId(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id);
+            InputStream in = activity.getContentResolver().openInputStream(uri);
+            if (in == null) return "ERR:无法打开图片";
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[32768];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            in.close();
+            byte[] data = bos.toByteArray();
+            if (data.length == 0) return "ERR:图片为空";
+            return Base64.encodeToString(data, Base64.NO_WRAP);
+        } catch (Throwable e) {
+            return "ERR:" + e;
+        }
     }
 
     @JavascriptInterface

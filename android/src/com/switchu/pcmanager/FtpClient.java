@@ -90,6 +90,21 @@ public class FtpClient implements Closeable {
         connect(h, p);
     }
 
+    /** Cheap liveliness probe used by the UI connection chip. */
+    public boolean isAlive() {
+        if (ctrl == null || ctrl.isClosed() || !ctrl.isConnected() || out == null)
+            return false;
+        try {
+            int oldTimeout = ctrl.getSoTimeout();
+            ctrl.setSoTimeout(700);
+            String r = cmd("NOOP");
+            try { ctrl.setSoTimeout(oldTimeout); } catch (Exception ignored) {}
+            return r != null && r.startsWith("2");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private String pFor(String path) {
         String p = path;
         while (p.startsWith("/")) p = p.substring(1);
