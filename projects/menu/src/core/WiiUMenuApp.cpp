@@ -1890,7 +1890,7 @@ void WiiUMenuApp::reapplyHomeOrientationAfterWake() {
 }
 
 void WiiUMenuApp::applyHomeOrientationState(bool saveConfig) {
-    const int targetOrientation = m_config.homeOrientation;
+    const int targetOrientation = static_cast<int>(m_config.homeOrientation);
     if (m_appliedHomeOrientation == targetOrientation) {
         // Orientation unchanged (wake / dock / operation-mode notification):
         // only re-assert display orientation + projection. A full reflow
