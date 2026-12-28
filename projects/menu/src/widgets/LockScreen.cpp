@@ -130,8 +130,25 @@ LockScreen::LockScreen() {
     wireActions();
 }
 
+void LockScreen::setPreviewMode(bool enabled, std::function<void()> exitCb) {
+    m_previewMode = enabled;
+    m_previewExitCb = std::move(exitCb);
+    wireActions();
+}
+
 void LockScreen::wireActions() {
     clearActions();
+    if (m_previewMode) {
+        auto leave = [this]() {
+            if (m_previewExitCb)
+                m_previewExitCb();
+        };
+        addAction(static_cast<std::uint64_t>(nxui::Button::A), leave);
+        addAction(static_cast<std::uint64_t>(nxui::Button::B), leave);
+        addAction(static_cast<std::uint64_t>(nxui::Button::Plus), leave);
+        addAction(static_cast<std::uint64_t>(nxui::Button::Minus), leave);
+        return;
+    }
     // No-password lock: only A resumes/unlocks. Every other button is inert so
     // pocket presses or stray hits do not dismiss the lock screen.
     addAction(static_cast<std::uint64_t>(nxui::Button::A), [this]() {
@@ -196,7 +213,10 @@ void LockScreen::loadPendingIcon() {
 
 void LockScreen::show(bool instant) {
     auto& i18n = nxui::I18n::instance();
-    if (m_canResume) {
+    if (m_previewMode) {
+        m_unlockText = i18n.tr("lock.preview_exit", "按 A / B 返回自定义");
+        m_resumeText.clear();
+    } else if (m_canResume) {
         m_unlockText = i18n.tr("lock.unlock_home", "Swipe up to enter HOME");
         m_resumeText = i18n.tr("lock.resume", "Press A to resume");
     } else {
@@ -382,7 +402,7 @@ void LockScreen::completeResumeAfterAuth() {
 }
 
 void LockScreen::handleTouch(nxui::Input& input) {
-    if (!m_active || m_unlocking)
+    if (!m_active || m_unlocking || m_previewMode)
         return;
 
     if (input.touchDown()) {
@@ -806,9 +826,12 @@ void LockScreen::render(nxui::Renderer& ren) {
     nxui::Font* small = m_smallFont ? m_smallFont : m_font;
 
     auto elementTint = [&](const ElementStyle& st, bool soft) {
-        if (st.color <= 0)
+        if (st.useThemeColor)
             return soft ? inkSoft : ink;
-        return lockPresetColor(st.color).withAlpha((soft ? 0.88f : 1.f) * fade);
+        return nxui::Color::fromHSL(std::clamp(st.hue, 0.f, 1.f),
+                                    std::clamp(st.sat, 0.f, 1.f),
+                                    std::clamp(st.light, 0.f, 1.f),
+                                    (soft ? 0.88f : 1.f) * fade);
     };
 
     if (m_styles.battery.visible && m_battery >= 0) {

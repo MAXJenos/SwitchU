@@ -10433,6 +10433,9 @@ void WiiUMenuApp::buildGrid() {
             m_background->renderShifted(ren, dy, opacity, scale);
         }
     });
+    // Lock is created after the initial theme apply; resolve its custom
+    // wallpaper / hide-home-wallpaper state now that the screen exists.
+    syncLockCustomizeWallpaper();
     m_lockScreen->setOnUnlocking([this]() {
         // HOME chrome returns under the Lock plane (Dissolve/Zoom fade; Curtain/Wipe cover).
         if (m_bgLayer) m_bgLayer->setVisible(true);

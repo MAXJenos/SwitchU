@@ -27,7 +27,10 @@ public:
         float x = -1.f;       // percent of canvas width; <0 = automatic
         float y = -1.f;       // percent of canvas height; <0 = automatic
         float scale = 1.f;    // 0.5 .. 2.0
-        int color = 0;        // 0 theme, 1..9 presets
+        bool useThemeColor = true; // true = follow theme ink, false = HSL below
+        float hue = 0.f;      // 0..1
+        float sat = 0.f;      // 0..1
+        float light = 1.f;    // 0..1
     };
     struct ElementStyles {
         ElementStyle clock;
@@ -60,6 +63,8 @@ public:
     void setClockService(switchu::services::ClockService* clock) { m_clock = clock; }
     void setUse12HourClock(bool enabled) { m_use12Hour = enabled; m_lastMinute = -1; }
     void setElementStyles(const ElementStyles& styles) { m_styles = styles; }
+    // Preview mode (from Lock element customization): A/B exit back.
+    void setPreviewMode(bool enabled, std::function<void()> exitCb = {});
     void setBatteryStatus(int percent, bool charging) { m_battery = percent; m_charging = charging; }
     void setBackdropDrawer(BackdropDraw cb) { m_onDrawBackdrop = std::move(cb); }
     /// Optional Customize lock wallpaper (idle Lock only; hero still wins).
@@ -166,6 +171,8 @@ private:
     int m_battery = -1;
     bool m_charging = false;
     ElementStyles m_styles;
+    bool m_previewMode = false;
+    std::function<void()> m_previewExitCb;
     bool m_canResume = false;
 
     nxui::Texture m_heroTex;

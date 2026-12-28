@@ -1687,6 +1687,7 @@
   "lock": {
     "enter": "Press A to enter",
     "unlock_home": "Swipe up to enter HOME",
+    "preview_exit": "Press A / B to return",
     "resume": "Press A to resume",
     "date_format": "{weekday}, {month} {day}",
     "weekday": {
@@ -1715,6 +1716,17 @@
     "customize": {
       "title": "Customize Lock Elements",
       "subtitle": "Position, size, color and visibility",
+      "preview": "Preview Lock Screen",
+      "preview_desc": "Fullscreen preview of current Lock elements; press A / B to return.",
+      "preview_btn": "Preview",
+      "use_theme_color": "Use theme color",
+      "use_theme_color_desc": "Turn off to use custom hue/saturation/lightness below.",
+      "hue": "Hue",
+      "hue_desc": "Hue 0–360 degrees.",
+      "sat": "Saturation",
+      "sat_desc": "Color vividness.",
+      "light": "Lightness",
+      "light_desc": "Color brightness.",
       "tab_clock": "Clock",
       "tab_date": "Date",
       "tab_battery": "Battery",

@@ -1565,6 +1565,7 @@
   "lock": {
     "enter": "按 A 进入",
     "unlock_home": "上滑进入桌面",
+    "preview_exit": "按 A / B 返回自定义",
     "resume": "按 A 继续",
     "date_format": "{month}{day}日，{weekday}",
     "weekday": {
@@ -1593,6 +1594,17 @@
     "customize": {
       "title": "锁屏元素自定义",
       "subtitle": "位置、大小、颜色与显示开关",
+      "preview": "预览锁屏",
+      "preview_desc": "全屏预览当前锁屏元素效果，按 A / B 返回。",
+      "preview_btn": "预览",
+      "use_theme_color": "跟随主题颜色",
+      "use_theme_color_desc": "关闭后使用下面的色相/饱和度/亮度自定义颜色。",
+      "hue": "色相",
+      "hue_desc": "0～360 度色相。",
+      "sat": "饱和度",
+      "sat_desc": "颜色鲜艳程度。",
+      "light": "亮度",
+      "light_desc": "颜色明暗程度。",
       "tab_clock": "时钟",
       "tab_date": "日期",
       "tab_battery": "电池",

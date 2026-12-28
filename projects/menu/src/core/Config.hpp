@@ -166,13 +166,21 @@ struct AppConfig {
     // Position is percent of logical canvas center; -1 = automatic/original.
     // Scale percent 50..200; color index 0=theme, 1..9 presets.
     bool lockShowClock = true;
-    int lockClockX = -1, lockClockY = -1, lockClockScale = 100, lockClockColor = 0;
+    int lockClockX = -1, lockClockY = -1, lockClockScale = 100;
+    bool lockClockUseThemeColor = true;
+    int lockClockHue = 0, lockClockSat = 0, lockClockLight = 100;
     bool lockShowDate = true;
-    int lockDateX = -1, lockDateY = -1, lockDateScale = 100, lockDateColor = 0;
+    int lockDateX = -1, lockDateY = -1, lockDateScale = 100;
+    bool lockDateUseThemeColor = true;
+    int lockDateHue = 0, lockDateSat = 0, lockDateLight = 100;
     bool lockShowBattery = true;
-    int lockBatteryX = -1, lockBatteryY = -1, lockBatteryScale = 100, lockBatteryColor = 0;
+    int lockBatteryX = -1, lockBatteryY = -1, lockBatteryScale = 100;
+    bool lockBatteryUseThemeColor = true;
+    int lockBatteryHue = 0, lockBatterySat = 0, lockBatteryLight = 100;
     bool lockShowHint = true;
-    int lockHintX = -1, lockHintY = -1, lockHintScale = 100, lockHintColor = 0;
+    int lockHintX = -1, lockHintY = -1, lockHintScale = 100;
+    bool lockHintUseThemeColor = true;
+    int lockHintHue = 0, lockHintSat = 0, lockHintLight = 100;
     // Theme Shop → Lock Screen: applying a theme with fonts may set clock face.
     bool themeLockClockFontOverride = true;
     // Theme Shop → Interface: applying a theme with icons may switch icon pack.

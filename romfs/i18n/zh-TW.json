@@ -1563,6 +1563,7 @@
   "lock": {
     "enter": "按 A 進入",
     "unlock_home": "上滑進入主畫面",
+    "preview_exit": "按 A / B 返回自訂",
     "resume": "按 A 繼續",
     "date_format": "{month}{day}日 {weekday}",
     "weekday": {
@@ -1591,6 +1592,17 @@
     "customize": {
       "title": "鎖定畫面元素自訂",
       "subtitle": "位置、大小、顏色與顯示開關",
+      "preview": "預覽鎖定畫面",
+      "preview_desc": "全螢幕預覽目前鎖定畫面元素效果，按 A / B 返回。",
+      "preview_btn": "預覽",
+      "use_theme_color": "跟隨主題顏色",
+      "use_theme_color_desc": "關閉後使用下方的色相/飽和度/亮度自訂顏色。",
+      "hue": "色相",
+      "hue_desc": "0～360 度色相。",
+      "sat": "飽和度",
+      "sat_desc": "顏色鮮豔程度。",
+      "light": "亮度",
+      "light_desc": "顏色明暗程度。",
       "tab_clock": "時鐘",
       "tab_date": "日期",
       "tab_battery": "電池",

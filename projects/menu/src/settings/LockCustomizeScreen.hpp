@@ -13,7 +13,10 @@ public:
         int x = -1;       // percent 0..100, -1 = automatic
         int y = -1;
         int scale = 100;  // percent 50..200
-        int color = 0;    // 0 theme, 1..9 presets
+        bool useThemeColor = true;
+        int hue = 0;      // 0..100 -> 0..360deg
+        int sat = 0;      // 0..100%
+        int light = 100;  // 0..100%
     };
     struct State {
         ElementState clock;
@@ -29,6 +32,7 @@ public:
     void onChanged(std::function<void(const State&)> cb) {
         m_changedCb = std::move(cb);
     }
+    void onPreview(std::function<void()> cb) { m_previewCb = std::move(cb); }
 
 protected:
     void buildTabs() override;
@@ -42,4 +46,5 @@ private:
 
     State m_state;
     std::function<void(const State&)> m_changedCb;
+    std::function<void()> m_previewCb;
 };

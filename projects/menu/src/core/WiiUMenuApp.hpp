@@ -658,6 +658,8 @@ private:
     void createAutoThemeScreen();
     void createLockCustomizeScreen();
     void openLockCustomizeSettings();
+    void openLockPreview();
+    void closeLockPreview();
     void syncLockElementStyles();
     void openAutoThemeSettings();
     void refreshAutoThemeSummary();
@@ -1432,6 +1434,7 @@ private:
     // Lock screen without its own wallpaper must not inherit the HOME custom
     // wallpaper: drawer draws the live theme background with its image hidden.
     bool m_lockHideHomeWallpaper = false;
+    bool m_lockPreviewActive = false;
     // Last game whose hero was shown on HOME (kept for Settings preview peeks).
     std::uint64_t m_lastGameHeroTitleId = 0;
     bool m_previewHeroActive = false;

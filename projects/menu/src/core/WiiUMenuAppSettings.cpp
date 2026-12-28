@@ -3011,7 +3011,7 @@ void WiiUMenuApp::updateHeroSwitchDirectionFromFocus(nxui::Widget* focused) {
     const float cx = rr.x + rr.width * 0.5f;
     const float cy = rr.y + rr.height * 0.5f;
     const bool enteringAnotherGame = m_hasLastHeroFocus && isGameIcon
-        && tid != 0 && tid != m_lastHeroFocusTitleId;
+        && tid != m_lastHeroFocusTitleId;
     const bool leavingGameToChrome = m_hasLastHeroFocus && !isGameIcon
         && m_lastHeroFocusTitleId != 0;
     if (enteringAnotherGame || leavingGameToChrome) {
@@ -3448,26 +3448,76 @@ void WiiUMenuApp::createAutoThemeScreen() {
 void WiiUMenuApp::syncLockElementStyles() {
     if (!m_lockScreen)
         return;
-    auto make = [](bool visible, int x, int y, int scale, int color) {
+    auto make = [](bool visible, int x, int y, int scale,
+                   bool useThemeColor, int hue, int sat, int light) {
         LockScreen::ElementStyle st;
         st.visible = visible;
         st.x = x >= 0 ? static_cast<float>(std::clamp(x, 0, 100)) : -1.f;
         st.y = y >= 0 ? static_cast<float>(std::clamp(y, 0, 100)) : -1.f;
         st.scale = std::clamp(scale, 50, 200) / 100.f;
-        st.color = std::clamp(color, 0, 9);
+        st.useThemeColor = useThemeColor;
+        st.hue = std::clamp(hue, 0, 100) / 100.f;
+        st.sat = std::clamp(sat, 0, 100) / 100.f;
+        st.light = std::clamp(light, 0, 100) / 100.f;
         return st;
     };
     LockScreen::ElementStyles styles;
     styles.clock = make(m_config.lockShowClock, m_config.lockClockX, m_config.lockClockY,
-                        m_config.lockClockScale, m_config.lockClockColor);
+                        m_config.lockClockScale, m_config.lockClockUseThemeColor,
+                        m_config.lockClockHue, m_config.lockClockSat, m_config.lockClockLight);
     styles.date = make(m_config.lockShowDate, m_config.lockDateX, m_config.lockDateY,
-                       m_config.lockDateScale, m_config.lockDateColor);
+                       m_config.lockDateScale, m_config.lockDateUseThemeColor,
+                       m_config.lockDateHue, m_config.lockDateSat, m_config.lockDateLight);
     styles.battery = make(m_config.lockShowBattery, m_config.lockBatteryX,
                           m_config.lockBatteryY, m_config.lockBatteryScale,
-                          m_config.lockBatteryColor);
+                          m_config.lockBatteryUseThemeColor,
+                          m_config.lockBatteryHue, m_config.lockBatterySat,
+                          m_config.lockBatteryLight);
     styles.hint = make(m_config.lockShowHint, m_config.lockHintX, m_config.lockHintY,
-                       m_config.lockHintScale, m_config.lockHintColor);
+                       m_config.lockHintScale, m_config.lockHintUseThemeColor,
+                       m_config.lockHintHue, m_config.lockHintSat, m_config.lockHintLight);
     m_lockScreen->setElementStyles(styles);
+}
+
+void WiiUMenuApp::openLockPreview() {
+    if (!m_lockScreen || !m_lockCustomizeScreen) return;
+    m_lockPreviewActive = true;
+    syncLockElementStyles();
+    syncLockCustomizeWallpaper();
+    m_lockScreen->setSuspendedTitle(std::string(), false);
+    m_lockScreen->setGameArt({});
+    m_lockScreen->setGameIcon({}, 0, 0);
+    m_lockScreen->setPreviewMode(true, [this]() { closeLockPreview(); });
+    // Bring Lock above the customization overlay so it is a true fullscreen preview.
+    if (m_overlayLayer) {
+        m_overlayLayer->removeChild(m_lockScreen.get());
+        m_overlayLayer->addChild(m_lockScreen.get());
+    }
+    if (m_bgLayer) m_bgLayer->setVisible(true);
+    m_lockScreen->rearmInput();
+    m_lockScreen->show(/*instant=*/true);
+    sampleConsoleBatteryNow();
+    focusManager().setFocus(m_lockScreen.get());
+}
+
+void WiiUMenuApp::closeLockPreview() {
+    if (!m_lockPreviewActive) return;
+    m_lockPreviewActive = false;
+    if (m_lockScreen) {
+        m_lockScreen->setPreviewMode(false);
+        m_lockScreen->hide();
+    }
+    if (m_overlayLayer && m_lockCustomizeScreen) {
+        // Put the customization panel back on top and restore focus.
+        m_overlayLayer->removeChild(m_lockCustomizeScreen.get());
+        m_overlayLayer->addChild(m_lockCustomizeScreen.get());
+    }
+    if (m_lockCustomizeScreen) {
+        m_lockCustomizeScreen->rearmInput();
+        focusManager().setFocus(m_lockCustomizeScreen.get());
+    }
+    if (m_bgLayer) m_bgLayer->setVisible(true);
+    if (m_contentLayer) m_contentLayer->setVisible(true);
 }
 
 void WiiUMenuApp::createLockCustomizeScreen() {
@@ -3486,20 +3536,27 @@ void WiiUMenuApp::createLockCustomizeScreen() {
     m_lockCustomizeScreen->onAccessibilityAnnouncement([this](const std::string& text) {
         m_accessibility.announce(text);
     });
+    m_lockCustomizeScreen->onPreview([this]() { openLockPreview(); });
     m_lockCustomizeScreen->onChanged([this](const LockCustomizeScreen::State& st) {
-        m_config.lockShowClock = st.clock.visible;
-        m_config.lockClockX = st.clock.x; m_config.lockClockY = st.clock.y;
-        m_config.lockClockScale = st.clock.scale; m_config.lockClockColor = st.clock.color;
-        m_config.lockShowDate = st.date.visible;
-        m_config.lockDateX = st.date.x; m_config.lockDateY = st.date.y;
-        m_config.lockDateScale = st.date.scale; m_config.lockDateColor = st.date.color;
-        m_config.lockShowBattery = st.battery.visible;
-        m_config.lockBatteryX = st.battery.x; m_config.lockBatteryY = st.battery.y;
-        m_config.lockBatteryScale = st.battery.scale;
-        m_config.lockBatteryColor = st.battery.color;
-        m_config.lockShowHint = st.hint.visible;
-        m_config.lockHintX = st.hint.x; m_config.lockHintY = st.hint.y;
-        m_config.lockHintScale = st.hint.scale; m_config.lockHintColor = st.hint.color;
+        auto copy = [](const LockCustomizeScreen::ElementState& e, bool& vis,
+                       int& x, int& y, int& scale, bool& useTheme,
+                       int& hue, int& sat, int& light) {
+            vis = e.visible; x = e.x; y = e.y; scale = e.scale;
+            useTheme = e.useThemeColor; hue = e.hue; sat = e.sat; light = e.light;
+        };
+        copy(st.clock, m_config.lockShowClock, m_config.lockClockX, m_config.lockClockY,
+             m_config.lockClockScale, m_config.lockClockUseThemeColor,
+             m_config.lockClockHue, m_config.lockClockSat, m_config.lockClockLight);
+        copy(st.date, m_config.lockShowDate, m_config.lockDateX, m_config.lockDateY,
+             m_config.lockDateScale, m_config.lockDateUseThemeColor,
+             m_config.lockDateHue, m_config.lockDateSat, m_config.lockDateLight);
+        copy(st.battery, m_config.lockShowBattery, m_config.lockBatteryX,
+             m_config.lockBatteryY, m_config.lockBatteryScale,
+             m_config.lockBatteryUseThemeColor, m_config.lockBatteryHue,
+             m_config.lockBatterySat, m_config.lockBatteryLight);
+        copy(st.hint, m_config.lockShowHint, m_config.lockHintX, m_config.lockHintY,
+             m_config.lockHintScale, m_config.lockHintUseThemeColor,
+             m_config.lockHintHue, m_config.lockHintSat, m_config.lockHintLight);
         syncLockElementStyles();
     });
     m_lockCustomizeScreen->onClosed([this]() {
@@ -3521,17 +3578,23 @@ void WiiUMenuApp::openLockCustomizeSettings() {
     if (!m_lockCustomizeScreen) return;
     LockCustomizeScreen::State st;
     auto fill = [](LockCustomizeScreen::ElementState& e, bool v, int x, int y,
-                   int scale, int color) {
-        e.visible = v; e.x = x; e.y = y; e.scale = scale; e.color = color;
+                   int scale, bool useTheme, int hue, int sat, int light) {
+        e.visible = v; e.x = x; e.y = y; e.scale = scale;
+        e.useThemeColor = useTheme; e.hue = hue; e.sat = sat; e.light = light;
     };
     fill(st.clock, m_config.lockShowClock, m_config.lockClockX, m_config.lockClockY,
-         m_config.lockClockScale, m_config.lockClockColor);
+         m_config.lockClockScale, m_config.lockClockUseThemeColor,
+         m_config.lockClockHue, m_config.lockClockSat, m_config.lockClockLight);
     fill(st.date, m_config.lockShowDate, m_config.lockDateX, m_config.lockDateY,
-         m_config.lockDateScale, m_config.lockDateColor);
+         m_config.lockDateScale, m_config.lockDateUseThemeColor,
+         m_config.lockDateHue, m_config.lockDateSat, m_config.lockDateLight);
     fill(st.battery, m_config.lockShowBattery, m_config.lockBatteryX,
-         m_config.lockBatteryY, m_config.lockBatteryScale, m_config.lockBatteryColor);
+         m_config.lockBatteryY, m_config.lockBatteryScale,
+         m_config.lockBatteryUseThemeColor, m_config.lockBatteryHue,
+         m_config.lockBatterySat, m_config.lockBatteryLight);
     fill(st.hint, m_config.lockShowHint, m_config.lockHintX, m_config.lockHintY,
-         m_config.lockHintScale, m_config.lockHintColor);
+         m_config.lockHintScale, m_config.lockHintUseThemeColor,
+         m_config.lockHintHue, m_config.lockHintSat, m_config.lockHintLight);
     m_lockCustomizeScreen->setTheme(&m_theme);
     m_lockCustomizeScreen->configure(st);
     m_navigator.navigate(switchu::navigation::Route::LockCustomize);
