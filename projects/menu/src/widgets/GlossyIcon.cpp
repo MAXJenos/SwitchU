@@ -930,9 +930,7 @@ void GlossyIcon::onRender(nxui::Renderer& ren) {
     m_opacity = a * savedOp;
 
     const bool isFolderTile = m_entryKind == GridEntryKind::Folder;
-    const bool folderFrosted =
-        isFolderTile && m_folderColorIndex == switchu::folders::kFolderColorFrosted;
-    if (!folderFrosted) {
+    if (!isFolderTile) {
         ren.drawRoundedRect({drawRect.x + 1.f, drawRect.y + 6.f,
                              drawRect.width, drawRect.height},
                             nxui::Color(0.02f, 0.04f, 0.06f,
@@ -950,14 +948,6 @@ void GlossyIcon::onRender(nxui::Renderer& ren) {
         m_entryKind == GridEntryKind::Empty && portraitLayout;
     const bool savedLg = liquidGlassEnabled();
     const bool savedLgShader = liquidGlassShaderEnabled();
-    const float savedBorderW = borderWidth();
-    const nxui::Color savedHighlight = highlightColor();
-    if (isFolderTile) {
-        // Folder tiles carry no outer border / highlight stroke (only their
-        // background fill + artwork/name remain).
-        setBorderWidth(0.f);
-        setHighlightColor(savedHighlight.withAlpha(0.f));
-    }
     if (emptyPortraitPassThrough) {
         setLiquidGlassEnabled(false);
         setLiquidGlassShaderEnabled(false);
@@ -972,20 +962,9 @@ void GlossyIcon::onRender(nxui::Renderer& ren) {
             ren.drawRoundedRectOutline(drawRect.shrunk(1.f),
                 highlightColor().withAlpha(highlightColor().a * 0.55f * m_opacity),
                 std::max(0.f, cornerRadius() - 1.f), 1.f);
-    } else if (folderFrosted) {
-        // Frosted glass folder colour = transparent plate + blurred backdrop.
-        const float fr = std::clamp(cornerRadius(), 0.f, 64.f);
-        if (ren.gpu().offscreenReady()) {
-            ren.captureBlurredBackdrop(2.4f, 3);
-            ren.drawOffscreenRounded(0, drawRect, fr,
-                                     nxui::Color::white().withAlpha(m_opacity));
-            ren.drawRoundedRect(drawRect,
-                                nxui::Color(0.84f, 0.92f, 1.f, 0.10f * m_opacity), fr);
-        } else {
-            ren.drawRoundedRect(drawRect,
-                                nxui::Color(0.84f, 0.92f, 1.f, 0.24f * m_opacity), fr);
-        }
-        // Artwork / peeks / name (FolderStyleDraw skips its own shell border).
+    } else if (isFolderTile) {
+        // Folders draw only their own card/artwork — no outer glass bubble
+        // (which used to cover the wallpaper with a blank rounded plate).
         onContentRender(ren);
     } else {
         // Draws the shared plain-glass fill/border and then onContentRender()
@@ -1041,10 +1020,6 @@ void GlossyIcon::onRender(nxui::Renderer& ren) {
 
     m_opacity = savedOp;
     m_rect = savedRect;
-    if (isFolderTile) {
-        setBorderWidth(savedBorderW);
-        setHighlightColor(savedHighlight);
-    }
     setLiquidGlassShade(savedShade);
     if (emptyPortraitPassThrough) {
         setLiquidGlassEnabled(savedLg);

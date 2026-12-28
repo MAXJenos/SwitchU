@@ -286,11 +286,22 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
         theme.outline = nxui::Color(1.f, 1.f, 1.f, 0.14f * opacity);
         theme.title = nxui::Color::white().withAlpha(0.98f * opacity);
     } else if (frostedColor) {
-        // Frosted glass = transparent plate + blurred backdrop. The caller
-        // (GlossyIcon / FolderOptions preview) draws the blurred backdrop
-        // behind the tile; here keep the plate transparent and borderless.
+        // Frosted glass = transparent plate + real blurred backdrop inside
+        // the folder card (no outer bubble; caller skips the tile glass).
+        if (ren.gpu().offscreenReady()) {
+            ren.captureBlurredBackdrop(2.4f, 3);
+            ren.drawOffscreenRounded(0, shell, shellRadius,
+                                     nxui::Color::white().withAlpha(opacity));
+            ren.drawRoundedRect(shell,
+                                nxui::Color(0.84f, 0.92f, 1.f, 0.10f * opacity),
+                                shellRadius);
+        } else {
+            ren.drawRoundedRect(shell,
+                                nxui::Color(0.84f, 0.92f, 1.f, 0.24f * opacity),
+                                shellRadius);
+        }
         theme.fill = nxui::Color(0.f, 0.f, 0.f, 0.f);
-        theme.outline = nxui::Color(0.f, 0.f, 0.f, 0.f);
+        theme.outline = nxui::Color::white().withAlpha(0.50f * opacity);
         theme.title = nxui::Color::white().withAlpha(0.98f * opacity);
     }
     const int style = normalizeFolderStyle(args.styleIndex);
@@ -462,6 +473,17 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
 
     if (style == kFolderStyleNone) {
         // Title-like preview: full-bleed face, no folder plate / peeks / name.
+        if (frostedColor) {
+            if (ren.gpu().offscreenReady()) {
+                ren.captureBlurredBackdrop(2.4f, 3);
+                ren.drawOffscreenRounded(0, shell, shellRadius,
+                                         nxui::Color::white().withAlpha(opacity));
+            } else {
+                ren.drawRoundedRect(shell,
+                                    nxui::Color(0.84f, 0.92f, 1.f, 0.24f * opacity),
+                                    shellRadius);
+            }
+        }
         if (cover) {
             ren.drawTextureRounded(cover, shell, shellRadius,
                                    nxui::Color::white().withAlpha(opacity));
@@ -478,6 +500,8 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
             accent.withAlpha((theme.light ? 0.10f : 0.14f) * opacity);
         ren.drawRoundedRect(shell, theme.fill, shellRadius);
         ren.drawRoundedRect(shell, plateWash, shellRadius);
+        ren.drawRoundedRectOutline(shell.shrunk(1.f * s), theme.outline,
+                                   std::max(8.f, shellRadius - 1.f * s), 1.5f * s);
         if (livePeekGrid || peekComposite || (cover && (useCover || args.coverIsFolderPoster))) {
             const nxui::Rect host = inner.shrunk(8.f * s);
             const float bottomPad = namedGutter;
@@ -517,6 +541,8 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
         ren.drawRoundedRect(body, theme.fill, bodyRadius);
         ren.drawRoundedRect(body, accent.withAlpha((theme.light ? 0.08f : 0.12f) * opacity),
                             bodyRadius);
+        ren.drawRoundedRectOutline(body.shrunk(1.f * s), theme.outline,
+                                   std::max(8.f, bodyRadius - 1.f * s), 1.5f * s);
         if (useCover) {
             const nxui::Rect host = body.shrunk(6.f * s);
             const float topPad = 4.f * s;
@@ -557,6 +583,8 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
         ren.drawRoundedRect(front, theme.fill, cardR);
         ren.drawRoundedRect(front, accent.withAlpha((theme.light ? 0.10f : 0.14f) * opacity),
                             cardR);
+        ren.drawRoundedRectOutline(front.shrunk(1.f * s), theme.outline,
+                                   std::max(7.f, cardR - 1.f * s), 1.5f * s);
         if (useCover) {
             const nxui::Rect host = front.shrunk(6.f * s);
             const float topPad = 4.f * s;
@@ -593,6 +621,8 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
         ren.pushClipRect({shell.x, shell.y, spineW + shellRadius * 0.45f, shell.height});
         ren.drawRoundedRect(shell, accent.withAlpha(0.92f * opacity), shellRadius);
         ren.popClipRect();
+        ren.drawRoundedRectOutline(shell.shrunk(1.f * s), theme.outline,
+                                   std::max(8.f, shellRadius - 1.f * s), 1.5f * s);
         if (useCover) {
             const nxui::Rect host = body.shrunk(6.f * s);
             const float topPad = 4.f * s;
@@ -627,6 +657,12 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
         drawTopCap(ren, inner, innerRadius, accent, sliceH, opacity);
     else if (style == kFolderStyleLabel)
         drawBottomBand(ren, inner, innerRadius, accent, sliceH, opacity);
+    else if (style == kFolderStyleRing)
+        ren.drawRoundedRectOutline(inner, accent.withAlpha(0.90f * opacity),
+                                   innerRadius, std::max(2.5f, 3.6f * s));
+
+    if (style != kFolderStyleRing)
+        ren.drawRoundedRectOutline(inner, theme.outline, innerRadius, 1.5f * s);
 
     if (useCover) {
         const float topPad = style == kFolderStyleSimple
