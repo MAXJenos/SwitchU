@@ -31,6 +31,10 @@ public:
 
     void setLiquidGlassEnabled(bool b) { m_liquidGlassEnabled = b; }
     bool liquidGlassEnabled() const    { return m_liquidGlassEnabled; }
+    // Lightweight transparent glass: low-alpha tint + border only. Never
+    // captures/blurs the framebuffer, so a custom wallpaper behind stays sharp.
+    void setPlainGlassEnabled(bool b) { m_plainGlassEnabled = b; }
+    bool plainGlassEnabled() const { return m_plainGlassEnabled; }
     void setForceLiquidGlass(bool b)   { m_forceLiquidGlass = b; }
     bool forceLiquidGlass() const      { return m_forceLiquidGlass; }
     void setLiquidGlassShaderEnabled(bool b) { m_liquidGlassShaderEnabled = b; }
@@ -64,6 +68,7 @@ protected:
     float m_blurRadius   = 2.0f;
     int   m_blurPasses   = 3;
     bool  m_liquidGlassEnabled = false;
+    bool  m_plainGlassEnabled = false;
     bool  m_forceLiquidGlass = false;
     bool  m_liquidGlassShaderEnabled = true;
     float m_liquidGlassShade = 0.f;

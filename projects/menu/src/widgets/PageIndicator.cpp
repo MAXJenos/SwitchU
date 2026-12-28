@@ -5,6 +5,7 @@
 
 PageIndicator::PageIndicator() {
     setPadding(10.f, 18.f, 10.f, 18.f);
+    setPlainGlassEnabled(true);
 }
 
 void PageIndicator::setPageCount(int total) {

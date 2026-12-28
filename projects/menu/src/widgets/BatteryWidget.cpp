@@ -17,6 +17,7 @@ constexpr float kPercentScale = ui::fontScale(ui::kLabelPx, ui::kSmallFontPx);
 
 BatteryWidget::BatteryWidget() {
     setTag("battery");
+    setPlainGlassEnabled(true);
     setFocusable(true);
     setActivateOnFirstTouch(true);
     refreshAccessibility();

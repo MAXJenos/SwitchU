@@ -13,6 +13,7 @@ ProfileLockButton::ProfileLockButton() {
     setPadding(6.f);
     setLiquidGlassEnabled(true);
     setForceLiquidGlass(true);
+    setPlainGlassEnabled(true);
     setBlurEnabled(false);
     setPanelOpacity(0.90f);
     setBorderWidth(1.8f);

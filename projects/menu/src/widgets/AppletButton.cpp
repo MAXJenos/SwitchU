@@ -10,6 +10,7 @@ AppletButton::AppletButton() {
     setPadding(6.f);
     setLiquidGlassEnabled(true);
     setForceLiquidGlass(true);
+    setPlainGlassEnabled(true);
     setBlurEnabled(false);
     setBorderWidth(2.2f);
     // Sidebar chrome: one tap opens (Album / Settings / Theme Shop / …).

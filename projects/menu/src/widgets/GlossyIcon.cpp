@@ -372,9 +372,9 @@ GlossyIcon::GlossyIcon() {
     setCornerRadius(16.f);
     setPadding(8.f);
     setLiquidGlassEnabled(true);
-    // Do not capture/refract the framebuffer behind each tile: with a custom
-    // wallpaper this glass shader blurred the wallpaper showing through the
-    // transparent icon borders. Frosted inset keeps the glass look sharp.
+    // Shared lightweight transparent glass: no framebuffer capture/refraction
+    // (keeps custom wallpaper sharp) and avoids the opaque white frosted fill.
+    setPlainGlassEnabled(true);
     setLiquidGlassShaderEnabled(false);
     setBlurEnabled(false);
 }
@@ -958,22 +958,9 @@ void GlossyIcon::onRender(nxui::Renderer& ren) {
             ren.drawRoundedRectOutline(drawRect.shrunk(1.f),
                 highlightColor().withAlpha(highlightColor().a * 0.55f * m_opacity),
                 std::max(0.f, cornerRadius() - 1.f), 1.f);
-    } else if (liquidGlassEnabled()) {
-        // Lightweight transparent glass: no framebuffer capture/refraction (so
-        // the wallpaper behind stays sharp), and much more see-through than the
-        // opaque frosted-inset fallback that looked white on light themes.
-        const nxui::Color base = baseColor();
-        const float fillA = std::clamp(base.a * 0.32f, 0.05f, 0.20f) * m_opacity;
-        ren.drawRoundedRect(drawRect, base.withAlpha(fillA), cornerRadius());
-        if (highlightColor().a > 0.01f)
-            ren.drawRoundedRectOutline(drawRect.shrunk(1.f),
-                highlightColor().withAlpha(highlightColor().a * 0.55f * m_opacity),
-                std::max(0.f, cornerRadius() - 1.f), 1.f);
-        if (borderColor().a > 0.01f)
-            ren.drawRoundedRectOutline(drawRect,
-                borderColor().withAlpha(borderColor().a * 0.80f * m_opacity),
-                cornerRadius(), std::max(1.f, borderWidth()));
     } else {
+        // Draws the shared plain-glass fill/border and then onContentRender()
+        // (the icon artwork itself).
         nxui::GlassWidget::onRender(ren);
     }
 

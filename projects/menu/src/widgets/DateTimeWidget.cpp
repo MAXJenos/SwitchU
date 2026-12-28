@@ -39,6 +39,7 @@ std::string replaceToken(std::string text, const std::string& token,
 
 DateTimeWidget::DateTimeWidget() {
     setTag("clock");
+    setPlainGlassEnabled(true);
     setFocusable(true);
     setActivateOnFirstTouch(true);
     auto& i18n = nxui::I18n::instance();

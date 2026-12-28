@@ -86,6 +86,22 @@ void GlassPanel::onRender(Renderer& ren) {
 
     float op = m_opacity * m_panelOpacity;
 
+    if (m_plainGlassEnabled && op > 0.01f) {
+        const float fillA = std::clamp(m_base.a * 0.32f, 0.05f, 0.20f) * op;
+        ren.drawRoundedRect(r, m_base.withAlpha(fillA), m_radius);
+        if (m_highlight.a > 0.01f) {
+            ren.drawRoundedRectOutline(r.shrunk(1.f),
+                m_highlight.withAlpha(m_highlight.a * 0.55f * op),
+                std::max(0.f, m_radius - 1.f), 1.f);
+        }
+        if (m_borderW > 0.f) {
+            ren.drawRoundedRectOutline(r,
+                m_border.withAlpha(m_border.a * 0.80f * op),
+                m_radius, m_borderW);
+        }
+        return;
+    }
+
     // Opaque backing: fully blocks anything drawn underneath
     if (m_backingEnabled && op > 0.01f) {
         ren.drawRoundedRect(r, m_backingColor.withAlpha(op), m_radius);

@@ -925,12 +925,14 @@ void SteamGridDbBackdrop::drawSet(nxui::Renderer& renderer,
 
     if (set.hasHero && set.hero.valid()) {
         const bool fullHero = useFullHeroOpacity();
-        // Wallpaper is the "hero" only where no game hero exists. Whenever a
-        // hero is shown, paint it fully opaque so the custom wallpaper never
-        // bleeds through / overlaps it.
+        // Grid: hero alpha = (1 - mask) lets the theme-colour gradient behind
+        // act as the mask. The custom wallpaper fades out separately via
+        // WaraWaraBackground's wallpaper fade, so no white mask overlay is
+        // painted over the wallpaper during transitions.
+        const float heroAlpha = fullHero ? 1.f : (1.f - m_gridHeroMaskOpacity);
         renderer.pushClipRect(screenBase);
         renderer.drawTexture(&set.hero, fillRect(set.hero, screen, 0.5f, 0.5f),
-                             nxui::Color::white().withAlpha(alpha));
+                             nxui::Color::white().withAlpha(alpha * heroAlpha));
         renderer.popClipRect();
         if (fullHero) {
             // Soft bottom scrim so chrome stays legible over bright/dark heroes.
@@ -938,13 +940,6 @@ void SteamGridDbBackdrop::drawSet(nxui::Renderer& renderer,
                 screenBase,
                 nxui::Color(0.f, 0.f, 0.f, 0.04f * alpha),
                 nxui::Color(0.f, 0.f, 0.f, 0.46f * alpha));
-        } else if (m_gridHeroMaskOpacity > 0.001f) {
-            // Grid theme-colour mask over the opaque hero.
-            const float maskA = m_gridHeroMaskOpacity * alpha;
-            renderer.drawGradientRect(
-                screenBase,
-                m_gridMaskTop.withAlpha(maskA),
-                m_gridMaskBottom.withAlpha(maskA));
         }
     }
 
