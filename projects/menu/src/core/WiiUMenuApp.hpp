@@ -1427,6 +1427,10 @@ private:
     // Lock screen without its own wallpaper must not inherit the HOME custom
     // wallpaper: drawer draws the live theme background with its image hidden.
     bool m_lockHideHomeWallpaper = false;
+    // Last game whose hero was shown on HOME (kept for Settings preview peeks).
+    std::uint64_t m_lastGameHeroTitleId = 0;
+    bool m_previewHeroActive = false;
+    std::uint64_t m_previewHeroLastId = 0;
     std::uint64_t m_lastHeroFocusTitleId = 0;
     float m_lastHeroFocusX = 0.f;
     float m_lastHeroFocusY = 0.f;

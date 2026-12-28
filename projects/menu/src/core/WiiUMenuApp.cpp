@@ -13417,6 +13417,22 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     if (m_folderCaptureReady)
         openCapturedFolder();
 
+    // Settings hero blur / grid mask sliders peek HOME: re-evaluate hero
+    // artwork when preview peek turns on/off or the remembered title changes
+    // (the normal backdrop sync is skipped while Settings is active).
+    {
+        const bool previewHero = m_settings && m_settings->isActive()
+            && !m_editMode && m_lastGameHeroTitleId != 0
+            && m_settings->heroArtworkPreviewPeeking();
+        if (previewHero != m_previewHeroActive
+            || (previewHero && m_previewHeroLastId != m_lastGameHeroTitleId)) {
+            m_previewHeroActive = previewHero;
+            m_previewHeroLastId = previewHero ? m_lastGameHeroTitleId : 0;
+            if (m_steamGridDbBackdrop)
+                showFocusedSteamGridDbArtwork(false);
+        }
+    }
+
     // Wallpaper is the non-hero backdrop: fade it out smoothly while a game
     // hero is visible and back in naturally when moving to a no-hero area.
     if (m_background) {

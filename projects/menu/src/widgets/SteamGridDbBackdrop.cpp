@@ -771,10 +771,22 @@ bool SteamGridDbBackdrop::hasDisplayedHero() const {
 float SteamGridDbBackdrop::displayedHeroOpacity() const {
     if (!m_enabled || !isVisible())
         return 0.f;
-    const auto& set = m_sets[m_current];
-    if (!set.hasHero || !set.hero.valid())
+    const float art = std::clamp(m_artworkOpacity.value(), 0.f, 1.f);
+    if (art <= 0.002f)
         return 0.f;
-    return std::clamp(m_artworkOpacity.value(), 0.f, 1.f);
+    const auto& cur = m_sets[m_current];
+    const auto& prev = m_sets[1 - m_current];
+    const bool curHero = cur.hasHero && cur.hero.valid();
+    const bool prevHero = m_showPreviousDuringCrossfade
+        && prev.hasHero && prev.hero.valid();
+    if (!curHero && !prevHero)
+        return 0.f;
+    if (curHero && prevHero)
+        return art;
+    const float t = std::clamp(m_fade.value(), 0.f, 1.f);
+    if (curHero)
+        return art * t; // entering hero: fade wallpaper over full transition
+    return art * (1.f - t); // outgoing hero to logo-only selection
 }
 
 float SteamGridDbBackdrop::displayedHeroLuminance() const {

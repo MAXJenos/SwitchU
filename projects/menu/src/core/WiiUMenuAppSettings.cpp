@@ -3113,15 +3113,24 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
         return SteamGridDbManager::hasDisplayHero(titleId);
     };
 
+    // Hero blur / grid-mask sliders peek HOME while adjusting: keep showing the
+    // last focused game's hero even though the cursor now sits on Settings.
+    const bool previewPeek = !m_editMode && m_lastGameHeroTitleId != 0
+        && m_settings && m_settings->heroArtworkPreviewPeeking();
+
     // Cursor on any non-grid chrome (side rail, avatar, clock, switch-view,
     // quick-settings, etc.): force no game hero backdrop. Without this the
     // grid's last focused index kept the previous game's hero visible.
-    const bool focusSuppressesHero = !m_editMode && focusedNow != nullptr
-        && focusedNow->tag() != "glossy_icon";
+    const bool focusSuppressesHero = !previewPeek && !m_editMode
+        && focusedNow != nullptr && focusedNow->tag() != "glossy_icon";
 
     // While carrying a title, keep its hero — hopping focus across slots for
     // placement would otherwise thrash hero loads and lag the folder.
-    if (m_editMode && m_editHeldTitleId != 0
+    if (previewPeek) {
+        heroTitleId = m_lastGameHeroTitleId;
+        logoTitleId = m_lastGameHeroTitleId < kFolderTitleIdPrefix
+            ? m_lastGameHeroTitleId : 0;
+    } else if (m_editMode && m_editHeldTitleId != 0
         && m_editHeldTitleId < kFolderTitleIdPrefix
         && !switchu::widgets::isWidgetTitleId(m_editHeldTitleId)) {
         heroTitleId = m_editHeldTitleId;
@@ -3173,6 +3182,8 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
             }
         }
     }
+    if (!previewPeek && heroTitleId != 0)
+        m_lastGameHeroTitleId = heroTitleId;
     // Pick hero.img vs widehero.img from the live tile shape (not a cached
     // layout snapshot): wide tile -> wide hero, poster/tall -> hero, square ->
     // per-game toggle. Single-row (poster-shaped) view also uses normal hero.

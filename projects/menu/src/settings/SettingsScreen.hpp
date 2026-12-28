@@ -24,6 +24,12 @@ public:
     SettingsScreen();
     ~SettingsScreen() override = default;
 
+    // True while a settings row requests a translucent HOME peek behind the
+    // page (hero blur / grid mask sliders with preview enabled).
+    bool heroArtworkPreviewPeeking() const {
+        return isActive() && backgroundPeekAmount() > 0.005f;
+    }
+
     void onWireframeChange(BoolCb cb)   { m_wireframeCb = std::move(cb); }
     void onHomeOrientationChange(std::function<void(HomeOrientation)> cb) {
         m_homeOrientationCb = std::move(cb);
