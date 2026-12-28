@@ -663,17 +663,31 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
     m_requestedTitleId = heroTitleId;
     m_requestedLogoTitleId = logoTitleId;
     ++m_requestGeneration;
-    // Coalesce very rapid focus changes. GPU/decoded cache hits above remain
-    // immediate, while disk decoding waits until the selection has been stable
-    // briefly instead of repeatedly decoding artwork the user has passed.
-    m_decodeDebounce = forceReload ? 0.f : 0.10f;
+    // A preload decode that already matches this exact hero is promoted to the
+    // focused request instead of being cancelled and decoded again.
+    bool promotedPending = false;
+    if (!forceReload && m_pendingDecode && m_pendingDecode->state
+        && !m_pendingDecode->state->cancelled.load()) {
+        auto& a = m_pendingDecode->state->artwork;
+        if (!a.logoOnly && a.titleId == heroTitleId
+            && a.logoTitleId == logoTitleId
+            && a.portrait == m_portraitBackdrop
+            && a.heroPath == requestedHeroPath) {
+            a.generation = m_requestGeneration;
+            promotedPending = true;
+        }
+    }
+    // Focused hero requests decode immediately (no debounce): once the cursor
+    // stops on a game its transition should start on the next frames.
+    m_decodeDebounce = 0.f;
     m_readyArtwork.reset();
     m_uploadStage = 0;
-    if (m_pendingDecode && m_pendingDecode->state)
+    if (!promotedPending && m_pendingDecode && m_pendingDecode->state)
         m_pendingDecode->state->cancelled.store(true);
-    DebugLog::log("[steamgriddb-ui] cache miss title=%016llX logo=%016llX",
+    DebugLog::log("[steamgriddb-ui] cache miss title=%016llX logo=%016llX%s",
                   static_cast<unsigned long long>(heroTitleId),
-                  static_cast<unsigned long long>(logoTitleId));
+                  static_cast<unsigned long long>(logoTitleId),
+                  promotedPending ? " (promote preload)" : "");
 }
 
 SteamGridDbBackdrop::DecodedImage SteamGridDbBackdrop::decodeImage(
@@ -1386,6 +1400,22 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
                                m_portraitBackdrop, false, m_requestedHeroPath);
     } else if (!m_pendingDecode && !m_readyArtwork
                && !m_preloadPaused && m_preloadGapSec <= 0.f) {
+        // Priority: decode neighbour games' heroes first so moving the cursor
+        // during normal browsing hits the decoded cache immediately instead of
+        // waiting behind orientation / alternate-variant warm-up jobs.
+        for (std::uint64_t titleId : m_preloadTitleIds) {
+            const bool decoded = hasDecodedArtwork(titleId, m_portraitBackdrop);
+            const bool missing = std::find(m_missingArtworkTitleIds.begin(),
+                                           m_missingArtworkTitleIds.end(), titleId)
+                != m_missingArtworkTitleIds.end();
+            if (!decoded && !missing && !hasGpuArtwork(titleId, m_portraitBackdrop)) {
+                DebugLog::log("[steamgriddb-ui] prefetch scheduled title=%016llX",
+                              static_cast<unsigned long long>(titleId));
+                startPendingDecode(titleId, titleId, m_portraitBackdrop);
+                m_preloadGapSec = m_preloadMinInterval;
+                return;
+            }
+        }
         // Warm the opposite Customize Hero slot for the focused title so Flip-
         // Grip / landscape rotates can swap crops without a post-flip hitch.
         if (m_requestedTitleId != 0
@@ -1449,19 +1479,6 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
                     m_preloadGapSec = m_preloadMinInterval;
                     return;
                 }
-            }
-        }
-        for (std::uint64_t titleId : m_preloadTitleIds) {
-            const bool decoded = hasDecodedArtwork(titleId, m_portraitBackdrop);
-            const bool missing = std::find(m_missingArtworkTitleIds.begin(),
-                                           m_missingArtworkTitleIds.end(), titleId)
-                != m_missingArtworkTitleIds.end();
-            if (!decoded && !missing && !hasGpuArtwork(titleId, m_portraitBackdrop)) {
-                DebugLog::log("[steamgriddb-ui] prefetch scheduled title=%016llX",
-                              static_cast<unsigned long long>(titleId));
-                startPendingDecode(titleId, titleId, m_portraitBackdrop);
-                m_preloadGapSec = m_preloadMinInterval;
-                break;
             }
         }
     }

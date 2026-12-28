@@ -8349,8 +8349,8 @@ void WiiUMenuApp::paceShelfAfterOverlayClose() {
     // focus onto the poster shelf and used to schedule streamer + hero
     // neighbour I/O together. Tight radius + deferred/paced preload first.
     // Heavy app-exit return: longer hold — title teardown still thrashing SD.
-    const float deferSec = m_heavyAppExitReturn ? 3.5f : 2.0f;
-    const float paceSec = m_heavyAppExitReturn ? 6.0f : 4.0f;
+    const float deferSec = m_heavyAppExitReturn ? 2.5f : 1.2f;
+    const float paceSec = m_heavyAppExitReturn ? 4.5f : 2.8f;
     m_deferBackdropPreloadSec = std::max(m_deferBackdropPreloadSec, deferSec);
     m_returnPreloadPaceSec = std::max(m_returnPreloadPaceSec, paceSec);
     m_frameTapStatus.probe(0.f, 0.f);
@@ -8363,7 +8363,7 @@ void WiiUMenuApp::paceShelfAfterOverlayClose() {
         m_iconStreamer.startSoftLanding(2.0f, 2, 1.75f, 3);
     }
     if (m_steamGridDbBackdrop)
-        m_steamGridDbBackdrop->setPreloadMinInterval(m_heavyAppExitReturn ? 0.70f : 0.25f);
+        m_steamGridDbBackdrop->setPreloadMinInterval(m_heavyAppExitReturn ? 0.35f : 0.08f);
 }
 
 void WiiUMenuApp::finishCloseFolder(std::uint32_t oldId, bool preserveEditMode) {
@@ -13554,7 +13554,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     if (m_returnPreloadPaceSec > 0.f) {
         m_returnPreloadPaceSec = std::max(0.f, m_returnPreloadPaceSec - dt);
         if (m_returnPreloadPaceSec <= 0.f && m_steamGridDbBackdrop)
-            m_steamGridDbBackdrop->setPreloadMinInterval(0.18f);
+            m_steamGridDbBackdrop->setPreloadMinInterval(0.06f);
     }
     if (m_steamGridDbBackdrop) {
         // Pause neighbour hero warm while the user is navigating; focused art

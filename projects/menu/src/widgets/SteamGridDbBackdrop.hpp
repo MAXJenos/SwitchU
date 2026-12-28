@@ -203,7 +203,7 @@ private:
     bool m_waitForGpuBeforeUpload = false;
     // Cruise neighbour warm (~0.9 MiB hero reads). 0 = as soon as free (too
     // aggressive on SD while browsing single-row with heroes).
-    float m_preloadMinInterval = 0.18f;
+    float m_preloadMinInterval = 0.06f;
     float m_preloadGapSec = 0.f;
     // The opposite-orientation warm check reads two metadata.json files from
     // SD. Its answer only changes with a new request, so remember it per
