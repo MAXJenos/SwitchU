@@ -775,6 +775,7 @@ private:
     void syncLayoutFlipState();
     // Apply NWindow transform + Input remap + HOME shell reflow.
     void applyHomeOrientationState(bool saveConfig = false);
+    void reapplyHomeOrientationAfterWake();
     void cycleHomeOrientation();
     void syncOrientationButtonState();
     void placeOrientationButton();

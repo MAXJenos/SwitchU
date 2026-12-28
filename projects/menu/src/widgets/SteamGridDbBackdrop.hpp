@@ -85,6 +85,9 @@ public:
     // Folder override/fallback: hero from one id, logo from another (0 = none).
     void showArtwork(std::uint64_t heroTitleId, std::uint64_t logoTitleId,
                      bool forceReload = false);
+    // Lock unlock: snap the already-loaded requested hero on-screen with no
+    // crossfade/exit/enter animation (unlock reveals a settled backdrop).
+    void settleForUnlock();
     /// Override which hero file (hero.img / widehero.img) is used for a title.
     void setHeroPathOverride(std::uint64_t titleId, const std::string& path) {
         m_overrideTitleId = titleId;

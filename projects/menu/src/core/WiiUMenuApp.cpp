@@ -1867,6 +1867,28 @@ void WiiUMenuApp::placeTitlePill() {
     m_titlePill->relayoutForCanvas();
 }
 
+void WiiUMenuApp::reapplyHomeOrientationAfterWake() {
+    // Wake only needs the display orientation/input projection re-asserted.
+    // A full applyHomeOrientationState() reflows/rebuilds the HOME grid and
+    // re-bakes wallpaper/hero state, which made unlock replay the backdrop
+    // transition and stuttered the Lock reveal.
+    switchu::menu::applyHomeOrientation(m_config.homeOrientation);
+    app().input().setDisplayOrientation(
+        static_cast<nxui::DisplayOrientation>(m_config.homeOrientation));
+    const bool portrait = m_homeLayout.isPortrait();
+    if (portrait) {
+        app().renderer().setLayoutOrientation(
+            static_cast<nxui::DisplayOrientation>(m_config.homeOrientation),
+            m_homeLayout.logicalW(), m_homeLayout.logicalH());
+        app().input().setLogicalLayoutSize(
+            m_homeLayout.logicalW(), m_homeLayout.logicalH());
+    } else {
+        app().renderer().setLayoutOrientation(
+            nxui::DisplayOrientation::Landscape0, 0.f, 0.f);
+        app().input().setLogicalLayoutSize(1280.f, 720.f);
+    }
+}
+
 void WiiUMenuApp::applyHomeOrientationState(bool saveConfig) {
     m_config.homeOrientationCycle = sanitizeHomeOrientationCycle(
         m_config.homeOrientationCycle,
@@ -1966,6 +1988,15 @@ void WiiUMenuApp::applyHomeOrientationState(bool saveConfig) {
     m_forceCursorTeleport = true;
     updateCursor();
     m_forceCursorTeleport = false;
+    // A HOME reflow under Lock must never steal focus from the Lock surface
+    // (otherwise A stops unlocking even though the plane is still shown).
+    if (m_lockViewActive && m_lockScreen && m_lockScreen->isActive()) {
+        if (m_lockAuthOverlay && m_lockAuthOverlay->isActive())
+            focusManager().setFocus(m_lockAuthOverlay.get());
+        else
+            focusManager().setFocus(m_lockScreen.get());
+        if (m_cursor) m_cursor->setVisible(false);
+    }
     if (saveConfig)
         m_config.save();
 }
@@ -10571,14 +10602,13 @@ void WiiUMenuApp::buildGrid() {
     m_lockScreen->setBackdropDrawer([this](nxui::Renderer& ren, float dy, float opacity, float scale) {
         if (!m_background)
             return;
-        if (m_lockHideHomeWallpaper) {
-            // Keep the theme gradient/shapes, hide the HOME custom wallpaper.
-            m_background->setWallpaperFade(0.f);
-            m_background->renderShifted(ren, dy, opacity, scale);
-            m_background->setWallpaperFade(m_wallpaperHeroFade);
-        } else {
-            m_background->renderShifted(ren, dy, opacity, scale);
-        }
+        // Lock must show the full wallpaper even when a HOME hero has faded
+        // it out (the hero is hidden behind the Lock plane). Otherwise the
+        // lock enter briefly shows only the blank theme gradient.
+        const float lockFade = m_lockHideHomeWallpaper ? 0.f : 1.f;
+        m_background->setWallpaperFade(lockFade);
+        m_background->renderShifted(ren, dy, opacity, scale);
+        m_background->setWallpaperFade(m_wallpaperHeroFade);
     });
     // Lock is created after the initial theme apply; resolve its custom
     // wallpaper / hide-home-wallpaper state now that the screen exists.
@@ -10597,6 +10627,17 @@ void WiiUMenuApp::buildGrid() {
             m_cursor->setVisible(false);
         restoreFocusAfterLock();
         snapCursorToFocus();
+        // Reveal HOME's normal wallpaper/hero balance immediately under the
+        // exit plane; the lock plane keeps drawing the full wallpaper itself.
+        {
+            const float homeFade = m_steamGridDbBackdrop
+                ? 1.f - m_steamGridDbBackdrop->displayedHeroOpacity() : 1.f;
+            m_wallpaperHeroFade = homeFade;
+            if (m_background)
+                m_background->setWallpaperFade(homeFade);
+        }
+        if (m_steamGridDbBackdrop)
+            m_steamGridDbBackdrop->settleForUnlock();
         // Folder cover warming stays in finishExitLockView (after the reveal
         // animation) so unlock stays responsive and never hitches the curtain.
     });
@@ -11801,6 +11842,12 @@ void WiiUMenuApp::enterLockView(bool instant) {
             m_contentLayer->setVisible(false);
         if (m_bgLayer)
             m_bgLayer->setVisible(true);
+        {
+            const float lockFade = m_lockHideHomeWallpaper ? 0.f : 1.f;
+            m_wallpaperHeroFade = lockFade;
+            if (m_background)
+                m_background->setWallpaperFade(lockFade);
+        }
         raiseLockInputStack();
         if (m_lockAuthOverlay && m_lockAuthOverlay->isActive())
             focusManager().setFocus(m_lockAuthOverlay.get());
@@ -11875,6 +11922,14 @@ void WiiUMenuApp::enterLockView(bool instant) {
             m_lockReturnTitleId = icons[idx]->titleId();
     }
     m_lockViewActive = true;
+    // Show the real wallpaper behind/through the Lock enter instead of the
+    // theme gradient left when a HOME hero faded the wallpaper out.
+    {
+        const float lockFade = m_lockHideHomeWallpaper ? 0.f : 1.f;
+        m_wallpaperHeroFade = lockFade;
+        if (m_background)
+            m_background->setWallpaperFade(lockFade);
+    }
     if (m_bgLayer)
         m_bgLayer->setVisible(true);
     // Keep HOME under Lock during animated enter so Curtain/Wipe/Dissolve/Zoom
@@ -13127,7 +13182,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
             DebugLog::log("[power] wake step: underscan mode=%d", m_lastOperationMode);
             // Prefer last daemon-forwarded mode; avoid stale local libnx cache.
             switchu::menu::applyScreenUnderscan(m_lastOperationMode);
-            applyHomeOrientationState(false);
+            reapplyHomeOrientationAfterWake();
         } else if (step == 2) {
             // Never Mix_PlayMusic here. 2026-11-14 menu.log: wake reached
             // "wake step: audio" then froze on Lock — Mix_PlayMusic soft-locked
@@ -13612,7 +13667,11 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     // hero is visible and back in naturally when moving to a no-hero area.
     if (m_background) {
         float wallpaperTarget = 1.f;
-        if (!m_lockViewActive && m_steamGridDbBackdrop)
+        const bool lockSettled = m_lockViewActive
+            && !(m_lockScreen && m_lockScreen->isUnlocking());
+        if (lockSettled)
+            wallpaperTarget = m_lockHideHomeWallpaper ? 0.f : 1.f;
+        else if (m_steamGridDbBackdrop)
             wallpaperTarget = 1.f - m_steamGridDbBackdrop->displayedHeroOpacity();
         const float blend = std::min(1.f, std::max(0.f, dt) * 8.f);
         m_wallpaperHeroFade += (wallpaperTarget - m_wallpaperHeroFade) * blend;

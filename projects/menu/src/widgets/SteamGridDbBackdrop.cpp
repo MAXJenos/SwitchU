@@ -286,6 +286,38 @@ bool SteamGridDbBackdrop::isArtworkBusy() const {
         || m_uploadStage > 0;
 }
 
+void SteamGridDbBackdrop::settleForUnlock() {
+    int target = -1;
+    for (int i = 0; i < static_cast<int>(m_sets.size()); ++i) {
+        const auto& set = m_sets[static_cast<std::size_t>(i)];
+        if (m_requestedTitleId != 0
+            && set.titleId == m_requestedTitleId
+            && set.heroPath == m_requestedHeroPath
+            && set.portrait == m_portraitBackdrop
+            && (set.hasHero || set.hasLogo)) {
+            target = i;
+            break;
+        }
+    }
+    if (target >= 0) {
+        if (m_pendingDecode && m_pendingDecode->state)
+            m_pendingDecode->state->cancelled.store(true);
+        m_pendingDecode.reset();
+        m_readyArtwork.reset();
+        m_uploadStage = 0;
+        m_current = target;
+        m_appliedGeneration = m_requestGeneration;
+    }
+    m_heroExiting = false;
+    m_heroExitT = 0.f;
+    m_showPreviousDuringCrossfade = false;
+    m_holdDisplayedHero = false;
+    m_currentDisplayedStale = false;
+    m_fade.setImmediate(1.f);
+    if (target >= 0)
+        m_artworkOpacity.setImmediate(1.f);
+}
+
 void SteamGridDbBackdrop::showTitle(std::uint64_t titleId, bool forceReload) {
     showArtwork(titleId, titleId, forceReload);
 }
