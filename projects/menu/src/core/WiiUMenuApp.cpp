@@ -9408,6 +9408,30 @@ void WiiUMenuApp::warmFolderCompositesEarly() {
 void WiiUMenuApp::rearmHomeFolderCoversAfterLock() {
     if (!m_grid || m_frameTapLightActive)
         return;
+    if (m_folderArtReloadAfterWake) {
+        // Console sleep/wake can invalidate the preserved folder art GPU
+        // textures. Drop the caches + icon aliases and re-decode fresh (same
+        // path as closing a folder), so 1x1 folder covers paint immediately.
+        m_folderArtReloadAfterWake = false;
+        for (auto& pending : m_pendingFolderPeekComposites) {
+            if (pending.state)
+                pending.state->cancelled.store(true);
+        }
+        m_pendingFolderPeekComposites.clear();
+        m_folderPeekCompositeBakeQueued.clear();
+        m_folderPeekCache.clear();
+        m_folderPeekBorrowed.clear();
+        m_folderPeekCompositeCache.clear();
+        m_folderCoverCache.clear();
+        for (auto& icon : m_grid->allIcons()) {
+            if (!icon || icon->entryKind() != GridEntryKind::Folder)
+                continue;
+            icon->clearFolderPeeks();
+            icon->setFolderPeekComposite(false);
+            icon->setFolderCoverTexture(nullptr);
+            icon->setFolderCoverIsPoster(false);
+        }
+    }
     // Allow an immediate retry of covers that failed their cooldown while the
     // desktop was hidden under Lock.
     for (auto it = m_folderCoverCache.begin(); it != m_folderCoverCache.end();) {
@@ -11710,6 +11734,9 @@ void WiiUMenuApp::leaveSystemSleep() {
     DebugLog::log("[power] wake: swapchain done");
 
     m_wakePostSwapchainFrames = 3;
+    m_folderArtReloadAfterWake = true;
+    if (!m_config.lockScreenEnabled)
+        rearmHomeFolderCoversAfterLock();
 
     // Notifications pushed during sleep were only inspected for the wake
     // message, so re-read the catalogue and realign the screen state.
@@ -14434,6 +14461,30 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     if (overlayTouchOk && m_folderOptions && m_folderOptions->isActive()
         && !(m_steamGridDbPicker && m_steamGridDbPicker->isActive()))
         m_folderOptions->handleTouch(app().input());
+
+    // Analog stick continuous adjustment for the focused numeric slider.
+    if (overlayTouchOk) {
+        if (m_themeShop && m_themeShop->isActive()
+            && !(m_heroCustomize && m_heroCustomize->isActive())
+            && !(m_paletteCustomize && m_paletteCustomize->isActive())
+            && !(m_steamGridDbPicker && m_steamGridDbPicker->isActive()))
+            m_themeShop->handleAnalogInput(app().input(), dt);
+        if (m_settings && m_settings->isActive()
+            && !(m_controllerTest && m_controllerTest->isActive()))
+            m_settings->handleAnalogInput(app().input(), dt);
+        if (m_gameOptions && m_gameOptions->isActive()
+            && !(m_steamGridDbPicker && m_steamGridDbPicker->isActive())
+            && !(m_heroCustomize && m_heroCustomize->isActive()))
+            m_gameOptions->handleAnalogInput(app().input(), dt);
+        if (m_folderOptions && m_folderOptions->isActive()
+            && !(m_steamGridDbPicker && m_steamGridDbPicker->isActive()))
+            m_folderOptions->handleAnalogInput(app().input(), dt);
+        if (m_autoThemeScreen && m_autoThemeScreen->isActive())
+            m_autoThemeScreen->handleAnalogInput(app().input(), dt);
+        if (m_lockCustomizeScreen && m_lockCustomizeScreen->isActive()
+            && !m_lockPreviewActive)
+            m_lockCustomizeScreen->handleAnalogInput(app().input(), dt);
+    }
 
     if (overlayTouchOk && m_controllerTest && m_controllerTest->isActive())
         m_controllerTest->handleTouch(app().input());

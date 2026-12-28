@@ -235,10 +235,9 @@ bool HeroCustomizeScreen::showForParent(std::uint64_t titleId, const std::string
         label = nxui::I18n::instance().tr("game.steamgriddb.poster", "Poster");
         savePoster = true;
         presentation = SteamGridDbManager::posterPresentation(titleId);
-        // HOME letterboxes uncapped posters (decodeFit + contain). Open Adjust
-        // in Fit so short art shows empty margins until the user zooms / Fill.
+        // Posters default to Fill (cover) instead of Fit (letterbox).
         if (!SteamGridDbManager::hasPosterPresentation(titleId))
-            presentation.fill = false;
+            presentation.fill = true;
         break;
     case Kind::GridWide:
         if (!SteamGridDbManager::hasGridWide(titleId)) return false;
@@ -605,12 +604,16 @@ void HeroCustomizeScreen::enterAdjust() {
     m_focus = FocusItem::Preview;
     m_touchPanActive = false;
     m_pinchActive = false;
+    m_adjustSizeHoldDir = 0;
+    m_adjustSizeHoldSec = 0.f;
 }
 
 void HeroCustomizeScreen::endAdjustKeep() {
     m_adjusting = false;
     m_touchPanActive = false;
     m_pinchActive = false;
+    m_adjustSizeHoldDir = 0;
+    m_adjustSizeHoldSec = 0.f;
     m_focus = FocusItem::Preview;
 }
 
@@ -621,9 +624,8 @@ void HeroCustomizeScreen::toggleFit() {
 
 void HeroCustomizeScreen::resetActiveSlot() {
     activeSlot() = Presentation{};
-    // Poster and uncropped 1x1 return to HOME's contain, not Cover.
-    if (m_savePosterPresentation
-        || (m_slotCols == 1 && m_slotRows == 1 && m_mode != Mode::Wallpaper))
+    // Uncapped 1x1 icons stay contain; posters & wide posters default to Fill.
+    if (m_slotCols == 1 && m_slotRows == 1 && m_mode != Mode::Wallpaper)
         activeSlot().fill = false;
     markMultiDirty();
 }
@@ -1135,15 +1137,33 @@ void HeroCustomizeScreen::handleFrame(nxui::Input& input) {
             applyScale(ry * (logoLayer ? 0.35f : 1.3f) * dt);
             moved = true;
         }
-        // ZL/ZR fine scale.
-        const float fine = (input.isHeld(nxui::Button::ZR) ? 1.f : 0.f)
-                         - (input.isHeld(nxui::Button::ZL) ? 1.f : 0.f);
-        if (fine != 0.f) {
-            applyScale(fine * (logoLayer ? 0.05f : 0.18f) * dt);
+        // ZL/ZR size: one press = 1%; holding >= 0.32s repeats continuously.
+        const bool zrDown = input.isDown(nxui::Button::ZR);
+        const bool zlDown = input.isDown(nxui::Button::ZL);
+        if (zrDown != zlDown) {
+            applyScale(zrDown ? 0.01f : -0.01f);
             moved = true;
         }
-        // D-pad fine nudge (held for slow crawl).
-        constexpr float n = 0.007f;
+        const bool zrHeld = input.isHeld(nxui::Button::ZR);
+        const bool zlHeld = input.isHeld(nxui::Button::ZL);
+        const int sizeDir = (zrHeld && !zlHeld) ? 1 : ((zlHeld && !zrHeld) ? -1 : 0);
+        if (sizeDir == 0) {
+            m_adjustSizeHoldDir = 0;
+            m_adjustSizeHoldSec = 0.f;
+        } else {
+            if (sizeDir != m_adjustSizeHoldDir) {
+                m_adjustSizeHoldDir = sizeDir;
+                m_adjustSizeHoldSec = 0.f;
+            } else {
+                m_adjustSizeHoldSec += dt;
+                if (m_adjustSizeHoldSec >= 0.32f) {
+                    applyScale(sizeDir * (logoLayer ? 0.20f : 0.35f) * dt);
+                    moved = true;
+                }
+            }
+        }
+        // D-pad fine nudge: 1% per press (analog stick stays continuous).
+        constexpr float n = 0.01f;
         auto nudge = [&](float dx, float dy) {
             if (logoLayer) {
                 custom->logoFocusX = std::clamp(custom->logoFocusX + dx, 0.f, 1.f);
@@ -1153,10 +1173,10 @@ void HeroCustomizeScreen::handleFrame(nxui::Input& input) {
                 slot.focusY = std::clamp(slot.focusY + dy, 0.f, 1.f);
             }
         };
-        if (input.isHeld(nxui::Button::DLeft))  { nudge(-n, 0.f); moved = true; }
-        if (input.isHeld(nxui::Button::DRight)) { nudge(n, 0.f); moved = true; }
-        if (input.isHeld(nxui::Button::DUp))    { nudge(0.f, -n); moved = true; }
-        if (input.isHeld(nxui::Button::DDown))  { nudge(0.f, n); moved = true; }
+        if (input.isDown(nxui::Button::DLeft))  { nudge(-n, 0.f); moved = true; }
+        if (input.isDown(nxui::Button::DRight)) { nudge(n, 0.f); moved = true; }
+        if (input.isDown(nxui::Button::DUp))    { nudge(0.f, -n); moved = true; }
+        if (input.isDown(nxui::Button::DDown))  { nudge(0.f, n); moved = true; }
         if (moved)
             markMultiDirty();
 

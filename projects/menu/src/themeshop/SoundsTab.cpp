@@ -30,6 +30,7 @@ ThemeShopScreen::Tab themeshop::tabs::SoundsTab::build(ThemeShopScreen& screen) 
         SettingItem it;
         it.label = i18n.tr("settings.music.music_volume", "Music Volume");
         it.type = ItemType::Slider;
+        it.sliderSteps = 100;
         it.floatVal = std::clamp(screen.m_musicVolume, 0.f, 1.f);
         it.anim01 = it.floatVal;
         it.onChange = [&screen](SettingItem& self) {
@@ -44,6 +45,7 @@ ThemeShopScreen::Tab themeshop::tabs::SoundsTab::build(ThemeShopScreen& screen) 
         SettingItem it;
         it.label = i18n.tr("settings.music.sfx_volume", "SFX Volume");
         it.type = ItemType::Slider;
+        it.sliderSteps = 100;
         it.floatVal = std::clamp(screen.m_sfxVolume, 0.f, 1.f);
         it.anim01 = it.floatVal;
         it.onChange = [&screen](SettingItem& self) {

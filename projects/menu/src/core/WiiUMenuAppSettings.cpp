@@ -1586,8 +1586,9 @@ void WiiUMenuApp::openArtworkCustomize(std::uint64_t titleId,
         slot.rows = 3;
         slot.posterPresentation = true;
         slot.presentation = SteamGridDbManager::posterPresentation(titleId);
+        // Posters default to Fill (cover) rather than Fit (letterbox).
         if (!SteamGridDbManager::hasPosterPresentation(titleId))
-            slot.presentation.fill = false;
+            slot.presentation.fill = true;
         pushIf(std::move(slot));
     }
 
@@ -3124,10 +3125,20 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
     const bool previewPeek = !m_editMode && m_lastGameHeroTitleId != 0
         && m_settings && m_settings->heroArtworkPreviewPeeking();
 
+    // Plus (Game Options) opened from a game tile/rail pin: keep that game's
+    // hero visible behind the overlay instead of treating overlay focus as
+    // non-game chrome and closing the hero.
+    const bool gameOptionsPeek = !m_editMode
+        && m_gameOptions && m_gameOptions->isActive()
+        && m_gameOptionsTitleId != 0
+        && m_gameOptionsTitleId < kFolderTitleIdPrefix
+        && !switchu::siderail::isSystemTitleId(m_gameOptionsTitleId)
+        && !switchu::widgets::isWidgetTitleId(m_gameOptionsTitleId);
+
     // Cursor on any non-grid chrome (side rail, avatar, clock, switch-view,
     // quick-settings, etc.): force no game hero backdrop. Without this the
     // grid's last focused index kept the previous game's hero visible.
-    const bool focusSuppressesHero = !previewPeek && !m_editMode
+    const bool focusSuppressesHero = !previewPeek && !gameOptionsPeek && !m_editMode
         && focusedNow != nullptr && focusedNow->tag() != "glossy_icon";
 
     // While carrying a title, keep its hero — hopping focus across slots for
@@ -3136,6 +3147,21 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
         heroTitleId = m_lastGameHeroTitleId;
         logoTitleId = m_lastGameHeroTitleId < kFolderTitleIdPrefix
             ? m_lastGameHeroTitleId : 0;
+    } else if (gameOptionsPeek) {
+        const std::uint64_t titleId = m_gameOptionsTitleId;
+        heroTitleId = titleId;
+        logoTitleId = titleId;
+        if (m_openFolderId != 0) {
+            const auto* folder = m_folderStore.find(m_openFolderId);
+            const std::uint64_t folderPseudo = folderTitleId(m_openFolderId);
+            const bool hasFolderHero = folderHasHero(folderPseudo);
+            const bool overrideFolderHero =
+                folder && folder->overrideTitleHeroes && hasFolderHero;
+            if (overrideFolderHero)
+                heroTitleId = folderPseudo;
+            else if (!titleHasHero(titleId) && hasFolderHero)
+                heroTitleId = folderPseudo;
+        }
     } else if (m_editMode && m_editHeldTitleId != 0
         && m_editHeldTitleId < kFolderTitleIdPrefix
         && !switchu::widgets::isWidgetTitleId(m_editHeldTitleId)) {
@@ -3188,7 +3214,7 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
             }
         }
     }
-    if (!previewPeek && heroTitleId != 0)
+    if (!previewPeek && !gameOptionsPeek && heroTitleId != 0)
         m_lastGameHeroTitleId = heroTitleId;
     // Pick hero.img vs widehero.img from the live tile shape (not a cached
     // layout snapshot): wide tile -> wide hero, poster/tall -> hero, square ->
@@ -3199,9 +3225,11 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
             preferredHero = SteamGridDbManager::displayHeroPath(heroTitleId);
         } else {
             int tc = 1, tr = 1;
-            if (m_config.appLayoutMode != AppLayoutMode::Grid) {
+            if (presentationLayoutMode() == AppLayoutMode::DynamicLine) {
+                // Single-row uses the poster-shaped (normal) hero variant.
                 tc = 2; tr = 3;
             } else {
+                // Grid uses the current tile span (wide tile → widehero, etc.).
                 const auto tileSize = gameGridSize(heroTitleId, AppLayoutMode::Grid);
                 tc = tileSize.columns; tr = tileSize.rows;
             }

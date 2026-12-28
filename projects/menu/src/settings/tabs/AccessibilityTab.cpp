@@ -48,7 +48,7 @@ SettingsScreen::Tab settings::tabs::AccessibilityTab::build(SettingsScreen& scre
         it.description = i18n.tr("settings.accessibility.speech_rate_desc",
                                  "Adjust how fast voice guidance speaks.");
         it.type = ItemType::Slider;
-        it.sliderSteps = 20;
+        it.sliderSteps = 100;
         it.floatVal = (float)(std::clamp(screen.m_accessibilitySpeechRate, 120, 320) - 120) / 200.f;
         it.infoText = std::to_string(screen.m_accessibilitySpeechRate) + " "
                     + i18n.tr("settings.accessibility.words_per_minute", "wpm");

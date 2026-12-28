@@ -109,6 +109,9 @@ public:
     void rebuildCurrentTab();
     void refreshCurrentTabWidgets(); // place: keeps the other tabs loaded and the in-flight loaders untouched.
     void handleTouch(nxui::Input& input);
+    // Analog stick continuous adjustment for the focused Slider (D-pad stays
+    // discrete 1% steps). Call every frame with the current input + dt.
+    void handleAnalogInput(const nxui::Input& input, float dt);
     void warmup();
 
     struct DialogButtonDef {

@@ -258,7 +258,7 @@ void PaletteCustomizeScreen::moveFocus(int dx, int dy) {
         if (dx != 0
             && (m_focus == FocusItem::Hue || m_focus == FocusItem::Sat
                 || m_focus == FocusItem::Light)) {
-            nudgeFocused(dx * (1.f / 36.f));
+            nudgeFocused(dx * 0.01f);
             return;
         }
         if (dy > 0) {

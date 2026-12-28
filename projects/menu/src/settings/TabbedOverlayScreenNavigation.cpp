@@ -226,10 +226,25 @@ void TabbedOverlayScreen::setupActions() {
     addAction(static_cast<uint64_t>(nxui::Button::B), [this]() { onPressB(); });
     addAction(static_cast<uint64_t>(nxui::Button::A), [this]() { onPressA(); });
     addAction(static_cast<uint64_t>(nxui::Button::X), [this]() { onPressX(); });
-    addDirectionAction(nxui::FocusDirection::UP,    [this]() { onNavUp(); });
-    addDirectionAction(nxui::FocusDirection::DOWN,  [this]() { onNavDown(); });
-    addDirectionAction(nxui::FocusDirection::LEFT,  [this]() { onNavLeft(); });
-    addDirectionAction(nxui::FocusDirection::RIGHT, [this]() { onNavRight(); });
+    addAction(static_cast<uint64_t>(nxui::Button::DUp),    [this]() { onNavUp(); });
+    addAction(static_cast<uint64_t>(nxui::Button::DDown),  [this]() { onNavDown(); });
+    addAction(static_cast<uint64_t>(nxui::Button::DLeft),  [this]() { onNavLeft(); });
+    addAction(static_cast<uint64_t>(nxui::Button::DRight), [this]() { onNavRight(); });
+    // Analog stick: while a Slider is focused, the per-frame handleAnalogInput()
+    // moves its value continuously; ignore the digital stick repeat steps for
+    // that case so it does not double-step. Non-slider focus keeps normal nav.
+    auto stickUp = [this]() { if (!wantsFastNavRepeat()) onNavUp(); };
+    auto stickDown = [this]() { if (!wantsFastNavRepeat()) onNavDown(); };
+    auto stickLeft = [this]() { if (!wantsFastNavRepeat()) onNavLeft(); };
+    auto stickRight = [this]() { if (!wantsFastNavRepeat()) onNavRight(); };
+    addAction(static_cast<uint64_t>(nxui::Button::LStickU), stickUp);
+    addAction(static_cast<uint64_t>(nxui::Button::RStickU), stickUp);
+    addAction(static_cast<uint64_t>(nxui::Button::LStickD), stickDown);
+    addAction(static_cast<uint64_t>(nxui::Button::RStickD), stickDown);
+    addAction(static_cast<uint64_t>(nxui::Button::LStickL), stickLeft);
+    addAction(static_cast<uint64_t>(nxui::Button::RStickL), stickLeft);
+    addAction(static_cast<uint64_t>(nxui::Button::LStickR), stickRight);
+    addAction(static_cast<uint64_t>(nxui::Button::RStickR), stickRight);
     // Settings / Theme Shop / Game / Folder: L/R jump tabs (portrait + landscape).
     addAction(static_cast<uint64_t>(nxui::Button::L), [this]() {
         if (modalActive() || !shoulderCyclesTopTabs())
@@ -851,6 +866,43 @@ void TabbedOverlayScreen::scrollToFocused() {
         m_scrollTarget = itemY + focusedHeight + kFocusScrollPad - cr.height;
     float maxScroll = std::max(0.f, totalH + listTopPad - viewH + 20.f);
     m_scrollTarget = std::clamp(m_scrollTarget, 0.f, maxScroll);
+}
+
+void TabbedOverlayScreen::handleAnalogInput(const nxui::Input& input, float dt) {
+    if (!m_active || m_animating || modalActive() || m_dropdownOpen)
+        return;
+    if (m_focusArea != FocusArea::Content)
+        return;
+    if (m_tabIndex < 0 || m_tabIndex >= static_cast<int>(m_tabs.size()))
+        return;
+    if (m_contentIdx < 0 || m_contentIdx >= focusableCount())
+        return;
+    const int raw = rawIndexFromFocusable(m_contentIdx);
+    auto& items = m_tabs[static_cast<std::size_t>(m_tabIndex)].items;
+    if (raw < 0 || raw >= static_cast<int>(items.size()))
+        return;
+    SettingItem& item = items[static_cast<std::size_t>(raw)];
+    if (item.type != ItemType::Slider || !item.enabled)
+        return;
+
+    constexpr float kDead = 0.22f;
+    float axis = input.leftStickX();
+    if (std::abs(axis) < kDead) {
+        const float rx = input.rightStickX();
+        axis = (std::abs(rx) >= kDead) ? rx : 0.f;
+    }
+    if (axis == 0.f)
+        return;
+    const float mag = std::clamp((std::abs(axis) - kDead) / (1.f - kDead), 0.f, 1.f);
+    const float dir = axis < 0.f ? -1.f : 1.f;
+    const float delta = dir * (0.12f + 0.60f * mag) * std::clamp(dt, 0.f, 0.05f);
+    const float nv = quantizeSliderValue(item, item.floatVal + delta);
+    if (std::abs(nv - item.floatVal) < 0.00001f)
+        return;
+    item.floatVal = nv;
+    item.anim01 = nv;
+    if (item.onChange)
+        item.onChange(item);
 }
 
 void TabbedOverlayScreen::handleTouch(nxui::Input& input) {

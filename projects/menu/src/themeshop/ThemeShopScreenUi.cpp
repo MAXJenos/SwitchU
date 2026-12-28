@@ -2513,17 +2513,17 @@ bool ThemeShopScreen::handleCustomNavLeft() {
             return true;
         }
         if (m_detailFocusArea == DetailFocusArea::TintHue) {
-            nudgeIconTintHue(-1.f / 36.f);
+            nudgeIconTintHue(-0.01f);
             if (m_navSfxCb) m_navSfxCb();
             return true;
         }
         if (m_detailFocusArea == DetailFocusArea::TintSat) {
-            nudgeIconTintSat(-1.f / 20.f);
+            nudgeIconTintSat(-0.01f);
             if (m_navSfxCb) m_navSfxCb();
             return true;
         }
         if (m_detailFocusArea == DetailFocusArea::TintLight) {
-            nudgeIconTintLight(-1.f / 20.f);
+            nudgeIconTintLight(-0.01f);
             if (m_navSfxCb) m_navSfxCb();
             return true;
         }
@@ -2650,17 +2650,17 @@ bool ThemeShopScreen::handleCustomNavRight() {
             return true;
         }
         if (m_detailFocusArea == DetailFocusArea::TintHue) {
-            nudgeIconTintHue(1.f / 36.f);
+            nudgeIconTintHue(0.01f);
             if (m_navSfxCb) m_navSfxCb();
             return true;
         }
         if (m_detailFocusArea == DetailFocusArea::TintSat) {
-            nudgeIconTintSat(1.f / 20.f);
+            nudgeIconTintSat(0.01f);
             if (m_navSfxCb) m_navSfxCb();
             return true;
         }
         if (m_detailFocusArea == DetailFocusArea::TintLight) {
-            nudgeIconTintLight(1.f / 20.f);
+            nudgeIconTintLight(0.01f);
             if (m_navSfxCb) m_navSfxCb();
             return true;
         }

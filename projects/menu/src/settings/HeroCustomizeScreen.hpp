@@ -218,6 +218,9 @@ private:
     float m_touchLastX = 0.f;
     float m_touchLastY = 0.f;
     float m_pinchLastDist = 0.f;
+    // ZL/ZR size control: single tap = 1%, hold = continuous.
+    int m_adjustSizeHoldDir = 0;
+    float m_adjustSizeHoldSec = 0.f;
 
     std::function<void()> m_closedCb;
     std::function<void(std::uint64_t, bool)> m_savedCb;

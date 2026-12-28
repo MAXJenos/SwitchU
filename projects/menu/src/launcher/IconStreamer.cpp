@@ -77,8 +77,8 @@ IconStreamer::DecodedIcon decodePosterFromCache(std::uint64_t titleId) {
     if (titleId == 0 || !SteamGridDbManager::hasPoster(titleId))
         return out;
     const std::string path = SteamGridDbManager::posterPath(titleId);
-    // Uncropped posters keep the legacy letterbox fit. Once the user saves a
-    // Poster crop, bake that presentation into the single-row card.
+    // Posters default to Fill (cover crop) instead of legacy letterbox Fit.
+    // Once the user saves a Poster crop, bake that presentation instead.
     steamgriddb::artwork::DecodedImage decoded;
     if (SteamGridDbManager::hasPosterPresentation(titleId)) {
         const auto presentation = SteamGridDbManager::posterPresentation(titleId);
@@ -86,7 +86,8 @@ IconStreamer::DecodedIcon decodePosterFromCache(std::uint64_t titleId) {
             path, kPosterFitMaxW, kPosterFitMaxH, presentation.fill,
             presentation.focusX, presentation.focusY, presentation.activeZoom());
     } else {
-        decoded = steamgriddb::artwork::decodeFit(path, kPosterFitMaxW, kPosterFitMaxH);
+        decoded = steamgriddb::artwork::decode(
+            path, kPosterFitMaxW, kPosterFitMaxH, /*fill=*/true, 0.5f, 0.5f, 1.f);
     }
     if (decoded.rgba.empty())
         return out;
@@ -1152,7 +1153,7 @@ void IconStreamer::startShadowPrefetch(bool preferPoster,
                 state->decoded = decodePosterFromCache(titleId);
                 if (!state->decoded.rgba.empty()) {
                     source = SteamGridDbManager::hasPosterPresentation(titleId)
-                        ? "poster-crop" : "fit-cache";
+                        ? "poster-crop" : "poster-fill";
                     DebugLog::log("[layout-prefetch] shadow decode title=%016lX "
                                   "source=%s %dx%d in %ldms",
                                   static_cast<unsigned long>(titleId), source,

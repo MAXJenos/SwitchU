@@ -15,6 +15,7 @@ SettingsScreen::Tab settings::tabs::DisplayTab::build(SettingsScreen& screen) {
 
     {
         SettingItem it; it.label = i18n.tr("settings.display.brightness", "Brightness"); it.type = ItemType::Slider;
+        it.sliderSteps = 100;
         float val = 0.5f;
         lblLoadCurrentSetting();
         if (R_FAILED(lblGetBrightnessSettingAppliedToBacklight(&val)))

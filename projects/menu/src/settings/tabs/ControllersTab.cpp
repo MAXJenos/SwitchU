@@ -97,6 +97,7 @@ SettingsScreen::Tab settings::tabs::ControllersTab::build(SettingsScreen& screen
 
     {
         SettingItem it; it.label = i18n.tr("settings.controllers.vibration", "Vibration"); it.type = ItemType::Slider;
+        it.sliderSteps = 100;
         float vol = 1.f;
         setsysGetVibrationMasterVolume(&vol);
         it.floatVal = vol;

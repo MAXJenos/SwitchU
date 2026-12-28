@@ -1650,7 +1650,7 @@ void QuickSettingsOverlay::setupNavigationActions() {
         if (m_callbacks.onNavigateSfx) m_callbacks.onNavigateSfx();
     });
 
-    addDirectionAction(nxui::FocusDirection::LEFT, [this]() {
+    auto navLeft = [this]() {
         if (!m_active) return;
         if (m_coverFullscreen) {
             if (m_coverFsPlaylistFocused) {
@@ -1696,13 +1696,13 @@ void QuickSettingsOverlay::setupNavigationActions() {
         }
         switch (m_selectedItem) {
             case ItemIndex::Brightness:
-                adjustSlider(ItemIndex::Brightness, -0.05f);
+                adjustSlider(ItemIndex::Brightness, -0.01f);
                 break;
             case ItemIndex::BgmVolume:
-                adjustSlider(ItemIndex::BgmVolume, -0.05f);
+                adjustSlider(ItemIndex::BgmVolume, -0.01f);
                 break;
             case ItemIndex::SfxVolume:
-                adjustSlider(ItemIndex::SfxVolume, -0.05f);
+                adjustSlider(ItemIndex::SfxVolume, -0.01f);
                 break;
             case ItemIndex::MusicTransport:
                 cycleMusicControl(-1);
@@ -1737,9 +1737,13 @@ void QuickSettingsOverlay::setupNavigationActions() {
             default:
                 break;
         }
-    });
+    };
+    addAction(static_cast<uint64_t>(nxui::Button::DLeft), navLeft);
+    auto stickLeft = [this, navLeft]() { if (!wantsFastNavRepeat()) navLeft(); };
+    addAction(static_cast<uint64_t>(nxui::Button::LStickL), stickLeft);
+    addAction(static_cast<uint64_t>(nxui::Button::RStickL), stickLeft);
 
-    addDirectionAction(nxui::FocusDirection::RIGHT, [this]() {
+    auto navRight = [this]() {
         if (!m_active) return;
         if (m_coverFullscreen) {
             if (m_coverFsPlaylistFocused) {
@@ -1774,13 +1778,13 @@ void QuickSettingsOverlay::setupNavigationActions() {
         }
         switch (m_selectedItem) {
             case ItemIndex::Brightness:
-                adjustSlider(ItemIndex::Brightness, 0.05f);
+                adjustSlider(ItemIndex::Brightness, 0.01f);
                 break;
             case ItemIndex::BgmVolume:
-                adjustSlider(ItemIndex::BgmVolume, 0.05f);
+                adjustSlider(ItemIndex::BgmVolume, 0.01f);
                 break;
             case ItemIndex::SfxVolume:
-                adjustSlider(ItemIndex::SfxVolume, 0.05f);
+                adjustSlider(ItemIndex::SfxVolume, 0.01f);
                 break;
             case ItemIndex::MusicTransport:
                 cycleMusicControl(1);
@@ -1817,7 +1821,11 @@ void QuickSettingsOverlay::setupNavigationActions() {
             default:
                 break;
         }
-    });
+    };
+    addAction(static_cast<uint64_t>(nxui::Button::DRight), navRight);
+    auto stickRight = [this, navRight]() { if (!wantsFastNavRepeat()) navRight(); };
+    addAction(static_cast<uint64_t>(nxui::Button::LStickR), stickRight);
+    addAction(static_cast<uint64_t>(nxui::Button::RStickR), stickRight);
 
     addAction(static_cast<uint64_t>(nxui::Button::A), [this]() {
         if (!m_active) return;
@@ -2720,6 +2728,26 @@ void QuickSettingsOverlay::update(float dt) {
             refreshHardwareStatus();
         }
         syncMusicFromCallbacks();
+
+        if (m_input && m_active && !m_draggingSlider && !m_coverFullscreen && !m_playlistOpen) {
+            const bool onSlider = m_selectedItem == ItemIndex::Brightness
+                || m_selectedItem == ItemIndex::BgmVolume
+                || m_selectedItem == ItemIndex::SfxVolume;
+            if (onSlider) {
+                constexpr float kDead = 0.22f;
+                float ax = m_input->leftStickX();
+                if (std::abs(ax) < kDead) {
+                    const float rx = m_input->rightStickX();
+                    ax = (std::abs(rx) >= kDead) ? rx : 0.f;
+                }
+                if (ax != 0.f) {
+                    const float mag = std::clamp((std::abs(ax) - kDead) / (1.f - kDead), 0.f, 1.f);
+                    const float delta = (ax < 0.f ? -1.f : 1.f)
+                        * (0.12f + 0.60f * mag) * std::clamp(dt, 0.f, 0.05f);
+                    adjustSlider(m_selectedItem, delta, false);
+                }
+            }
+        }
 
         if (m_input) {
             handleTouch(*m_input);

@@ -1455,6 +1455,9 @@ private:
     bool m_folderColorSavePending = false;
     std::uint32_t m_folderColorSaveFolderId = 0;
     float m_folderColorSaveDelay = 0.f;
+    // After console sleep/wake: drop cached folder cover/peek GPU textures and
+    // reload them on unlock so 1x1 folder game covers are never left blank.
+    bool m_folderArtReloadAfterWake = false;
     // Last game whose hero was shown on HOME (kept for Settings preview peeks).
     std::uint64_t m_lastGameHeroTitleId = 0;
     bool m_previewHeroActive = false;
