@@ -1565,6 +1565,7 @@
   "lock": {
     "enter": "按 A 进入",
     "unlock_home": "上滑进入桌面",
+    "preview_legend": "预览：{el} | L/R 切换 · 十字键移动 · ZL/ZR 大小 · X 显示 · Y 颜色 · A/B 返回",
     "preview_exit": "按 A / B 返回自定义",
     "resume": "按 A 继续",
     "date_format": "{month}{day}日，{weekday}",

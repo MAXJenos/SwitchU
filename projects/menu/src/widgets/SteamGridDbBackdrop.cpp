@@ -819,6 +819,11 @@ void SteamGridDbBackdrop::resolveEffectSlide(int effect, float& slideX,
 }
 
 bool SteamGridDbBackdrop::startHeroExitAnimation() {
+    // Already animating out (e.g. moving across multiple no-hero games during
+    // the same exit): keep the existing progress instead of restarting and
+    // re-showing the old hero.
+    if (m_heroExiting)
+        return true;
     const auto& cur = m_sets[m_current];
     if (!(cur.hasHero || cur.hasLogo) || m_artworkOpacity.value() <= 0.05f)
         return false;

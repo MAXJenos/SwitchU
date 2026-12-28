@@ -130,10 +130,16 @@ LockScreen::LockScreen() {
     wireActions();
 }
 
-void LockScreen::setPreviewMode(bool enabled, std::function<void()> exitCb) {
+void LockScreen::setPreviewMode(bool enabled, std::function<void()> exitCb,
+                                std::function<void(int, PreviewAdjust)> adjustCb) {
     m_previewMode = enabled;
     m_previewExitCb = std::move(exitCb);
+    m_previewAdjustCb = std::move(adjustCb);
     wireActions();
+}
+
+void LockScreen::setPreviewElement(int element) {
+    m_previewElement = std::clamp(element, 0, 3);
 }
 
 void LockScreen::wireActions() {
@@ -147,6 +153,33 @@ void LockScreen::wireActions() {
         addAction(static_cast<std::uint64_t>(nxui::Button::B), leave);
         addAction(static_cast<std::uint64_t>(nxui::Button::Plus), leave);
         addAction(static_cast<std::uint64_t>(nxui::Button::Minus), leave);
+        auto adjust = [this](PreviewAdjust action) {
+            if (m_previewAdjustCb)
+                m_previewAdjustCb(m_previewElement, action);
+        };
+        addAction(static_cast<std::uint64_t>(nxui::Button::L), [this, adjust]() {
+            m_previewElement = (m_previewElement + 3) % 4;
+            adjust(PreviewAdjust::SelectPrev);
+        });
+        addAction(static_cast<std::uint64_t>(nxui::Button::R), [this, adjust]() {
+            m_previewElement = (m_previewElement + 1) % 4;
+            adjust(PreviewAdjust::SelectNext);
+        });
+        auto addNav = [this, adjust](nxui::Button btn, PreviewAdjust act) {
+            addAction(static_cast<std::uint64_t>(btn), [adjust, act]() { adjust(act); });
+        };
+        addNav(nxui::Button::DLeft, PreviewAdjust::MoveLeft);
+        addNav(nxui::Button::LStickL, PreviewAdjust::MoveLeft);
+        addNav(nxui::Button::DRight, PreviewAdjust::MoveRight);
+        addNav(nxui::Button::LStickR, PreviewAdjust::MoveRight);
+        addNav(nxui::Button::DUp, PreviewAdjust::MoveUp);
+        addNav(nxui::Button::LStickU, PreviewAdjust::MoveUp);
+        addNav(nxui::Button::DDown, PreviewAdjust::MoveDown);
+        addNav(nxui::Button::LStickD, PreviewAdjust::MoveDown);
+        addNav(nxui::Button::ZL, PreviewAdjust::SizeDown);
+        addNav(nxui::Button::ZR, PreviewAdjust::SizeUp);
+        addNav(nxui::Button::X, PreviewAdjust::ToggleVisible);
+        addNav(nxui::Button::Y, PreviewAdjust::CycleColor);
         return;
     }
     // No-password lock: only A resumes/unlocks. Every other button is inert so
@@ -974,6 +1007,30 @@ void LockScreen::render(nxui::Renderer& ren) {
                          {hc.x - sz.x * hzs * 0.5f, hc.y - sz.y * hzs * 0.5f},
                          m_font, hintSoft, hzs);
         }
+    }
+
+    if (m_previewMode && small) {
+        auto& i18n = nxui::I18n::instance();
+        static const char* kElemKeys[4] = {
+            "lock.customize.tab_clock", "lock.customize.tab_date",
+            "lock.customize.tab_battery", "lock.customize.tab_hint",
+        };
+        static const char* kElemFb[4] = { "时钟", "日期", "电池", "按键提示" };
+        const std::string name = i18n.tr(kElemKeys[std::clamp(m_previewElement, 0, 3)],
+                                         kElemFb[std::clamp(m_previewElement, 0, 3)]);
+        std::string line = i18n.tr("lock.preview_legend",
+            "预览：{el} | L/R 切换 · 十字键移动 · ZL/ZR 大小 · X 显示 · Y 颜色 · A/B 返回");
+        const std::string token = "{el}";
+        const auto pos = line.find(token);
+        if (pos != std::string::npos)
+            line.replace(pos, token.size(), name);
+        const nxui::Vec2 lsz = small->measure(line);
+        const float lx = (g_lockW - lsz.x) * 0.5f;
+        const float ly = 18.f;
+        ren.drawRoundedRect({lx - 14.f, ly - 5.f, lsz.x + 28.f, lsz.y + 10.f},
+                            nxui::Color(0.f, 0.f, 0.f, 0.48f * fade), 10.f);
+        ren.drawText(line, {lx, ly}, small,
+                     nxui::Color::white().withAlpha(0.94f * fade));
     }
 
     if (clipped)

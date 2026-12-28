@@ -30,6 +30,28 @@ void LockCustomizeScreen::configure(const State& state) {
     m_cachedTabContentWidgets.clear();
 }
 
+void LockCustomizeScreen::refreshState(const State& state) {
+    const int keepTab = m_tabIndex;
+    const int keepContent = m_contentIdx;
+    m_state = state;
+    auto clampElem = [](ElementState& e) {
+        e.x = std::clamp(e.x, -1, 100);
+        e.y = std::clamp(e.y, -1, 100);
+        e.scale = std::clamp(e.scale, 50, 200);
+        e.hue = std::clamp(e.hue, 0, 100);
+        e.sat = std::clamp(e.sat, 0, 100);
+        e.light = std::clamp(e.light, 0, 100);
+    };
+    clampElem(m_state.clock); clampElem(m_state.date);
+    clampElem(m_state.battery); clampElem(m_state.hint);
+    buildTabs();
+    m_tabIndex = std::clamp(keepTab, 0, std::max(0, static_cast<int>(m_tabs.size()) - 1));
+    m_contentIdx = std::max(0, keepContent);
+    clampContentIdx();
+    rebuildTabBar();
+    rebuildContentItems();
+}
+
 void LockCustomizeScreen::buildTabs() {
     auto& i18n = nxui::I18n::instance();
     m_tabs.clear();

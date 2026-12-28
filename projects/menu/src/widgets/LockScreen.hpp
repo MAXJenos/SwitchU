@@ -63,8 +63,17 @@ public:
     void setClockService(switchu::services::ClockService* clock) { m_clock = clock; }
     void setUse12HourClock(bool enabled) { m_use12Hour = enabled; m_lastMinute = -1; }
     void setElementStyles(const ElementStyles& styles) { m_styles = styles; }
-    // Preview mode (from Lock element customization): A/B exit back.
-    void setPreviewMode(bool enabled, std::function<void()> exitCb = {});
+    enum class PreviewAdjust : int {
+        SelectPrev = 0, SelectNext,
+        MoveLeft, MoveRight, MoveUp, MoveDown,
+        SizeDown, SizeUp, ToggleVisible, CycleColor,
+    };
+    // Preview mode (from Lock element customization): A/B exit back; while in
+    // preview L/R choose element, D-pad moves, ZL/ZR resizes, X visibility,
+    // Y cycles color.
+    void setPreviewMode(bool enabled, std::function<void()> exitCb = {},
+                        std::function<void(int element, PreviewAdjust)> adjustCb = {});
+    void setPreviewElement(int element);
     void setBatteryStatus(int percent, bool charging) { m_battery = percent; m_charging = charging; }
     void setBackdropDrawer(BackdropDraw cb) { m_onDrawBackdrop = std::move(cb); }
     /// Optional Customize lock wallpaper (idle Lock only; hero still wins).
@@ -172,7 +181,9 @@ private:
     bool m_charging = false;
     ElementStyles m_styles;
     bool m_previewMode = false;
+    int m_previewElement = 0;
     std::function<void()> m_previewExitCb;
+    std::function<void(int, PreviewAdjust)> m_previewAdjustCb;
     bool m_canResume = false;
 
     nxui::Texture m_heroTex;

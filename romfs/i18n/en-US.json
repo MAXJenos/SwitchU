@@ -1687,6 +1687,7 @@
   "lock": {
     "enter": "Press A to enter",
     "unlock_home": "Swipe up to enter HOME",
+    "preview_legend": "Preview: {el} | L/R switch · D-pad move · ZL/ZR size · X visible · Y color · A/B back",
     "preview_exit": "Press A / B to return",
     "resume": "Press A to resume",
     "date_format": "{weekday}, {month} {day}",

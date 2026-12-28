@@ -28,6 +28,9 @@ public:
     LockCustomizeScreen();
 
     void configure(const State& state);
+    // Update state + rebuild controls while keeping the current tab.
+    void refreshState(const State& state);
+    int currentTabIndex() const { return m_tabIndex; }
     const State& state() const { return m_state; }
     void onChanged(std::function<void(const State&)> cb) {
         m_changedCb = std::move(cb);

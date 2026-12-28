@@ -660,6 +660,8 @@ private:
     void openLockCustomizeSettings();
     void openLockPreview();
     void closeLockPreview();
+    void adjustLockElementFromPreview(int element, LockScreen::PreviewAdjust action);
+    LockCustomizeScreen::State lockCustomizeStateFromConfig() const;
     void syncLockElementStyles();
     void openAutoThemeSettings();
     void refreshAutoThemeSummary();

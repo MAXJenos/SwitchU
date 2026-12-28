@@ -1563,6 +1563,7 @@
   "lock": {
     "enter": "按 A 進入",
     "unlock_home": "上滑進入主畫面",
+    "preview_legend": "預覽：{el} | L/R 切換 · 十字鍵移動 · ZL/ZR 大小 · X 顯示 · Y 顏色 · A/B 返回",
     "preview_exit": "按 A / B 返回自訂",
     "resume": "按 A 繼續",
     "date_format": "{month}{day}日 {weekday}",

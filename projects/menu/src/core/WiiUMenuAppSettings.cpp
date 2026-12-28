@@ -3479,6 +3479,79 @@ void WiiUMenuApp::syncLockElementStyles() {
     m_lockScreen->setElementStyles(styles);
 }
 
+void WiiUMenuApp::adjustLockElementFromPreview(int element, LockScreen::PreviewAdjust action) {
+    static const int kDefaultX[4] = { 50, 50, 91, 50 };
+    static const int kDefaultY[4] = { 25, 13, 8, 50 };
+    const int el = std::clamp(element, 0, 3);
+    auto mutate = [&](auto&& fn) {
+        switch (el) {
+            case 0: fn(m_config.lockShowClock, m_config.lockClockX, m_config.lockClockY,
+                       m_config.lockClockScale, m_config.lockClockUseThemeColor,
+                       m_config.lockClockHue, m_config.lockClockSat, m_config.lockClockLight);
+                    break;
+            case 1: fn(m_config.lockShowDate, m_config.lockDateX, m_config.lockDateY,
+                       m_config.lockDateScale, m_config.lockDateUseThemeColor,
+                       m_config.lockDateHue, m_config.lockDateSat, m_config.lockDateLight);
+                    break;
+            case 2: fn(m_config.lockShowBattery, m_config.lockBatteryX, m_config.lockBatteryY,
+                       m_config.lockBatteryScale, m_config.lockBatteryUseThemeColor,
+                       m_config.lockBatteryHue, m_config.lockBatterySat, m_config.lockBatteryLight);
+                    break;
+            default: fn(m_config.lockShowHint, m_config.lockHintX, m_config.lockHintY,
+                        m_config.lockHintScale, m_config.lockHintUseThemeColor,
+                        m_config.lockHintHue, m_config.lockHintSat, m_config.lockHintLight);
+                     break;
+        }
+    };
+    mutate([&](bool& vis, int& x, int& y, int& scale, bool& useTheme,
+               int& hue, int& sat, int& light) {
+        switch (action) {
+            case LockScreen::PreviewAdjust::MoveLeft:
+                x = std::clamp((x < 0 ? kDefaultX[el] : x) - 1, 0, 100);
+                break;
+            case LockScreen::PreviewAdjust::MoveRight:
+                x = std::clamp((x < 0 ? kDefaultX[el] : x) + 1, 0, 100);
+                break;
+            case LockScreen::PreviewAdjust::MoveUp:
+                y = std::clamp((y < 0 ? kDefaultY[el] : y) - 1, 0, 100);
+                break;
+            case LockScreen::PreviewAdjust::MoveDown:
+                y = std::clamp((y < 0 ? kDefaultY[el] : y) + 1, 0, 100);
+                break;
+            case LockScreen::PreviewAdjust::SizeDown:
+                scale = std::clamp(scale - 5, 50, 200);
+                break;
+            case LockScreen::PreviewAdjust::SizeUp:
+                scale = std::clamp(scale + 5, 50, 200);
+                break;
+            case LockScreen::PreviewAdjust::ToggleVisible:
+                vis = !vis;
+                break;
+            case LockScreen::PreviewAdjust::CycleColor:
+                if (useTheme) {
+                    useTheme = false; hue = 0; sat = 70; light = 65;
+                } else {
+                    hue += 5;
+                    if (hue > 100) {
+                        hue = 0;
+                        sat += 20;
+                        if (sat > 100) {
+                            sat = 70;
+                            light = (light <= 20) ? 100 : light - 20;
+                        }
+                    }
+                }
+                break;
+            default:
+                break;
+        }
+    });
+    if (action != LockScreen::PreviewAdjust::SelectPrev
+        && action != LockScreen::PreviewAdjust::SelectNext) {
+        syncLockElementStyles();
+    }
+}
+
 void WiiUMenuApp::openLockPreview() {
     if (!m_lockScreen || !m_lockCustomizeScreen) return;
     m_lockPreviewActive = true;
@@ -3487,7 +3560,12 @@ void WiiUMenuApp::openLockPreview() {
     m_lockScreen->setSuspendedTitle(std::string(), false);
     m_lockScreen->setGameArt({});
     m_lockScreen->setGameIcon({}, 0, 0);
-    m_lockScreen->setPreviewMode(true, [this]() { closeLockPreview(); });
+    m_lockScreen->setPreviewElement(m_lockCustomizeScreen->currentTabIndex());
+    m_lockScreen->setPreviewMode(
+        true, [this]() { closeLockPreview(); },
+        [this](int element, LockScreen::PreviewAdjust action) {
+            adjustLockElementFromPreview(element, action);
+        });
     // Bring Lock above the customization overlay so it is a true fullscreen preview.
     if (m_overlayLayer) {
         m_overlayLayer->removeChild(m_lockScreen.get());
@@ -3511,12 +3589,16 @@ void WiiUMenuApp::closeLockPreview() {
         // Put the customization panel back on top and restore focus.
         m_overlayLayer->removeChild(m_lockCustomizeScreen.get());
         m_overlayLayer->addChild(m_lockCustomizeScreen);
+        m_lockCustomizeScreen->refreshState(lockCustomizeStateFromConfig());
     }
     if (m_lockCustomizeScreen) {
         focusManager().setFocus(m_lockCustomizeScreen.get());
     }
     if (m_bgLayer) m_bgLayer->setVisible(true);
     if (m_contentLayer) m_contentLayer->setVisible(true);
+    if (m_configSaveFuture.valid())
+        m_configSaveFuture.wait();
+    m_configSaveFuture = m_threadPool.submit([cfg = m_config]() { cfg.save(); });
 }
 
 void WiiUMenuApp::createLockCustomizeScreen() {
@@ -3572,9 +3654,7 @@ void WiiUMenuApp::createLockCustomizeScreen() {
     });
 }
 
-void WiiUMenuApp::openLockCustomizeSettings() {
-    createLockCustomizeScreen();
-    if (!m_lockCustomizeScreen) return;
+LockCustomizeScreen::State WiiUMenuApp::lockCustomizeStateFromConfig() const {
     LockCustomizeScreen::State st;
     auto fill = [](LockCustomizeScreen::ElementState& e, bool v, int x, int y,
                    int scale, bool useTheme, int hue, int sat, int light) {
@@ -3594,6 +3674,13 @@ void WiiUMenuApp::openLockCustomizeSettings() {
     fill(st.hint, m_config.lockShowHint, m_config.lockHintX, m_config.lockHintY,
          m_config.lockHintScale, m_config.lockHintUseThemeColor,
          m_config.lockHintHue, m_config.lockHintSat, m_config.lockHintLight);
+    return st;
+}
+
+void WiiUMenuApp::openLockCustomizeSettings() {
+    createLockCustomizeScreen();
+    if (!m_lockCustomizeScreen) return;
+    LockCustomizeScreen::State st = lockCustomizeStateFromConfig();
     m_lockCustomizeScreen->setTheme(&m_theme);
     m_lockCustomizeScreen->configure(st);
     m_navigator.navigate(switchu::navigation::Route::LockCustomize);

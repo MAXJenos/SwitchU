@@ -2214,7 +2214,8 @@ nxui::Widget* WiiUMenuApp::focusRoot() {
     // Sign-in must beat Lock and Theme Shop so D-pad/A never leak behind the pad.
     if (m_lockAuthOverlay && m_lockAuthOverlay->isActive())
         return m_lockAuthOverlay.get();
-    if (m_lockViewActive && m_lockScreen) return m_lockScreen.get();
+    if ((m_lockViewActive || m_lockPreviewActive) && m_lockScreen)
+        return m_lockScreen.get();
     if (m_progressDialog && m_progressDialog->isActive()) return m_progressDialog.get();
     if (m_textEntry && m_textEntry->isActive()) return m_textEntry.get();
     if (m_dialog && m_dialog->isActive()) return m_dialog.get();
