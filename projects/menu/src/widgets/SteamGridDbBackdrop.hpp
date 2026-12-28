@@ -158,6 +158,10 @@ private:
         return SteamGridDbManager::displayHeroPath(titleId);
     }
     void beginCrossfade(int nextSet, std::uint64_t titleId);
+    // Hero -> no-hero/chrome: animate the current hero out (cursor-linked
+    // slide / zoom / fade) while the wallpaper fades back in naturally.
+    bool startHeroExitAnimation();
+    void resolveEffectSlide(int effect, float& slideX, float& slideY) const;
     bool hasGpuArtwork(std::uint64_t titleId) const;
     bool hasGpuArtwork(std::uint64_t titleId, bool portrait) const;
     bool hasDecodedArtwork(std::uint64_t titleId, bool portrait) const;
@@ -208,6 +212,12 @@ private:
     // GPU set still holding the last hero is stale and must not be used as
     // the outgoing frame of the next transition.
     bool m_currentDisplayedStale = false;
+    bool m_heroExiting = false;
+    float m_heroExitT = 0.f;
+    float m_heroExitDur = 0.85f;
+    int m_heroExitEffect = 0;
+    float m_heroExitSlideX = 0.f;
+    float m_heroExitSlideY = 0.f;
     // After Flip-Grip / canvas aspect change: keep the last hero on screen
     // until the new-size decode uploads (avoids a theme-background hole).
     bool m_holdDisplayedHero = false;
