@@ -507,6 +507,12 @@ void Renderer::drawOffscreen(int target, const Rect& dest, const Color& tint) {
     // No-op.
 }
 
+void Renderer::captureBlurredBackdrop(float radius, int passes) {
+    (void)radius;
+    (void)passes;
+    // No-op: backdrop blur is not available in the SDL2 backend.
+}
+
 void Renderer::drawOffscreenRounded(int target, const Rect& dest, float radius, const Color& tint) {
     (void)target;
     drawRoundedRect(dest, tint, radius);

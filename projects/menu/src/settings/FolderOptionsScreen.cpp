@@ -408,6 +408,21 @@ void FolderOptionsScreen::drawOverlayHeader(nxui::Renderer& ren,
     preview.showCover = m_folder.showCover;
     preview.cover = (m_folder.cover && m_folder.cover->valid()) ? m_folder.cover : nullptr;
     preview.schematicPlaceholder = preview.cover == nullptr;
+    if (m_folder.colorIndex == switchu::folders::kFolderColorFrosted) {
+        // Preview the frosted colour as transparent + blurred backdrop.
+        if (ren.gpu().offscreenReady()) {
+            ren.captureBlurredBackdrop(2.4f, 3);
+            ren.drawOffscreenRounded(0, preview.bounds, preview.radius,
+                                     nxui::Color::white().withAlpha(opacity));
+            ren.drawRoundedRect(preview.bounds,
+                                nxui::Color(0.84f, 0.92f, 1.f, 0.10f * opacity),
+                                preview.radius);
+        } else {
+            ren.drawRoundedRect(preview.bounds,
+                                nxui::Color(0.84f, 0.92f, 1.f, 0.24f * opacity),
+                                preview.radius);
+        }
+    }
     switchu::folders::drawFolderStyle(preview);
 
     const float textX = shell.right() + 24.f;

@@ -299,6 +299,7 @@ void Renderer::beginFrame() {
     m_gpu.resetFsUboRing(slot);
     m_clipStack.clear();
     m_reusableOffscreenCaptureValid = false;
+    m_blurredBackdropValid = false;
 
     auto cmd = m_gpu.cmdBuf();
 
@@ -527,6 +528,20 @@ void Renderer::captureToOffscreen(bool reuseIfValid) {
     cmd.barrier(DkBarrier_Full, DkInvalidateFlags_Image);
 
     m_reusableOffscreenCaptureValid = reuseIfValid;
+    m_blurredBackdropValid = false;
+}
+
+void Renderer::captureBlurredBackdrop(float radius, int passes) {
+    if (!m_gpu.offscreenReady())
+        return;
+    if (m_blurredBackdropValid)
+        return;
+    captureToOffscreen(false);
+    applyBlur(radius, passes);
+    // applyBlur clears the reusable-capture flag; mark the blurred result as
+    // valid so later frosted glass draws in this frame share one blur.
+    m_blurredBackdropValid = true;
+    m_reusableOffscreenCaptureValid = true;
 }
 
 bool Renderer::downloadFramebufferRgba(std::vector<uint8_t>& outRgba,
@@ -719,6 +734,7 @@ void Renderer::applyBlur(float radius, int passes) {
     passes = std::max(0, passes);
 
     m_reusableOffscreenCaptureValid = false;
+    m_blurredBackdropValid = false;
 
     constexpr float offW = (float)(GpuDevice::FB_WIDTH / 2);
     constexpr float offH = (float)(GpuDevice::FB_HEIGHT / 2);

@@ -132,6 +132,9 @@ public:
 
     // Post-processing
     void captureToOffscreen(bool reuseIfValid = false);
+    // Capture the current framebuffer and blur it for a frosted-glass backdrop.
+    // Cached for the rest of the frame so several frosted tiles share one blur.
+    void captureBlurredBackdrop(float radius = 2.4f, int passes = 3);
     void copyOffscreen(int srcTarget, int dstTarget);
     void drawOffscreen(int target, const Rect& dest, const Color& tint = Color::white());
     void drawOffscreenFramebufferCover(int target, const Color& tint = Color::white(),
@@ -282,6 +285,7 @@ private:
     bool m_boxWireframeEnabled = false;
     bool m_liquidGlassDebugRawBackdrop = false;
     bool m_reusableOffscreenCaptureValid = false;
+    bool m_blurredBackdropValid = false;
     LiquidGlassSettings m_liquidGlassSettings;
 
     DisplayOrientation m_layoutOrientation = DisplayOrientation::Landscape0;
