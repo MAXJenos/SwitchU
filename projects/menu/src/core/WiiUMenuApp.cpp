@@ -7503,8 +7503,12 @@ void WiiUMenuApp::commitPendingLayoutVisuals() {
     // the only art swap that lands with the transition.
     m_pendingNeighborArtBurst = true;
     // Single-row: burst the visible ±2 window immediately to cut poster pop-in.
+    // Grid: likewise burst the square-icon uploads after a poster→grid flip so
+    // stale Poster textures are replaced quickly.
     if (m_appLayoutMode == AppLayoutMode::DynamicLine)
         m_iconStreamer.startBurst(0.85f);
+    else
+        m_iconStreamer.startBurst(0.75f);
 
     syncSteamGridDbLogoArea();
     configureDynamicLineNavigation();
@@ -7765,6 +7769,17 @@ void WiiUMenuApp::syncSingleRowPosterPresentation(bool forceReloadIcons) {
             icon->setFolderPeekComposite(false);
             icon->setFolderCoverTexture(nullptr);
             icon->setFolderCoverIsPoster(false);
+        }
+    }
+    // Leaving single-row posters for the grid: detach the streamer Poster
+    // textures from every tile immediately so a 1×1 cell can never paint a
+    // 2:3 poster while its square icon decodes (IconStreamer also skips stale
+    // slots until the new kind uploads).
+    if (artKindChanged && !preferPoster) {
+        for (const auto& icon : m_grid->allIcons()) {
+            if (!icon || icon->entryKind() != GridEntryKind::Application)
+                continue;
+            icon->setTexture(nullptr);
         }
     }
     // Single-row: same soft-landing as slim morph — warm nearby folder peeks,
@@ -9534,16 +9549,23 @@ void WiiUMenuApp::rearmHomeFolderCoversAfterLock() {
             ++it;
     }
     m_folderCoverFillDone.clear();
-    m_lastFolderCoverWarmPage = -1;
-    m_lastFolderPeekWarmFocus = -1;
     m_pendingFolderCoverFill = true;
     m_pendingFolderCoverNext = 0;
     m_pendingFolderCoverSkipRadius = -1;
-    warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
-    if (preferSingleRowPosters() && m_appLayoutMode == AppLayoutMode::DynamicLine)
-        warmFolderPeeksAroundFocus(2);
-    m_pendingFolderCoverFill = true;
-    m_pendingFolderCoverNext = 0;
+    m_folderCoverFillDelayFrames = 0;
+    // Unlock must stay smooth: attach already-cached covers only. Any cold
+    // cover/composite decode stays on the one-folder-per-frame fill walker and
+    // worker prefetch instead of blocking the unlock frame on SD decode.
+    if (preferSingleRowPosters() && m_appLayoutMode == AppLayoutMode::DynamicLine) {
+        const int focus = m_grid->focusedGlobalIndex();
+        m_lastFolderPeekWarmFocus = focus;
+        m_lastFolderCoverWarmPage = -1;
+        applyFolderCoversToIcons(focus, 2, /*allowColdLoad=*/false);
+    } else {
+        m_lastFolderCoverWarmPage = m_grid->currentPage();
+        m_lastFolderPeekWarmFocus = -1;
+        warmFolderCoversOnCurrentPage(/*allowColdLoad=*/false);
+    }
 }
 
 void WiiUMenuApp::trimFolderArtCachesDrip() {

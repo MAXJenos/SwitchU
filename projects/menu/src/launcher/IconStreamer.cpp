@@ -751,6 +751,14 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
                          m_pool[slotIdx] &&
                          m_pool[slotIdx]->appIndex == i &&
                          m_pool[slotIdx]->texture.valid();
+        // After a poster↔icon kind flip the old slot texture is the wrong art
+        // (e.g. single-row Poster on a 1×1 grid tile). Never reattach it; wait
+        // for the stale square/poster decode to replace the slot.
+        if (validSlot && isArtStale(i)) {
+            if (i < (int)allIcons.size())
+                allIcons[i]->setTexture(nullptr);
+            return;
+        }
         if (validSlot) {
             if (i < (int)allIcons.size())
                 allIcons[i]->setTexture(&m_pool[slotIdx]->texture);
