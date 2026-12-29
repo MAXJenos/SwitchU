@@ -3071,8 +3071,50 @@ void WiiUMenuApp::updateHeroSwitchDirectionFromFocus(nxui::Widget* focused) {
     m_hasLastHeroFocus = true;
 }
 
+void WiiUMenuApp::syncHeroCarouselState() {
+    if (!m_steamGridDbBackdrop)
+        return;
+    bool active = false;
+    float offset = 0.f;
+    int focusIndex = -1;
+    if (m_grid
+        && presentationLayoutMode() == AppLayoutMode::DynamicLine
+        && m_grid->isDynamicLine()
+        && !m_grid->isLayoutMorphing()
+        && m_layoutTransition.kind == LayoutTransitionKind::Idle
+        && m_navigator.route() == switchu::navigation::Route::Home
+        && !m_editMode
+        && !m_lockViewActive
+        && !m_startLocked
+        && !leaveSplashActive()
+        && !frameTapArtSuppressed()
+        && steamGridDbArtworkAllowedHere()
+        && !(m_dialog && m_dialog->isActive())
+        && !(m_quickSettings && m_quickSettings->isActive())
+        && !(m_textEntry && m_textEntry->isActive())
+        && !(m_settings && m_settings->isActive())
+        && !(m_themeShop && m_themeShop->isActive())
+        && !(m_gameOptions && m_gameOptions->isActive())
+        && !(m_folderOptions && m_folderOptions->isActive())
+        && !(m_userSelect && m_userSelect->isActive())
+        && !(m_heroCustomize && m_heroCustomize->isActive())
+        && !(m_paletteCustomize && m_paletteCustomize->isActive())
+        && !(m_steamGridDbPicker && m_steamGridDbPicker->isActive())) {
+        auto* focusIcon = m_grid->focusManager().current();
+        if (focusIcon && focusIcon->tag() == "glossy_icon") {
+            focusIndex = m_grid->focusedGlobalIndex();
+            if (focusIndex >= 0 && focusIndex < m_model.count()) {
+                active = true;
+                offset = m_grid->lineScrollOffset();
+            }
+        }
+    }
+    m_steamGridDbBackdrop->setHeroCarouselState(active, offset, focusIndex);
+}
+
 void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
     if (!m_steamGridDbBackdrop) return;
+    syncHeroCarouselState();
     // Dynamic-line navigation keeps its focused tile in the grid's own focus
     // manager; the global focus can lag behind (or point at the grid widget)
     // while stepping through the single-row carousel.

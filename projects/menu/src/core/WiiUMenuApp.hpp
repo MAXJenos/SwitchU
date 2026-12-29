@@ -397,6 +397,9 @@ private:
     void applySteamGridDbCandidate(const SteamGridDbManager::BrowseResult& browse,
                                    const SteamGridDbManager::Candidate& candidate);
     void syncSteamGridDb();
+    // Feed IconGrid's smooth single-row scroll position to the backdrop so its
+    // hero strip follows cursor/tile movement spatially.
+    void syncHeroCarouselState();
     void showFocusedSteamGridDbArtwork(bool forceReload = false);
     bool steamGridDbArtworkAllowedHere() const;
     void applySteamGridDbHeroPresentation();

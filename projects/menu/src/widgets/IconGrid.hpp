@@ -36,6 +36,8 @@ public:
     AppLayoutMode layoutMode() const { return m_layoutMode; }
     bool isDynamicLine() const { return m_layoutMode == AppLayoutMode::DynamicLine; }
     bool isDynamicLineScrolling() const;
+    // Smooth carousel scroll position in tile units; drives the spatial hero strip.
+    float lineScrollOffset() const { return m_lineScrollOffset.value(); }
     bool isLineDragActive() const { return m_lineDragActive; }
     // Touch-drag the carousel: finger-follow while held, then snap to a title.
     void beginLineDrag();

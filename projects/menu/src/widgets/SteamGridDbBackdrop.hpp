@@ -83,6 +83,14 @@ public:
     // True during the spatial hero1 -> short-blank-gap -> hero2 handoff used
     // when crossing a no-hero tile with the cursor-linked slide effects.
     bool isGapTransitionActive() const { return m_gapTransition; }
+    // Single-row spatial hero strip: each tile owns one full-screen hero
+    // segment and the strip follows the carousel's smooth scroll offset.
+    // No-hero tiles are natural blank gaps between hero segments.
+    void setHeroCarouselState(bool active, float offset, int focusIndex);
+    void setHeroCarouselOffset(float offset) {
+        if (m_carouselActive) m_carouselOffset = offset;
+    }
+    bool isHeroCarouselActive() const { return m_carouselActive; }
     // Hero + logo from the same title (normal title focus).
     void showTitle(std::uint64_t titleId, bool forceReload = false);
     // Folder override/fallback: hero from one id, logo from another (0 = none).
@@ -115,6 +123,8 @@ private:
         bool hasHero = false;
         bool hasLogo = false;
         float heroLuminance = -1.f;
+        // Tile index this hero is anchored to in the single-row hero strip.
+        int carouselSlot = -1000000000;
     };
 
     struct DecodedImage {
@@ -159,6 +169,9 @@ private:
     void drawSet(nxui::Renderer& renderer, const ArtworkSet& set, float alpha,
                  float scale = 1.f, float dxFrac = 0.f, float dyFrac = 0.f,
                  float scrimAlpha = -1.f) const;
+    void drawCarouselSet(nxui::Renderer& renderer, const ArtworkSet& set,
+                         float dxFrac, float alpha) const;
+    bool carouselHeroOnScreen() const;
     void startPendingDecode(std::uint64_t heroTitleId, std::uint64_t logoTitleId,
                             bool portrait, bool logoOnly = false,
                             const std::string& heroPathOverride = std::string());
@@ -256,6 +269,10 @@ private:
     float m_gapWidth = 0.1f;
     float m_gapSlideX = 0.f;
     float m_gapSlideY = 0.f;
+    // Single-row cursor-linked hero strip state.
+    bool m_carouselActive = false;
+    float m_carouselOffset = 0.f;
+    int m_carouselFocusIndex = -1;
     float m_heroExitT = 0.f;
     float m_heroExitDur = 0.85f;
     int m_heroExitEffect = 0;

@@ -13571,6 +13571,9 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     }
 
     syncSteamGridDb();
+    // Keep the single-row hero strip locked to the carousel's smooth scroll
+    // offset every frame (not just when focus changes).
+    syncHeroCarouselState();
 
     // Dynamic-line navigation owns a small internal focus manager. Depending
     // on the route transition, its selected icon can change without producing
@@ -13815,12 +13818,13 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     // hero is visible and back in naturally when moving to a no-hero area.
     if (m_background) {
         const bool gapTransition = m_steamGridDbBackdrop
-            && m_steamGridDbBackdrop->isGapTransitionActive()
+            && (m_steamGridDbBackdrop->isGapTransitionActive()
+                || m_steamGridDbBackdrop->isHeroCarouselActive())
             && !m_lockViewActive;
         if (gapTransition) {
-            // The blank strip between the outgoing and incoming heroes is the
-            // no-hero wallpaper area: expose it immediately behind the moving
-            // cards (the heroes are opaque and cover everything else).
+            // The blank strip between hero segments is the no-hero wallpaper
+            // area: expose it immediately behind the moving cards (heroes are
+            // opaque and cover everything else).
             m_wallpaperHeroFade = 1.f;
             m_background->setWallpaperFade(1.f);
         } else {
@@ -17534,6 +17538,8 @@ void WiiUMenuApp::renderDeletePageButton(nxui::Renderer& ren) {
 }
 
 void WiiUMenuApp::onRender(nxui::Renderer& ren) {
+    if (m_steamGridDbBackdrop && m_steamGridDbBackdrop->isHeroCarouselActive() && m_grid)
+        m_steamGridDbBackdrop->setHeroCarouselOffset(m_grid->lineScrollOffset());
     if (m_folderCaptureRequested) {
         if (ren.gpu().offscreenReady()) {
             // Cache one complete HOME frame, then use the fork's compact,
