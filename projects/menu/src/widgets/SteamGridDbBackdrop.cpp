@@ -1250,7 +1250,8 @@ nxui::Rect SteamGridDbBackdrop::containRect(const nxui::Texture& texture,
 void SteamGridDbBackdrop::drawSet(nxui::Renderer& renderer,
                                   const ArtworkSet& set,
                                   float alpha, float scale,
-                                  float dxFrac, float dyFrac) const {
+                                  float dxFrac, float dyFrac,
+                                  float scrimAlpha) const {
     if (alpha <= 0.002f) return;
     const nxui::Rect screenBase = rect();
     nxui::Rect screen = screenBase;
@@ -1276,10 +1277,14 @@ void SteamGridDbBackdrop::drawSet(nxui::Renderer& renderer,
         renderer.popClipRect();
         if (fullHero) {
             // Soft bottom scrim so chrome stays legible over bright/dark heroes.
+            // During hero exit/enter this scrim follows the effective hero
+            // coverage (instead of staying at ~full strength during slide-out
+            // and vanishing in one frame, which flashed the wallpaper bright).
+            const float sa = scrimAlpha >= 0.f ? scrimAlpha : alpha;
             renderer.drawGradientRect(
                 screenBase,
-                nxui::Color(0.f, 0.f, 0.f, 0.04f * alpha),
-                nxui::Color(0.f, 0.f, 0.f, 0.46f * alpha));
+                nxui::Color(0.f, 0.f, 0.f, 0.04f * sa),
+                nxui::Color(0.f, 0.f, 0.f, 0.46f * sa));
         }
     }
 
@@ -1612,7 +1617,11 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
         } else {
             alpha = baseAlpha * (1.f - nxui::Easing::inOutCubic(raw));
         }
-        drawSet(renderer, m_sets[m_current], alpha, scale, dxFrac, dyFrac);
+        // Match wallpaper brightening: the full-hero dark scrim fades with the
+        // same outCubic curve as displayedHeroOpacity() instead of covering the
+        // wallpaper until the exit ends.
+        const float exitScrim = baseAlpha * (1.f - nxui::Easing::outCubic(raw));
+        drawSet(renderer, m_sets[m_current], alpha, scale, dxFrac, dyFrac, exitScrim);
         return;
     }
     const float t = std::clamp(m_fade.value(), 0.f, 1.f);
@@ -1640,12 +1649,14 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
         default: break;
     }
     const bool sliding = (slideX != 0.f || slideY != 0.f);
+    const float scrimA = std::clamp(displayedHeroOpacity(), 0.f, 1.f) * opacity();
     if (m_showPreviousDuringCrossfade) {
         if (sliding) {
             drawSet(renderer, previous, artworkOpacity, 1.f,
-                    -slideX * t, -slideY * t);
+                    -slideX * t, -slideY * t, 0.f);
         } else {
-            drawSet(renderer, previous, (1.f - t) * artworkOpacity, 1.f);
+            drawSet(renderer, previous, (1.f - t) * artworkOpacity, 1.f,
+                    0.f, 0.f, 0.f);
         }
     }
     float scale = 1.f;
@@ -1665,5 +1676,5 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
         scale = 0.72f + 0.28f * e;
         curAlpha = artworkOpacity * std::min(1.f, t * 1.5f);
     }
-    drawSet(renderer, current, curAlpha, scale, dxFrac, dyFrac);
+    drawSet(renderer, current, curAlpha, scale, dxFrac, dyFrac, scrimA);
 }
