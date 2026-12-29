@@ -7410,6 +7410,7 @@ void WiiUMenuApp::forgetUninstalledTitle(std::uint64_t titleId) {
         return;
 
     m_pendingUninstalledIds.insert(titleId);
+    m_clearedDataTitleIds.erase(titleId);
     m_giftStore.unwrap(titleId);
 
     m_allApps.erase(std::remove_if(m_allApps.begin(), m_allApps.end(),
@@ -7570,6 +7571,7 @@ void WiiUMenuApp::syncSoftwareDeletion() {
             // control_cache; mark the local entry non-launchable until the
             // next catalog refresh reports the new view flags.
             m_giftStore.unwrap(deletedId);
+            m_clearedDataTitleIds.insert(deletedId);
             bool updated = false;
             for (auto& app : m_allApps) {
                 if (app.titleId == deletedId) {
@@ -7604,6 +7606,9 @@ void WiiUMenuApp::syncSoftwareDeletion() {
                 applyDisplayModel(buildRootFolderModel(), deletedId, false, {}, true);
             focusTitle(deletedId, true);
             updateCursor();
+            // Apply the icon-only look to live tiles immediately; reused icons
+            // and later view switches must not fall back to the colored art.
+            refreshIconLaunchability(deletedId);
             m_refreshQueued = true;
             m_deferredRefreshFrames = std::max(m_deferredRefreshFrames, 45);
         } else {

@@ -431,6 +431,15 @@ private:
     // Drop a title from the local HOME model immediately after uninstall so the
     // tile does not linger until the daemon catalog rebuild finishes.
     void forgetUninstalledTitle(std::uint64_t titleId);
+    // "Clear Data" (keep icon) makes the title icon-only/non-launchable like
+    // NS reports after content deletion. Keep that local truth ahead of stale
+    // catalog refreshes and re-apply it to reused icons on view switches.
+    bool isClearedDataTitle(std::uint64_t titleId) const {
+        return titleId != 0 && m_clearedDataTitleIds.count(titleId) != 0;
+    }
+    void applyLocalViewFlagOverride(AppEntry& entry) const;
+    void applyEntryLaunchabilityPresentation(GlossyIcon& icon, const AppEntry& entry);
+    void refreshIconLaunchability(std::uint64_t titleId);
     void updateCursor();
     struct ActionHint {
         std::string icon;
@@ -1506,6 +1515,9 @@ private:
     // Titles deleted locally while the daemon catalog may still list them.
     // Filtered out of composeRootPending until a refresh no longer reports them.
     std::unordered_set<std::uint64_t> m_pendingUninstalledIds;
+    // Titles whose content was removed with "keep icon". Treated as icon-only
+    // until NS reports CanLaunch again (reinstall).
+    std::unordered_set<std::uint64_t> m_clearedDataTitleIds;
     std::shared_ptr<ThemePackageTransferShared> m_themePackageTransfer;
     std::uint64_t m_themePackageTransferUiRevision = 0;
     std::uint64_t m_themePackageTransferHandledRevision = 0;

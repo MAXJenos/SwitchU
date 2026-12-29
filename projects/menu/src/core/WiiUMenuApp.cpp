@@ -4004,11 +4004,86 @@ switchu::widgets::WidgetSize WiiUMenuApp::gameGridSize(
     return {1, 1};
 }
 
+void WiiUMenuApp::applyLocalViewFlagOverride(AppEntry& entry) const {
+    if (entry.titleId == 0 || m_clearedDataTitleIds.count(entry.titleId) == 0)
+        return;
+    // Match NS's post-Clear-Data view: record/icon valid, content gone,
+    // CanLaunch clear. Badge reads "Not Installed" like an icon-only title.
+    entry.viewFlags = switchu::ns::AppViewFlag_IsValid;
+}
+
+void WiiUMenuApp::applyEntryLaunchabilityPresentation(GlossyIcon& icon,
+                                                      const AppEntry& entry) {
+    if (icon.isGifted())
+        return;
+    const bool launchable = entry.isLaunchable();
+    icon.setNotLaunchable(!launchable);
+    auto& i18n = nxui::I18n::instance();
+    if (!launchable) {
+        icon.setUnavailableBadge(unavailableBadgeLabel(entry));
+        icon.setAccessibilityHint(i18n.tr(
+            "accessibility.hints.game_blocked",
+            "A to show why this item is blocked."));
+    } else {
+        icon.setUnavailableBadge(std::string());
+        if (m_config.giftWrapNewInstalls) {
+            icon.setAccessibilityHint(m_config.pageEdgeJumpHold
+                ? i18n.tr(
+                    "accessibility.hints.game_launchable_rewrap_edge",
+                    "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page.")
+                : i18n.tr(
+                    "accessibility.hints.game_launchable_rewrap",
+                    "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page."));
+        } else {
+            icon.setAccessibilityHint(m_config.pageEdgeJumpHold
+                ? i18n.tr(
+                    "accessibility.hints.game_launchable_edge",
+                    "A to launch. Plus for options. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page.")
+                : i18n.tr(
+                    "accessibility.hints.game_launchable",
+                    "A to launch. Plus for options. Y to move. ZL or ZR to change page."));
+        }
+    }
+}
+
+void WiiUMenuApp::refreshIconLaunchability(std::uint64_t titleId) {
+    if (!m_grid || titleId == 0)
+        return;
+    const AppEntry* entry = nullptr;
+    const int idx = findTitleIndex(titleId);
+    if (idx >= 0 && idx < m_model.count())
+        entry = &m_model.at(idx);
+    if (!entry) {
+        for (const auto& app : m_allApps) {
+            if (app.titleId == titleId) {
+                entry = &app;
+                break;
+            }
+        }
+    }
+    if (!entry)
+        return;
+    for (auto& icon : m_grid->allIcons()) {
+        if (!icon || icon->entryKind() != GridEntryKind::Application
+            || icon->titleId() != titleId)
+            continue;
+        applyEntryLaunchabilityPresentation(*icon, *entry);
+    }
+}
+
 void WiiUMenuApp::applyMenuLayoutToPending(std::vector<PendingApp>& apps) {
     composeRootPending(apps);
 }
 
 void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
+    // Keep "Clear Data" icon-only even if the daemon catalog refresh still
+    // carries stale CanLaunch bits from before the content deletion.
+    if (!m_clearedDataTitleIds.empty()) {
+        for (auto& app : apps) {
+            if (app.titleId != 0 && m_clearedDataTitleIds.count(app.titleId) != 0)
+                app.viewFlags = switchu::ns::AppViewFlag_IsValid;
+        }
+    }
     const int cols = activeGridColumns();
     const int rows = activeGridRows();
     const int perPage = std::max(1, cols * rows);
@@ -4389,6 +4464,7 @@ GridModel WiiUMenuApp::buildRootFolderModel() {
         }
         if (isTitleOnActiveHome(app.titleId) && !onRail) {
             AppEntry effective = app;
+            applyLocalViewFlagOverride(effective);
             const auto size = switchu::widgets::demoteGameTileToFit(
                 gameGridSize(app.titleId, m_appLayoutMode), columns, rows);
             effective.widgetColumns = size.columns;
@@ -4788,6 +4864,7 @@ GridModel WiiUMenuApp::buildOpenFolderModel(std::uint32_t folderId) const {
         }
 
         AppEntry entry = *found;
+        applyLocalViewFlagOverride(entry);
         const auto preferred = switchu::widgets::demoteGameTileToFit(
             gameGridSize(titleId, m_appLayoutMode), folderCols, folderRows);
         auto cellFree = [&](int spanColumns, int spanRows) {
@@ -7276,6 +7353,12 @@ bool WiiUMenuApp::tryCommitInPlaceLayoutMorph(std::uint64_t focused) {
     const long backdropMs = morphStepMs();
 
     m_model = std::move(model);
+    for (int i = 0; i < m_model.count() && i < static_cast<int>(icons.size()); ++i) {
+        if (icons[static_cast<std::size_t>(i)]
+            && m_model.at(i).kind == GridEntryKind::Application)
+            applyEntryLaunchabilityPresentation(*icons[static_cast<std::size_t>(i)],
+                                                m_model.at(i));
+    }
 
     const bool preferPoster = preferSingleRowPosters();
     m_iconStreamer.setIconDataLoader([this](uint64_t titleId) {
@@ -14429,24 +14512,37 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
                         break;
                     }
                 }
+                if (switchu::ns::viewHasFlag(flags, switchu::ns::AppViewFlag_CanLaunch))
+                    m_clearedDataTitleIds.erase(tid);
+                const uint32_t effectiveFlags = isClearedDataTitle(tid)
+                    ? static_cast<uint32_t>(switchu::ns::AppViewFlag_IsValid)
+                    : flags;
                 const bool nowInserted =
-                    switchu::ns::viewHasFlag(flags, switchu::ns::AppViewFlag_IsGameCard) &&
-                    switchu::ns::viewHasFlag(flags, switchu::ns::AppViewFlag_IsGameCardInserted);
-                m_model.updateViewFlags(tid, flags);
+                    switchu::ns::viewHasFlag(effectiveFlags, switchu::ns::AppViewFlag_IsGameCard) &&
+                    switchu::ns::viewHasFlag(effectiveFlags, switchu::ns::AppViewFlag_IsGameCardInserted);
+                m_model.updateViewFlags(tid, effectiveFlags);
+                for (auto& app : m_allApps) {
+                    if (app.titleId == tid) {
+                        app.viewFlags = effectiveFlags;
+                        break;
+                    }
+                }
                 for (auto& icon : m_grid->allIcons()) {
                     if (icon->titleId() == tid) {
-                        bool launchable = (flags == 0) ||
-                            (flags & switchu::ns::AppViewFlag_CanLaunch);
+                        bool launchable = (effectiveFlags == 0) ||
+                            (effectiveFlags & switchu::ns::AppViewFlag_CanLaunch);
+                        if (icon->isGifted())
+                            launchable = false;
                         icon->setNotLaunchable(!launchable);
                         if (!launchable) {
                             AppEntry badgeEntry;
-                            badgeEntry.viewFlags = flags;
+                            badgeEntry.viewFlags = effectiveFlags;
                             icon->setUnavailableBadge(unavailableBadgeLabel(badgeEntry));
                         } else {
                             icon->setUnavailableBadge(std::string());
                         }
                         icon->setIsGameCard(
-                            flags & switchu::ns::AppViewFlag_IsGameCard);
+                            effectiveFlags & switchu::ns::AppViewFlag_IsGameCard);
                         break;
                     }
                 }
@@ -16480,29 +16576,47 @@ void WiiUMenuApp::finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
 
     if (icon) {
         icon->setGifted(false);
-        icon->setNotLaunchable(false);
+        const AppEntry* launchEntry = nullptr;
+        if (idx >= 0 && idx < m_model.count())
+            launchEntry = &m_model.at(idx);
+        if (!launchEntry) {
+            for (const auto& app : m_allApps) {
+                if (app.titleId == titleId) {
+                    launchEntry = &app;
+                    break;
+                }
+            }
+        }
+        if (launchEntry)
+            applyEntryLaunchabilityPresentation(*icon, *launchEntry);
+        else {
+            icon->setNotLaunchable(false);
+            icon->setUnavailableBadge(std::string());
+        }
         if (!realTitle.empty()) {
             icon->setTitle(realTitle);
             icon->setAccessibilityLabel(realTitle);
         }
         auto& i18n = nxui::I18n::instance();
         icon->setAccessibilityRole(i18n.tr("accessibility.roles.game", "game"));
-        if (m_config.giftWrapNewInstalls) {
-            icon->setAccessibilityHint(m_config.pageEdgeJumpHold
-                ? i18n.tr(
-                    "accessibility.hints.game_launchable_rewrap_edge",
-                    "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page.")
-                : i18n.tr(
-                    "accessibility.hints.game_launchable_rewrap",
-                    "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page."));
-        } else {
-            icon->setAccessibilityHint(m_config.pageEdgeJumpHold
-                ? i18n.tr(
-                    "accessibility.hints.game_launchable_edge",
-                    "A to launch. Plus for options. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page.")
-                : i18n.tr(
-                    "accessibility.hints.game_launchable",
-                    "A to launch. Plus for options. Y to move. ZL or ZR to change page."));
+        if (!launchEntry || launchEntry->isLaunchable()) {
+            if (m_config.giftWrapNewInstalls) {
+                icon->setAccessibilityHint(m_config.pageEdgeJumpHold
+                    ? i18n.tr(
+                        "accessibility.hints.game_launchable_rewrap_edge",
+                        "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page.")
+                    : i18n.tr(
+                        "accessibility.hints.game_launchable_rewrap",
+                        "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page."));
+            } else {
+                icon->setAccessibilityHint(m_config.pageEdgeJumpHold
+                    ? i18n.tr(
+                        "accessibility.hints.game_launchable_edge",
+                        "A to launch. Plus for options. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page.")
+                    : i18n.tr(
+                        "accessibility.hints.game_launchable",
+                        "A to launch. Plus for options. Y to move. ZL or ZR to change page."));
+            }
         }
         {
             const int cols = icon->gridSpanColumns();
