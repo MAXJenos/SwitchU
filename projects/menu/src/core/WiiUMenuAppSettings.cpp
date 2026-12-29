@@ -3077,6 +3077,7 @@ void WiiUMenuApp::syncHeroCarouselState() {
     bool active = false;
     float offset = 0.f;
     int focusIndex = -1;
+    std::uint64_t focusHeroTitleId = 0;
     if (m_grid
         && presentationLayoutMode() == AppLayoutMode::DynamicLine
         && m_grid->isDynamicLine()
@@ -3106,10 +3107,19 @@ void WiiUMenuApp::syncHeroCarouselState() {
             if (focusIndex >= 0 && focusIndex < m_model.count()) {
                 active = true;
                 offset = m_grid->lineScrollOffset();
+                const auto& entry = m_model.at(focusIndex);
+                if (entry.isApplication()) {
+                    focusHeroTitleId = entry.titleId;
+                } else if (entry.isFolder()) {
+                    const std::uint64_t pseudo = folderTitleId(entry.folderId);
+                    if (SteamGridDbManager::hasDisplayHero(pseudo))
+                        focusHeroTitleId = pseudo;
+                }
             }
         }
     }
-    m_steamGridDbBackdrop->setHeroCarouselState(active, offset, focusIndex);
+    m_steamGridDbBackdrop->setHeroCarouselState(active, offset, focusIndex,
+                                               focusHeroTitleId);
 }
 
 void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {

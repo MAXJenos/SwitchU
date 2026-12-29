@@ -86,7 +86,8 @@ public:
     // Single-row spatial hero strip: each tile owns one full-screen hero
     // segment and the strip follows the carousel's smooth scroll offset.
     // No-hero tiles are natural blank gaps between hero segments.
-    void setHeroCarouselState(bool active, float offset, int focusIndex);
+    void setHeroCarouselState(bool active, float offset, int focusIndex,
+                              std::uint64_t focusHeroTitleId = 0);
     void setHeroCarouselOffset(float offset) {
         if (m_carouselActive) m_carouselOffset = offset;
     }

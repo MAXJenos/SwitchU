@@ -363,7 +363,8 @@ void SteamGridDbBackdrop::settleForUnlock() {
 }
 
 void SteamGridDbBackdrop::setHeroCarouselState(bool active, float offset,
-                                               int focusIndex) {
+                                               int focusIndex,
+                                               std::uint64_t focusHeroTitleId) {
     if (active) {
         if (!m_carouselActive) {
             m_carouselActive = true;
@@ -384,12 +385,13 @@ void SteamGridDbBackdrop::setHeroCarouselState(bool active, float offset,
             m_holdDisplayedHero = false;
             m_fade.setImmediate(1.f);
             m_artworkOpacity.setImmediate(1.f);
-            // Anchor the already displayed requested hero to the focused tile;
-            // drop stale slots from the other buffer.
+            // Anchor only the focused title's existing hero to its tile; drop
+            // stale slots from the other buffer so an overlay/peek title can
+            // never stick at the new focus slot.
             int anchored = -1;
             for (int i = 0; i < static_cast<int>(m_sets.size()); ++i) {
                 auto& set = m_sets[static_cast<std::size_t>(i)];
-                if (m_requestedTitleId != 0 && set.titleId == m_requestedTitleId
+                if (focusHeroTitleId != 0 && set.titleId == focusHeroTitleId
                     && (set.hasHero || set.hasLogo)) {
                     set.carouselSlot = focusIndex;
                     anchored = i;
