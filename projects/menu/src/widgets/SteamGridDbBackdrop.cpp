@@ -160,6 +160,13 @@ void SteamGridDbBackdrop::releaseGpuArtwork() {
     m_currentDisplayedStale = false;
     m_heroExiting = false;
     m_heroExitT = 0.f;
+    m_heroExitSpeedScale = 1.f;
+    m_enterAfterExit = false;
+    m_pendingEnterSet = -1;
+    m_pendingEnterTitle = 0;
+    m_pendingEnterGapSec = 0.f;
+    m_postExitGapSec = 0.f;
+    m_enterDurScale = 1.f;
     m_snapNextCrossfade = false;
 }
 
@@ -432,10 +439,23 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
     }
 
     m_requestedHeroPath = requestedHeroPath;
+    // Cursor speed estimate from the interval between focus/artwork requests:
+    // fast flicking => high speed01 => short exit tail, small blank gap and
+    // snappier next-hero enter; pausing on a no-hero tile => larger gap.
+    {
+        const float interval = m_hadRequestClock
+            ? std::max(0.f, m_clock - m_lastRequestClock) : 0.25f;
+        m_lastRequestClock = m_clock;
+        m_hadRequestClock = true;
+        m_requestSpeed01 = std::clamp(1.f - interval / 0.45f, 0.f, 1.f);
+    }
     // Any new request supersedes a previously deferred post-exit entry.
     m_enterAfterExit = false;
     m_pendingEnterSet = -1;
     m_pendingEnterTitle = 0;
+    m_pendingEnterGapSec = 0.f;
+    m_postExitGapSec = 0.f;
+    m_enterDurScale = 1.f;
 
     // A direct artwork-to-artwork change may crossfade from the current set.
     // Once focus has visited a title without artwork, the old set is stale and
@@ -621,8 +641,14 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
                         m_enterAfterExit = true;
                         m_showPreviousDuringCrossfade = false;
                         m_currentDisplayedStale = true;
-                        DebugLog::log("[steamgriddb-ui] defer hero entry until exit done title=%016llX",
-                                      static_cast<unsigned long long>(heroTitleId));
+                        const float speed = m_requestSpeed01;
+                        m_pendingEnterGapSec = 0.20f + (0.02f - 0.20f) * speed;
+                        m_enterDurScale = 0.95f + (0.42f - 0.95f) * speed;
+                        m_heroExitSpeedScale = std::max(
+                            m_heroExitSpeedScale, 1.5f + (5.0f - 1.5f) * speed);
+                        DebugLog::log("[steamgriddb-ui] defer hero entry until exit done title=%016llX speed=%.2f gap=%.0fms",
+                                      static_cast<unsigned long long>(heroTitleId),
+                                      speed, m_pendingEnterGapSec * 1000.f);
                     }
                 } else {
                     m_heroExiting = false;
@@ -939,6 +965,7 @@ bool SteamGridDbBackdrop::startHeroExitAnimation() {
     }
     m_heroExiting = true;
     m_heroExitT = 0.f;
+    m_heroExitSpeedScale = 1.f;
     m_heroExitEffect = effect;
     resolveEffectSlide(effect, m_heroExitSlideX, m_heroExitSlideY);
     const bool slide = (m_heroExitSlideX != 0.f || m_heroExitSlideY != 0.f);
@@ -946,6 +973,26 @@ bool SteamGridDbBackdrop::startHeroExitAnimation() {
     m_artworkOpacity.setImmediate(1.f);
     m_fade.setImmediate(1.f);
     return true;
+}
+
+void SteamGridDbBackdrop::startDeferredEnter() {
+    const int ps = m_pendingEnterSet;
+    const std::uint64_t pt = m_pendingEnterTitle;
+    m_enterAfterExit = false;
+    m_pendingEnterSet = -1;
+    m_pendingEnterTitle = 0;
+    m_pendingEnterGapSec = 0.f;
+    m_postExitGapSec = 0.f;
+    if (ps >= 0 && ps < static_cast<int>(m_sets.size())
+        && m_sets[static_cast<std::size_t>(ps)].titleId == pt
+        && (m_sets[static_cast<std::size_t>(ps)].hasHero
+            || m_sets[static_cast<std::size_t>(ps)].hasLogo)) {
+        m_currentDisplayedStale = true;
+        m_showPreviousDuringCrossfade = false;
+        beginCrossfade(ps, pt);
+        DebugLog::log("[steamgriddb-ui] enter deferred hero after blank title=%016llX",
+                      static_cast<unsigned long long>(pt));
+    }
 }
 
 void SteamGridDbBackdrop::resumeHeroEnter(int setIndex, std::uint64_t titleId) {
@@ -1126,11 +1173,19 @@ void SteamGridDbBackdrop::beginCrossfade(int nextSet, std::uint64_t titleId) {
         m_enterAfterExit = true;
         m_showPreviousDuringCrossfade = false;
         m_currentDisplayedStale = true;
-        DebugLog::log("[steamgriddb-ui] defer crossfade until exit done title=%016llX",
-                      static_cast<unsigned long long>(titleId));
+        const float speed = m_requestSpeed01;
+        m_pendingEnterGapSec = 0.20f + (0.02f - 0.20f) * speed;
+        m_enterDurScale = 0.95f + (0.42f - 0.95f) * speed;
+        m_heroExitSpeedScale = std::max(
+            m_heroExitSpeedScale, 1.5f + (5.0f - 1.5f) * speed);
+        DebugLog::log("[steamgriddb-ui] defer crossfade until exit done title=%016llX speed=%.2f gap=%.0fms",
+                      static_cast<unsigned long long>(titleId),
+                      speed, m_pendingEnterGapSec * 1000.f);
         return;
     }
     m_heroExiting = false;
+    const float enterScale = std::clamp(m_enterDurScale, 0.25f, 1.5f);
+    m_enterDurScale = 1.f;
     if (m_snapNextCrossfade) {
         m_snapNextCrossfade = false;
         m_showPreviousDuringCrossfade = false;
@@ -1163,12 +1218,12 @@ void SteamGridDbBackdrop::beginCrossfade(int nextSet, std::uint64_t titleId) {
     }
     const bool slide = (m_activeSwitchEffect >= 3 && m_activeSwitchEffect <= 7);
     const bool elastic = (m_activeSwitchEffect == 9);
-    const float dur = slide ? 0.85f : (elastic ? 0.95f : 0.90f);
+    const float dur = (slide ? 0.85f : (elastic ? 0.95f : 0.90f)) * enterScale;
     m_fade.setImmediate(0.f);
     m_fade.set(1.f, dur,
                elastic ? nxui::Easing::linear
                        : (slide ? nxui::Easing::inOutCubic : nxui::Easing::outCubic));
-    m_artworkOpacity.set(1.f, 0.30f, nxui::Easing::outCubic);
+    m_artworkOpacity.set(1.f, 0.30f * enterScale, nxui::Easing::outCubic);
 }
 
 nxui::Rect SteamGridDbBackdrop::fillRect(const nxui::Texture& texture,
@@ -1247,34 +1302,32 @@ void SteamGridDbBackdrop::drawSet(nxui::Renderer& renderer,
 }
 
 void SteamGridDbBackdrop::onUpdate(float dt) {
+    m_clock += std::max(dt, 0.f);
     m_fade.update(std::min(dt, 0.04f));
     m_artworkOpacity.update(std::min(dt, 0.04f));
     if (m_heroExiting) {
-        m_heroExitT += std::min(std::max(dt, 0.f), 0.05f);
+        m_heroExitT += std::min(std::max(dt, 0.f), 0.05f) * m_heroExitSpeedScale;
         if (m_heroExitT >= m_heroExitDur) {
             m_heroExiting = false;
+            m_heroExitSpeedScale = 1.f;
             m_showPreviousDuringCrossfade = false;
             m_currentDisplayedStale = true;
             m_artworkOpacity.setImmediate(0.f);
             m_fade.setImmediate(1.f);
             if (m_enterAfterExit) {
-                const int ps = m_pendingEnterSet;
-                const std::uint64_t pt = m_pendingEnterTitle;
-                m_enterAfterExit = false;
-                m_pendingEnterSet = -1;
-                m_pendingEnterTitle = 0;
-                if (ps >= 0 && ps < static_cast<int>(m_sets.size())
-                    && m_sets[static_cast<std::size_t>(ps)].titleId == pt
-                    && (m_sets[static_cast<std::size_t>(ps)].hasHero
-                        || m_sets[static_cast<std::size_t>(ps)].hasLogo)) {
-                    m_currentDisplayedStale = true;
-                    m_showPreviousDuringCrossfade = false;
-                    beginCrossfade(ps, pt);
-                    DebugLog::log("[steamgriddb-ui] enter deferred hero after blank title=%016llX",
-                                  static_cast<unsigned long long>(pt));
-                }
+                m_postExitGapSec = std::max(0.f, m_pendingEnterGapSec);
+                m_pendingEnterGapSec = 0.f;
+                if (m_postExitGapSec <= 0.001f)
+                    startDeferredEnter();
             }
         }
+    }
+    if (!m_heroExiting && m_enterAfterExit && m_postExitGapSec > 0.f) {
+        // Short blank gap between the old hero leaving and the next hero
+        // entering; width is speed-scaled above.
+        m_postExitGapSec -= std::min(std::max(dt, 0.f), 0.05f);
+        if (m_postExitGapSec <= 0.f)
+            startDeferredEnter();
     }
     if (m_preloadGapSec > 0.f)
         m_preloadGapSec = std::max(0.f, m_preloadGapSec - dt);

@@ -171,6 +171,7 @@ private:
     // continue the transition from the current exit frame along the cursor
     // direction instead of popping the hero back on screen.
     void resumeHeroEnter(int setIndex, std::uint64_t titleId);
+    void startDeferredEnter();
     void resolveEffectSlide(int effect, float& slideX, float& slideY) const;
     bool hasGpuArtwork(std::uint64_t titleId) const;
     bool hasGpuArtwork(std::uint64_t titleId, bool portrait) const;
@@ -228,6 +229,16 @@ private:
     bool m_enterAfterExit = false;
     int m_pendingEnterSet = -1;
     std::uint64_t m_pendingEnterTitle = 0;
+    // Cursor-speed-linked handoff: a fast pass through a no-hero tile shortens
+    // the trailing exit, the blank gap and the next hero's enter duration.
+    float m_clock = 0.f;
+    float m_lastRequestClock = 0.f;
+    bool m_hadRequestClock = false;
+    float m_requestSpeed01 = 0.f;
+    float m_heroExitSpeedScale = 1.f;
+    float m_enterDurScale = 1.f;
+    float m_pendingEnterGapSec = 0.f;
+    float m_postExitGapSec = 0.f;
     float m_heroExitT = 0.f;
     float m_heroExitDur = 0.85f;
     int m_heroExitEffect = 0;
