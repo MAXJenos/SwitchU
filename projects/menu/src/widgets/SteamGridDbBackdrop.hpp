@@ -80,6 +80,9 @@ public:
     void setPreloadMinInterval(float seconds);
     void setPreloadPaused(bool paused);
     bool isArtworkBusy() const;
+    // True during the spatial hero1 -> short-blank-gap -> hero2 handoff used
+    // when crossing a no-hero tile with the cursor-linked slide effects.
+    bool isGapTransitionActive() const { return m_gapTransition; }
     // Hero + logo from the same title (normal title focus).
     void showTitle(std::uint64_t titleId, bool forceReload = false);
     // Folder override/fallback: hero from one id, logo from another (0 = none).
@@ -173,6 +176,7 @@ private:
     // direction instead of popping the hero back on screen.
     void resumeHeroEnter(int setIndex, std::uint64_t titleId);
     void startDeferredEnter();
+    bool beginGapTransition(int newSet, std::uint64_t titleId);
     void resolveEffectSlide(int effect, float& slideX, float& slideY) const;
     bool hasGpuArtwork(std::uint64_t titleId) const;
     bool hasGpuArtwork(std::uint64_t titleId, bool portrait) const;
@@ -240,6 +244,18 @@ private:
     float m_enterDurScale = 1.f;
     float m_pendingEnterGapSec = 0.f;
     float m_postExitGapSec = 0.f;
+    // Spatial strip handoff across a no-hero tile (slide effects only):
+    // old hero and new hero move together with a speed-scaled blank gap.
+    bool m_gapTransition = false;
+    int m_gapOldSet = 0;
+    int m_gapNewSet = 1;
+    float m_gapStartU = 0.f;
+    float m_gapEndU = 1.f;
+    float m_gapElapsed = 0.f;
+    float m_gapTotalDur = 0.5f;
+    float m_gapWidth = 0.1f;
+    float m_gapSlideX = 0.f;
+    float m_gapSlideY = 0.f;
     float m_heroExitT = 0.f;
     float m_heroExitDur = 0.85f;
     int m_heroExitEffect = 0;

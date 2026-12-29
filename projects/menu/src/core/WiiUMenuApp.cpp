@@ -13731,18 +13731,29 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     // Wallpaper is the non-hero backdrop: fade it out smoothly while a game
     // hero is visible and back in naturally when moving to a no-hero area.
     if (m_background) {
-        float wallpaperTarget = 1.f;
-        const bool lockSettled = m_lockViewActive
-            && !(m_lockScreen && m_lockScreen->isUnlocking());
-        if (lockSettled)
-            wallpaperTarget = m_lockHideHomeWallpaper ? 0.f : 1.f;
-        else if (m_steamGridDbBackdrop)
-            wallpaperTarget = 1.f - m_steamGridDbBackdrop->displayedHeroOpacity();
-        const float blend = std::min(1.f, std::max(0.f, dt) * 8.f);
-        m_wallpaperHeroFade += (wallpaperTarget - m_wallpaperHeroFade) * blend;
-        if (std::abs(wallpaperTarget - m_wallpaperHeroFade) < 0.002f)
-            m_wallpaperHeroFade = wallpaperTarget;
-        m_background->setWallpaperFade(m_wallpaperHeroFade);
+        const bool gapTransition = m_steamGridDbBackdrop
+            && m_steamGridDbBackdrop->isGapTransitionActive()
+            && !m_lockViewActive;
+        if (gapTransition) {
+            // The blank strip between the outgoing and incoming heroes is the
+            // no-hero wallpaper area: expose it immediately behind the moving
+            // cards (the heroes are opaque and cover everything else).
+            m_wallpaperHeroFade = 1.f;
+            m_background->setWallpaperFade(1.f);
+        } else {
+            float wallpaperTarget = 1.f;
+            const bool lockSettled = m_lockViewActive
+                && !(m_lockScreen && m_lockScreen->isUnlocking());
+            if (lockSettled)
+                wallpaperTarget = m_lockHideHomeWallpaper ? 0.f : 1.f;
+            else if (m_steamGridDbBackdrop)
+                wallpaperTarget = 1.f - m_steamGridDbBackdrop->displayedHeroOpacity();
+            const float blend = std::min(1.f, std::max(0.f, dt) * 8.f);
+            m_wallpaperHeroFade += (wallpaperTarget - m_wallpaperHeroFade) * blend;
+            if (std::abs(wallpaperTarget - m_wallpaperHeroFade) < 0.002f)
+                m_wallpaperHeroFade = wallpaperTarget;
+            m_background->setWallpaperFade(m_wallpaperHeroFade);
+        }
     }
 
     // Periodically re-check whether the automatic day/night theme should switch.

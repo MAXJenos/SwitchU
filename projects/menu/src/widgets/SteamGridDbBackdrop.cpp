@@ -159,6 +159,7 @@ void SteamGridDbBackdrop::releaseGpuArtwork() {
     m_showPreviousDuringCrossfade = false;
     m_currentDisplayedStale = false;
     m_heroExiting = false;
+    m_gapTransition = false;
     m_heroExitT = 0.f;
     m_heroExitSpeedScale = 1.f;
     m_enterAfterExit = false;
@@ -372,6 +373,18 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
         && m_requestedLogoTitleId == logoTitleId
         && m_requestedHeroPath == requestedHeroPath)
         return;
+    if (m_gapTransition) {
+        // A newer focus request arrived mid-gap: settle on the already selected
+        // next hero so the new request starts from a coherent state.
+        m_gapTransition = false;
+        m_current = m_gapNewSet;
+        m_sets[static_cast<std::size_t>(m_current)].titleId = m_requestedTitleId;
+        m_sets[static_cast<std::size_t>(m_current)].logoTitleId = m_requestedLogoTitleId;
+        m_currentDisplayedStale = false;
+        m_showPreviousDuringCrossfade = false;
+        m_fade.setImmediate(1.f);
+        m_artworkOpacity.setImmediate(1.f);
+    }
     const bool sameTitleSourceChanged = heroTitleId != 0 && heroTitleId == m_requestedTitleId
         && !m_requestedHeroPath.empty() && m_requestedHeroPath != requestedHeroPath;
 
@@ -629,6 +642,10 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
                         // the exit so the hero returns with the cursor instead
                         // of popping in.
                         resumeHeroEnter(i, heroTitleId);
+                    } else if (beginGapTransition(i, heroTitleId)) {
+                        // Slide effects: overlap the old hero's exit with the
+                        // new hero's entry, separated by a short blank strip
+                        // whose length follows cursor speed.
                     } else {
                         // A different cached hero requested while the previous
                         // hero is still leaving a no-hero game: keep the old
@@ -975,6 +992,63 @@ bool SteamGridDbBackdrop::startHeroExitAnimation() {
     return true;
 }
 
+bool SteamGridDbBackdrop::beginGapTransition(int newSet, std::uint64_t titleId) {
+    if (!useFullHeroOpacity() || !m_heroExiting
+        || newSet < 0 || newSet >= static_cast<int>(m_sets.size())
+        || newSet == m_current)
+        return false;
+    float sx = 0.f, sy = 0.f;
+    resolveEffectSlide(m_heroExitEffect, sx, sy);
+    if (sx == 0.f && sy == 0.f)
+        resolveEffectSlide(m_heroSwitchEffect, sx, sy);
+    if (sx == 0.f && sy == 0.f)
+        return false; // fade/zoom effects keep the timed gap path
+    const float raw = m_heroExitDur > 0.001f
+        ? std::clamp(m_heroExitT / m_heroExitDur, 0.f, 1.f) : 1.f;
+    const float a0 = nxui::Easing::inOutCubic(raw);
+    const float speed = std::clamp(m_requestSpeed01, 0.f, 1.f);
+    // Cursor speed scales the physical strip gap and total duration: fast
+    // flick -> very short blank strip; pausing on no-hero -> wider strip.
+    const float gap = 0.35f + (0.04f - 0.35f) * speed;
+    const float startU = std::clamp(a0, 0.f, 1.f);
+    const float endU = 1.f + gap;
+    const float durScale = 0.95f + (0.42f - 0.95f) * speed;
+    const float dur = std::max(0.06f, 0.85f * (endU - startU) * durScale);
+    if (m_pendingDecode && m_pendingDecode->state)
+        m_pendingDecode->state->cancelled.store(true);
+    m_pendingDecode.reset();
+    m_readyArtwork.reset();
+    m_uploadStage = 0;
+    m_sets[static_cast<std::size_t>(newSet)].titleId = titleId;
+    m_sets[static_cast<std::size_t>(newSet)].logoTitleId = m_requestedLogoTitleId;
+    m_gapOldSet = m_current;
+    m_gapNewSet = newSet;
+    m_gapStartU = startU;
+    m_gapEndU = endU;
+    m_gapElapsed = 0.f;
+    m_gapTotalDur = dur;
+    m_gapWidth = gap;
+    m_gapSlideX = sx;
+    m_gapSlideY = sy;
+    m_gapTransition = true;
+    m_heroExiting = false;
+    m_heroExitSpeedScale = 1.f;
+    m_enterAfterExit = false;
+    m_pendingEnterSet = -1;
+    m_pendingEnterTitle = 0;
+    m_pendingEnterGapSec = 0.f;
+    m_postExitGapSec = 0.f;
+    m_showPreviousDuringCrossfade = false;
+    m_currentDisplayedStale = true;
+    m_holdDisplayedHero = false;
+    m_fade.setImmediate(1.f);
+    m_artworkOpacity.setImmediate(1.f);
+    m_enterDurScale = 1.f;
+    DebugLog::log("[steamgriddb-ui] gap transition title=%016llX speed=%.2f gapWidth=%.2f dur=%.0fms",
+                  static_cast<unsigned long long>(titleId), speed, gap, dur * 1000.f);
+    return true;
+}
+
 void SteamGridDbBackdrop::startDeferredEnter() {
     const int ps = m_pendingEnterSet;
     const std::uint64_t pt = m_pendingEnterTitle;
@@ -1164,6 +1238,8 @@ void SteamGridDbBackdrop::startPendingDecode(std::uint64_t heroTitleId,
 
 void SteamGridDbBackdrop::beginCrossfade(int nextSet, std::uint64_t titleId) {
     if (m_heroExiting) {
+        if (beginGapTransition(nextSet, titleId))
+            return;
         // Old hero is still leaving (no-hero pass): park the new hero in its
         // already-uploaded set and enter only after the exit reaches blank.
         m_sets[nextSet].titleId = titleId;
@@ -1310,6 +1386,22 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
     m_clock += std::max(dt, 0.f);
     m_fade.update(std::min(dt, 0.04f));
     m_artworkOpacity.update(std::min(dt, 0.04f));
+    if (m_gapTransition) {
+        m_gapElapsed += std::min(std::max(dt, 0.f), 0.05f);
+        if (m_gapElapsed < m_gapTotalDur)
+            return;
+        m_gapTransition = false;
+        m_current = m_gapNewSet;
+        m_sets[static_cast<std::size_t>(m_current)].titleId = m_requestedTitleId;
+        m_sets[static_cast<std::size_t>(m_current)].logoTitleId = m_requestedLogoTitleId;
+        m_currentDisplayedStale = false;
+        m_showPreviousDuringCrossfade = false;
+        m_holdDisplayedHero = false;
+        m_heroExiting = false;
+        m_fade.setImmediate(1.f);
+        m_artworkOpacity.setImmediate(1.f);
+        m_enterDurScale = 1.f;
+    }
     if (m_heroExiting) {
         m_heroExitT += std::min(std::max(dt, 0.f), 0.05f) * m_heroExitSpeedScale;
         if (m_heroExitT >= m_heroExitDur) {
@@ -1587,6 +1679,50 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
 
 void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
     if (!m_enabled || opacity() <= 0.002f) return;
+    if (m_gapTransition) {
+        const float q = m_gapTotalDur > 0.001f
+            ? std::clamp(m_gapElapsed / m_gapTotalDur, 0.f, 1.f) : 1.f;
+        const float u = m_gapStartU
+            + (m_gapEndU - m_gapStartU) * nxui::Easing::inOutCubic(q);
+        const float a = std::clamp(u, 0.f, 1.f);
+        const float b = 1.f + m_gapWidth - u;
+        const float art = std::clamp(m_artworkOpacity.value(), 0.f, 1.f) * opacity();
+        const nxui::Rect screenBase = rect();
+        auto drawGapHero = [&](const ArtworkSet& set, float dxFrac, float dyFrac,
+                               float alpha) {
+            if (alpha <= 0.002f || !(set.hasHero && set.hero.valid())) return;
+            if (dxFrac >= 0.999f || dxFrac <= -0.999f
+                || dyFrac >= 0.999f || dyFrac <= -0.999f)
+                return;
+            nxui::Rect screen = screenBase;
+            screen.x += screenBase.width * dxFrac;
+            screen.y += screenBase.height * dyFrac;
+            renderer.pushClipRect(screenBase);
+            renderer.drawTexture(&set.hero, fillRect(set.hero, screen, 0.5f, 0.5f),
+                                 nxui::Color::white().withAlpha(alpha));
+            // Per-hero scrim over its own moving card only — the blank strip
+            // between the two heroes stays uncovered/bright wallpaper.
+            renderer.drawGradientRect(
+                screen,
+                nxui::Color(0.f, 0.f, 0.f, 0.04f * alpha),
+                nxui::Color(0.f, 0.f, 0.f, 0.46f * alpha));
+            renderer.popClipRect();
+            if (m_showLogo && set.hasLogo && set.logo.valid()) {
+                nxui::Rect logoArea = m_logoArea;
+                logoArea.x += screenBase.width * dxFrac;
+                logoArea.y += screenBase.height * dyFrac;
+                renderer.drawTexture(&set.logo, containRect(set.logo, logoArea),
+                                     nxui::Color::white().withAlpha(0.96f * alpha));
+            }
+        };
+        if (a < 0.999f)
+            drawGapHero(m_sets[static_cast<std::size_t>(m_gapOldSet)],
+                        -m_gapSlideX * a, -m_gapSlideY * a, art);
+        if (b < 0.999f)
+            drawGapHero(m_sets[static_cast<std::size_t>(m_gapNewSet)],
+                        m_gapSlideX * b, m_gapSlideY * b, art);
+        return;
+    }
     if (m_heroExiting) {
         const float raw = m_heroExitDur > 0.001f
             ? std::clamp(m_heroExitT / m_heroExitDur, 0.f, 1.f) : 1.f;
