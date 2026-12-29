@@ -432,6 +432,10 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
     }
 
     m_requestedHeroPath = requestedHeroPath;
+    // Any new request supersedes a previously deferred post-exit entry.
+    m_enterAfterExit = false;
+    m_pendingEnterSet = -1;
+    m_pendingEnterTitle = 0;
 
     // A direct artwork-to-artwork change may crossfade from the current set.
     // Once focus has visited a title without artwork, the old set is stale and
@@ -606,13 +610,19 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
                         // of popping in.
                         resumeHeroEnter(i, heroTitleId);
                     } else {
-                        // A different cached hero replaced the exiting one:
-                        // animate it in from the cursor direction, never
-                        // re-show the stale outgoing set.
-                        m_heroExiting = false;
+                        // A different cached hero requested while the previous
+                        // hero is still leaving a no-hero game: keep the old
+                        // hero exiting to blank instead of wiping it instantly,
+                        // then enter this hero after the exit completes.
+                        m_sets[static_cast<std::size_t>(i)].titleId = heroTitleId;
+                        m_sets[static_cast<std::size_t>(i)].logoTitleId = logoTitleId;
+                        m_pendingEnterSet = i;
+                        m_pendingEnterTitle = heroTitleId;
+                        m_enterAfterExit = true;
                         m_showPreviousDuringCrossfade = false;
                         m_currentDisplayedStale = true;
-                        beginCrossfade(i, heroTitleId);
+                        DebugLog::log("[steamgriddb-ui] defer hero entry until exit done title=%016llX",
+                                      static_cast<unsigned long long>(heroTitleId));
                     }
                 } else {
                     m_heroExiting = false;
@@ -658,7 +668,9 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
         }
     }
 
-    m_heroExiting = false;
+    // Keep an in-progress exit running: a cache-miss hero requested during a
+    // no-hero pass waits (via beginCrossfade defer) until the old hero has
+    // fully exited to blank.
     if (forceReload) m_heroExiting = false;
     m_requestedTitleId = heroTitleId;
     m_requestedLogoTitleId = logoTitleId;
@@ -1104,6 +1116,20 @@ void SteamGridDbBackdrop::startPendingDecode(std::uint64_t heroTitleId,
 }
 
 void SteamGridDbBackdrop::beginCrossfade(int nextSet, std::uint64_t titleId) {
+    if (m_heroExiting) {
+        // Old hero is still leaving (no-hero pass): park the new hero in its
+        // already-uploaded set and enter only after the exit reaches blank.
+        m_sets[nextSet].titleId = titleId;
+        m_sets[nextSet].logoTitleId = m_requestedLogoTitleId;
+        m_pendingEnterSet = nextSet;
+        m_pendingEnterTitle = titleId;
+        m_enterAfterExit = true;
+        m_showPreviousDuringCrossfade = false;
+        m_currentDisplayedStale = true;
+        DebugLog::log("[steamgriddb-ui] defer crossfade until exit done title=%016llX",
+                      static_cast<unsigned long long>(titleId));
+        return;
+    }
     m_heroExiting = false;
     if (m_snapNextCrossfade) {
         m_snapNextCrossfade = false;
@@ -1231,6 +1257,23 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
             m_currentDisplayedStale = true;
             m_artworkOpacity.setImmediate(0.f);
             m_fade.setImmediate(1.f);
+            if (m_enterAfterExit) {
+                const int ps = m_pendingEnterSet;
+                const std::uint64_t pt = m_pendingEnterTitle;
+                m_enterAfterExit = false;
+                m_pendingEnterSet = -1;
+                m_pendingEnterTitle = 0;
+                if (ps >= 0 && ps < static_cast<int>(m_sets.size())
+                    && m_sets[static_cast<std::size_t>(ps)].titleId == pt
+                    && (m_sets[static_cast<std::size_t>(ps)].hasHero
+                        || m_sets[static_cast<std::size_t>(ps)].hasLogo)) {
+                    m_currentDisplayedStale = true;
+                    m_showPreviousDuringCrossfade = false;
+                    beginCrossfade(ps, pt);
+                    DebugLog::log("[steamgriddb-ui] enter deferred hero after blank title=%016llX",
+                                  static_cast<unsigned long long>(pt));
+                }
+            }
         }
     }
     if (m_preloadGapSec > 0.f)

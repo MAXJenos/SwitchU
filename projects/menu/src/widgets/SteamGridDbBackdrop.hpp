@@ -223,6 +223,11 @@ private:
     // the outgoing frame of the next transition.
     bool m_currentDisplayedStale = false;
     bool m_heroExiting = false;
+    // A different hero requested while the previous hero is still exiting:
+    // let the exit finish to blank, then enter the pending hero.
+    bool m_enterAfterExit = false;
+    int m_pendingEnterSet = -1;
+    std::uint64_t m_pendingEnterTitle = 0;
     float m_heroExitT = 0.f;
     float m_heroExitDur = 0.85f;
     int m_heroExitEffect = 0;
