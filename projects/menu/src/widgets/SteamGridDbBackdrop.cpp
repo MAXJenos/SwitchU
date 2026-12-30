@@ -1419,11 +1419,14 @@ void SteamGridDbBackdrop::drawSet(nxui::Renderer& renderer,
 
     if (set.hasHero && set.hero.valid()) {
         const bool fullHero = useFullHeroOpacity();
-        const float heroAlpha = fullHero ? 1.f : (1.f - m_gridHeroMaskOpacity);
+        // Clip the theme wash to the hero, including during entry and exit.
         renderer.pushClipRect(screenBase);
         renderer.pushClipRect(screen);
         renderer.drawTexture(&set.hero, fillRect(set.hero, screen, 0.5f, 0.5f),
-                             nxui::Color::white().withAlpha(alpha * heroAlpha));
+                             nxui::Color::white().withAlpha(alpha));
+        if (!fullHero && m_gridHeroMaskOpacity > 0.f)
+            renderer.drawGradientRect(screenBase, m_gridMaskTop.withAlpha(m_gridHeroMaskOpacity * alpha),
+                                      m_gridMaskBottom.withAlpha(m_gridHeroMaskOpacity * alpha));
         renderer.popClipRect();
         renderer.popClipRect();
         if (fullHero) {

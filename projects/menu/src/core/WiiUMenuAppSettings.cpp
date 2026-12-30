@@ -1,4 +1,5 @@
 #include "WiiUMenuApp.hpp"
+#include "steamgriddb/OptimizeArtwork.hpp"
 #include "usb/Mtp.hpp"
 #include "net/RemoteServer.hpp"
 #include "icons/IconPackInstaller.hpp"
@@ -7245,12 +7246,15 @@ void WiiUMenuApp::syncHeroBackdropPresentation() {
     updateHeroAwareChrome(true);
 }
 
+// Use the selected theme, never the adaptive foreground for a bright hero.
+// A dark theme with a very light secondary colour should still fade to dark.
 void WiiUMenuApp::applyTheme() {
     DebugLog::log("[theme-apply] widget recolor start");
     m_homeChrome = m_theme;
     m_heroChromeAdapt = HeroChromeAdapt::Off;
     m_background->setAccentColor(m_theme.backgroundAccent);
     m_background->setSecondaryColor(m_theme.background);
+    m_background->setDarkReveal(m_theme.mode == nxui::ThemeMode::Dark);
     m_background->setShapeColor(m_theme.shapeColor);
     if (m_steamGridDbBackdrop)
         m_steamGridDbBackdrop->setGridHeroMaskColors(m_theme.background,
@@ -7945,7 +7949,7 @@ void WiiUMenuApp::openArtworkGameChooser() {
 void WiiUMenuApp::openConnectPcDialog() {
     if (!m_dialog) return;
     auto& i18n = nxui::I18n::instance();
-    m_dialogReturnFocus = focusManager().current();
+    if (focusManager().current() != m_dialog.get()) m_dialogReturnFocus = focusManager().current();
     m_audio.playSfx(Sfx::ModalShow);
     static bool s_ftpStartFailed = false;
     const bool ftpOn = switchu::remote::ftpRunning();
@@ -7985,6 +7989,17 @@ void WiiUMenuApp::openConnectPcDialog() {
                 if (mtpOn) switchu::usb::mtpStop(); else switchu::usb::mtpStart();
                 openConnectPcDialog();
             }, true},
+            {"优化图片", [this]() {
+                if (switchu::optimize::job.begin()) {
+                    m_optimizeDialog = true;
+                    m_optimizeTick = 0.f;
+                    auto cancel = [this]() { m_optimizeDialog = false; switchu::optimize::job.stop = true; };
+                    m_dialog->show("无损优化已有图片", "正在扫描图片和缓存…\n请勿同时编辑图片或关闭电源", {{"停止",cancel,true}},0,cancel);
+                    m_threadPool.submit([](){ switchu::optimize::job.run(switchu::optimize::root); });
+                } else {
+                    m_dialog->show("正在优化", switchu::optimize::job.summary(), {{"关闭",[](){},true}});
+                }
+            }, false},
             {i18n.tr("button.close", "Close"), []() {}, true},
         }, 0, {});
     focusManager().setFocus(m_dialog.get());

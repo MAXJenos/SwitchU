@@ -4,6 +4,11 @@
 
 namespace switchu::hero {
 
+// Let the wallpaper show through a quarter of the theme wash while a
+// blank tile is exposed. Preserve both resting states and lock-screen fades.
+inline float wallpaperReveal(float fade, bool crossing) {
+    return crossing ? .25f + .75f * std::clamp(fade, 0.f, 1.f) : fade;
+}
 inline constexpr float slideSeconds = .34f;
 inline float gapWidth(float speed) { return .10f - .06f * std::clamp(speed, 0.f, 1.f); }
 inline float ease(float t) {

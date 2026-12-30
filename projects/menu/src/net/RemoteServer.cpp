@@ -1,4 +1,5 @@
 #include "net/RemoteServer.hpp"
+#include "steamgriddb/OptimizeArtwork.hpp"
 #include "net/SocketRuntime.hpp"
 #include <switch.h>
 #include <arpa/inet.h>
@@ -354,6 +355,10 @@ void ftpSession(int c){
                 while(!arg.empty() && arg[0]==' ') arg.erase(0, 1);
             }
             std::string full=ftpSd(arg,cwd);
+            if (switchu::optimize::job.busy && (cmd=="STOR" || cmd=="DELE" || cmd=="RMD")) {
+                if (pasv>=0) { close(pasv); pasv=-1; }
+                ftpReply(c,"450 Artwork optimization active"); continue;
+            }
             if(cmd=="USER"||cmd=="ACCT"||cmd=="TYPE"||cmd=="OPTS"||cmd=="NOOP"){ ftpReply(c,"200 OK"); }
             else if(cmd=="PASS"){ ftpReply(c,"230 Login successful"); }
             else if(cmd=="SYST"){ ftpReply(c,"215 UNIX Type: L8"); }
@@ -429,7 +434,8 @@ void ftpSession(int c){
                 ftpReply(c,"150 Opening data connection"); int d=ftpAcceptData(pasv); close(pasv); pasv=-1;
                 bool ok=false;
                 if(d>=0){ ftpSetTimeout(d, 120); std::ofstream f(full,std::ios::binary|std::ios::trunc); ssize_t n; while((n=recv(d,buf,sizeof(buf),0))>0) f.write(buf,n); ok=f.good(); f.close(); close(d); }
-                requestReload(); ftpReply(c,ok?"226 Transfer complete":"426 Transfer aborted");
+                if (!full.ends_with("/optimize.request")) requestReload();
+                ftpReply(c,ok?"226 Transfer complete":"426 Transfer aborted");
             }
             else if(cmd=="DELE"){ std::error_code ec; if(full.empty()||!std::filesystem::remove(full,ec)) ftpReply(c,"550 Delete failed"); else { requestReload(); ftpReply(c,"250 Deleted"); } }
             else if(cmd=="MKD"||cmd=="XMKD"){ std::error_code ec; std::filesystem::create_directories(full,ec); ftpReply(c,"257 \"created\""); }

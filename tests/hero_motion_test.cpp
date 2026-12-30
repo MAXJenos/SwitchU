@@ -3,6 +3,9 @@
 
 int main() {
     using switchu::hero::Strip;
+    using switchu::hero::wallpaperReveal;
+    assert(wallpaperReveal(0.f,false)==0.f && wallpaperReveal(1.f,true)==1.f);
+    assert(wallpaperReveal(0.f,true)==.25f && wallpaperReveal(.5f,true)==.625f);
     for (int sign : {-1, 1}) {
         for (float speed : {0.f, 0.5f, 1.f}) {
             Strip s;

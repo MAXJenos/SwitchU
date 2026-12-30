@@ -44,10 +44,10 @@ jobs:
         run: |
           if command -v sudo >/dev/null 2>&1; then
             sudo apt-get update
-            sudo apt-get -y install curl gcc g++ zip zstd
+            sudo apt-get -y install curl gcc g++ zip zstd zlib1g-dev
           else
             apt-get update
-            apt-get -y install curl gcc g++ zip zstd
+            apt-get -y install curl gcc g++ zip zstd zlib1g-dev
           fi
 
       - name: Get Atmosphere-libs revision
@@ -94,6 +94,9 @@ jobs:
 
       - name: Test lossless cache read and write
         run: g++ -std=c++20 -O2 -Iprojects/menu/src tests/artwork_pixels_test.cpp -o /tmp/check_pixels && /tmp/check_pixels
+
+      - name: Test existing artwork optimization and recovery
+        run: g++ -std=c++20 -O2 -Iprojects/menu/src tests/optimize_test.cpp projects/menu/src/steamgriddb/OptimizeArtwork.cpp -lz -o /tmp/check_opt && /tmp/check_opt
 
       - name: Build SwitchU
         run: xmake -vD --root
@@ -149,6 +152,7 @@ jobs:
         run: |
           mkdir -p verified
           cp dist/sysmodule/release/switch/SwitchU/bin/menu/main verified/main
+          cp dist/sysmodule/release/switch/SwitchU-Manager/SwitchU-Manager.nro verified/
           (cd dist/sysmodule/release && find atmosphere switch -type f -print0 | sort -z | xargs -0 sha256sum) > verified/files.sha256
       - uses: actions/upload-artifact@v4
         with:

@@ -61,6 +61,12 @@ public:
     /// Replace the open dialog with a no-button busy state (keeps panel up,
     /// swallows A/B). Used after Close so the confirm does not look frozen.
     void showBusy(const std::string& title, const std::string& message);
+    void updateMessage(const std::string& title, const std::string& text) {
+        if (m_active && m_title == title && m_messageLabel && text != m_message) {
+            m_message = text;
+            m_messageLabel->setText(text);
+        }
+    }
     bool isBusy() const { return m_busy; }
     bool loadUsers(nxui::GpuDevice& gpu, nxui::Renderer& ren);
     void showUserSelect(UserSelectCallback onSelect, CancelCallback onCancel = {});
