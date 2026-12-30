@@ -1,4 +1,5 @@
 #include "ArtworkCache.hpp"
+#include "ArtworkPixels.hpp"
 
 #include "core/ChunkedIo.hpp"
 #include "core/DebugLog.hpp"
@@ -208,21 +209,12 @@ bool loadFit(const std::string& source, int maxWidth, int maxHeight,
     ArtworkCacheHeader header{};
     input.read(reinterpret_cast<char*>(&header), sizeof(header));
     if (!input || header.magic != kArtworkCacheMagic
-        || header.version != kArtworkCacheVersion
         || header.width == 0 || header.height == 0
         || header.width > static_cast<std::uint32_t>(maxWidth)
         || header.height > static_cast<std::uint32_t>(maxHeight)
-        || header.sourceSize != stamp.size
-        || header.payloadSize
-            != static_cast<std::uint64_t>(header.width) * header.height * 4ULL) {
-        return false;
-    }
-
-    rgba.resize(static_cast<std::size_t>(header.payloadSize));
-    if (!switchu::io::readChunked(input, rgba.data(), rgba.size())) {
-        rgba.clear();
-        return false;
-    }
+        || header.sourceSize != stamp.size) return false;
+    if (!switchu::artcache::read(input, rgba, header.version, header.payloadSize,
+                                static_cast<std::size_t>(header.width) * header.height)) return false;
     outWidth = static_cast<int>(header.width);
     outHeight = static_cast<int>(header.height);
     fitRamCache().put(ramKey, stamp, outWidth, outHeight, rgba);
@@ -248,7 +240,9 @@ void saveFit(const std::string& source, int maxWidth, int maxHeight,
     header.height = static_cast<std::uint32_t>(height);
     header.sourceSize = stamp.size;
     header.sourceWriteTime = stamp.writeTime;
-    header.payloadSize = expected;
+    const bool packed = switchu::artcache::opaque(rgba);
+    if (packed) header.version = 2;
+    header.payloadSize = packed ? expected / 4 * 3 : expected;
 
     const std::string cachePath = fitCachePathFor(source, maxWidth, maxHeight);
     const std::string temporaryPath = cachePath + ".tmp";
@@ -256,7 +250,7 @@ void saveFit(const std::string& source, int maxWidth, int maxHeight,
     std::ofstream output(temporaryPath, std::ios::binary | std::ios::trunc);
     if (!output) return;
     output.write(reinterpret_cast<const char*>(&header), sizeof(header));
-    switchu::io::writeChunked(output, rgba.data(), rgba.size());
+    switchu::artcache::write(output, rgba, packed);
     output.close();
     if (!output) {
         std::error_code cleanupEc;
@@ -292,19 +286,10 @@ bool load(const std::string& source, int width, int height,
     const std::uint64_t expected = static_cast<std::uint64_t>(width)
                                  * static_cast<std::uint64_t>(height) * 4ULL;
     if (!input || header.magic != kArtworkCacheMagic
-        || header.version != kArtworkCacheVersion
         || header.width != static_cast<std::uint32_t>(width)
         || header.height != static_cast<std::uint32_t>(height)
-        || header.sourceSize != stamp.size
-        || header.payloadSize != expected) {
-        return false;
-    }
-
-    rgba.resize(static_cast<std::size_t>(expected));
-    if (!switchu::io::readChunked(input, rgba.data(), rgba.size())) {
-        rgba.clear();
-        return false;
-    }
+        || header.sourceSize != stamp.size) return false;
+    if (!switchu::artcache::read(input, rgba, header.version, header.payloadSize, expected / 4)) return false;
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - started).count();
     DebugLog::log("[steamgriddb-ui] raw cache hit path=%s bytes=%llu read=%ldms",
@@ -325,7 +310,9 @@ void save(const std::string& source, int width, int height,
     header.height = static_cast<std::uint32_t>(height);
     header.sourceSize = stamp.size;
     header.sourceWriteTime = stamp.writeTime;
-    header.payloadSize = expected;
+    const bool packed = switchu::artcache::opaque(rgba);
+    if (packed) header.version = 2;
+    header.payloadSize = packed ? expected / 4 * 3 : expected;
 
     const std::string cachePath = cachePathFor(source, width, height, focusX, focusY, fill, zoom);
     const std::string temporaryPath = cachePath + ".tmp";
@@ -333,7 +320,7 @@ void save(const std::string& source, int width, int height,
     std::ofstream output(temporaryPath, std::ios::binary | std::ios::trunc);
     if (!output) return;
     output.write(reinterpret_cast<const char*>(&header), sizeof(header));
-    switchu::io::writeChunked(output, rgba.data(), rgba.size());
+    switchu::artcache::write(output, rgba, packed);
     output.close();
     if (!output) {
         std::error_code cleanupEc;

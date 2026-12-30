@@ -92,6 +92,9 @@ jobs:
       - name: Check hero motion
         run: g++ -std=c++20 -Iprojects/menu/src tests/hero_motion_test.cpp -o /tmp/hero_motion && /tmp/hero_motion
 
+      - name: Test lossless cache read and write
+        run: g++ -std=c++20 -O2 -Iprojects/menu/src tests/artwork_pixels_test.cpp -o /tmp/check_pixels && /tmp/check_pixels
+
       - name: Build SwitchU
         run: xmake -vD --root
 
@@ -140,3 +143,14 @@ jobs:
           name: SwitchU-sysmodule-${{ matrix.mode }}
           if-no-files-found: error
           path: artifacts/SwitchU-sysmodule-${{ matrix.mode }}.zip
+
+      - name: Verify install files for local assembly
+        shell: bash
+        run: |
+          mkdir -p verified
+          cp dist/sysmodule/release/switch/SwitchU/bin/menu/main verified/main
+          (cd dist/sysmodule/release && find atmosphere switch -type f -print0 | sort -z | xargs -0 sha256sum) > verified/files.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-menu
+          path: verified/
