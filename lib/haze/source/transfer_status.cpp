@@ -33,6 +33,9 @@ namespace haze {
     void TransferEnd(bool counted) {
         const u32 op = g_status.op.exchange(TransferOp_None, std::memory_order_acq_rel);
         if (!counted) return;
+        if ((op == TransferOp_Receive || op == TransferOp_Delete)
+            && std::strstr(g_status.name, "config/SwitchU/steamgriddb/"))
+            g_status.artwork_changed.store(true, std::memory_order_release);
         switch (op) {
             case TransferOp_Receive: g_status.received.fetch_add(1); break;
             case TransferOp_Send:    g_status.sent.fetch_add(1);     break;

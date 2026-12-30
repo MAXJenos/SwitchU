@@ -26,6 +26,7 @@ void mtpSuspend();
 
 // Checks if the console is actively connected to a USB host.
 bool mtpConnected();
+bool consumeMtpArtworkChange();
 
 enum class MtpOp { None, Receive, Send, Delete };
 

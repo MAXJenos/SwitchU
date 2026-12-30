@@ -20,6 +20,8 @@ namespace haze {
         std::atomic<u32> op { TransferOp_None };
         std::atomic<u64> done { 0 }, total { 0 };   /* current file; total 0 = unknown */
         std::atomic<u64> bytes { 0 };               /* every byte moved, for a rate */
+        // Coalesce external artwork changes until HOME's next background poll.
+        std::atomic<bool> artwork_changed{false};
         std::atomic<u32> received { 0 }, sent { 0 }, deleted { 0 };
         /* The name is a seqlock: odd while it is being written. */
         std::atomic<u32> name_seq { 0 };

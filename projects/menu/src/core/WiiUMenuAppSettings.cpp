@@ -48,6 +48,31 @@ namespace {
 
 void invalidateThemeShopScanCache();
 
+// The visible catalog can be incomplete during a refresh or on large libraries.
+// Never infer a deletion from a partial or failed OS listing.
+int clearOrphanArtwork(std::vector<std::uint64_t> keep, std::uint64_t removedId) {
+    constexpr s32 chunkSize = 30;
+    switchu::ns::ExtApplicationRecord records[chunkSize]{};
+    for (s32 offset = 0; ; ) {
+        s32 count = 0;
+        const Result rc = nsListApplicationRecord(
+            reinterpret_cast<NsApplicationRecord*>(records), chunkSize, offset, &count);
+        if (R_FAILED(rc) || count < 0 || count > chunkSize) {
+            DebugLog::log("[artwork] skip orphan scan, NS listing failed rc=0x%X", rc);
+            if (removedId != 0)
+                SteamGridDbManager::clearArtwork(removedId, SteamGridDbManager::ArtworkKind::None);
+            return 0;
+        }
+        for (s32 i = 0; i < count; ++i) {
+            if (records[i].id != 0 && records[i].id != removedId)
+                keep.push_back(records[i].id);
+        }
+        if (count < chunkSize) break;
+        offset += count;
+    }
+    return SteamGridDbManager::clearUnusedArtwork(keep);
+}
+
 bool removeDirectoryRecursive(const std::string& path) {
     std::error_code ec;
     std::filesystem::remove_all(path, ec);
@@ -1231,13 +1256,7 @@ void WiiUMenuApp::confirmSteamGridDbClearUnused() {
                 "Remove artwork for titles that are no longer installed?"),
         {{i18n.tr("button.cancel", "Cancel"), []() {}, true},
          {i18n.tr("button.remove", "Remove"), [this]() {
-              std::vector<std::uint64_t> keep;
-              keep.reserve(m_allApps.size());
-              for (const auto& app : m_allApps) {
-                  if (app.isApplication() && app.titleId != 0)
-                      keep.push_back(app.titleId);
-              }
-              const int n = SteamGridDbManager::clearUnusedArtwork(keep);
+              const int n = clearOrphanArtwork(retainedArtworkIds(0), 0);
               if (m_steamGridDbBackdrop) {
                   m_steamGridDbBackdrop->invalidateArtworkCaches();
                   m_steamGridDbBackdrop->releaseGpuArtwork();
@@ -3111,9 +3130,9 @@ void WiiUMenuApp::syncHeroCarouselState() {
                 if (entry.isApplication()) {
                     focusHeroTitleId = entry.titleId;
                 } else if (entry.isFolder()) {
-                    const std::uint64_t pseudo = folderTitleId(entry.folderId);
-                    if (SteamGridDbManager::hasDisplayHero(pseudo))
-                        focusHeroTitleId = pseudo;
+                    // Only the identity is needed to anchor an already uploaded
+                    // set. Presence is checked when choosing the focused artwork.
+                    focusHeroTitleId = folderTitleId(entry.folderId);
                 }
             }
         }
@@ -3162,14 +3181,23 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
 
     std::uint64_t heroTitleId = 0;
     std::uint64_t logoTitleId = 0;
-    std::vector<std::uint64_t> nearbyTitleIds;
+    std::vector<SteamGridDbBackdrop::PreloadTitle> nearbyTitles;
     bool overrideFolderHeroes = false;
 
-    auto folderHasHero = [](std::uint64_t folderPseudo) {
-        return SteamGridDbManager::hasDisplayHero(folderPseudo);
+    // Both focus and prefetch use the current view, including unsaved edits.
+    auto heroSpan = [this](std::uint64_t id) {
+        if (presentationLayoutMode() == AppLayoutMode::DynamicLine)
+            return switchu::widgets::WidgetSize{2, 3};
+        return gameGridSize(id, AppLayoutMode::Grid);
     };
-    auto titleHasHero = [](std::uint64_t titleId) {
-        return SteamGridDbManager::hasDisplayHero(titleId);
+    auto selectedPath = [&](std::uint64_t id) {
+        if (id >= kFolderTitleIdPrefix) return SteamGridDbManager::heroPath(id);
+        const auto size = heroSpan(id);
+        return SteamGridDbManager::displayHeroPathForSpan(id, size.columns, size.rows);
+    };
+    auto folderHasHero = &SteamGridDbManager::hasHeroFile;
+    auto titleHasHero = [&](std::uint64_t id) {
+        return SteamGridDbManager::hasHeroAtPath(id, selectedPath(id));
     };
 
     // Hero blur / grid-mask sliders peek HOME while adjusting: keep showing the
@@ -3221,7 +3249,7 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
                 folder && folder->overrideTitleHeroes && hasFolderHero;
             if (overrideFolderHero)
                 heroTitleId = folderPseudo;
-            else if (!titleHasHero(titleId) && hasFolderHero)
+            else if (hasFolderHero && !titleHasHero(titleId))
                 heroTitleId = folderPseudo;
         }
     } else if (lockPeek) {
@@ -3236,7 +3264,7 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
                 folder && folder->overrideTitleHeroes && hasFolderHero;
             if (overrideFolderHero)
                 heroTitleId = folderPseudo;
-            else if (!titleHasHero(titleId) && hasFolderHero)
+            else if (hasFolderHero && !titleHasHero(titleId))
                 heroTitleId = folderPseudo;
         }
     } else if (m_editMode && m_editHeldTitleId != 0
@@ -3266,7 +3294,7 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
                         && hasFolderHero;
                     if (overrideFolderHeroes)
                         heroTitleId = folderPseudo;
-                    else if (!titleHasHero(titleId) && hasFolderHero)
+                    else if (hasFolderHero && !titleHasHero(titleId))
                         heroTitleId = folderPseudo;
                 }
             }
@@ -3277,49 +3305,28 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
         // workers (#251). Focused folder/app hero still updates above.
         const bool focusIsFolder = focused >= 0 && focused < m_model.count()
             && m_model.at(focused).isFolder();
-        if (!overrideFolderHeroes && !focusIsFolder) {
-            for (int distance = 1; focused >= 0 && nearbyTitleIds.size() < 8
+        if (!overrideFolderHeroes && !focusIsFolder && m_deferBackdropPreloadSec <= 0.f) {
+            nearbyTitles.reserve(8);
+            for (int distance = 1; focused >= 0 && nearbyTitles.size() < 8
                                    && distance < m_model.count(); ++distance) {
                 for (int direction : {1, -1}) {
                     const int index = focused + direction * distance;
                     if (index < 0 || index >= m_model.count()) continue;
                     const auto& near = m_model.at(index);
                     if (!near.isApplication() || near.titleId == 0) continue;
-                    nearbyTitleIds.push_back(near.titleId);
-                    if (nearbyTitleIds.size() >= 8) break;
+                    const auto size = heroSpan(near.titleId);
+                    nearbyTitles.push_back({near.titleId, size.columns, size.rows, {}});
+                    if (nearbyTitles.size() >= 8) break;
                 }
             }
         }
     }
     if (!previewPeek && !gameOptionsPeek && !lockPeek && heroTitleId != 0)
         m_lastGameHeroTitleId = heroTitleId;
-    // Pick hero.img vs widehero.img from the live tile shape (not a cached
-    // layout snapshot): wide tile -> wide hero, poster/tall -> hero, square ->
-    // per-game toggle. Single-row (poster-shaped) view also uses normal hero.
-    if (heroTitleId != 0) {
-        std::string preferredHero;
-        if (heroTitleId >= kFolderTitleIdPrefix) {
-            preferredHero = SteamGridDbManager::displayHeroPath(heroTitleId);
-        } else {
-            int tc = 1, tr = 1;
-            if (presentationLayoutMode() == AppLayoutMode::DynamicLine) {
-                // Single-row uses the poster-shaped (normal) hero variant.
-                tc = 2; tr = 3;
-            } else {
-                // Grid uses the current tile span (wide tile → widehero, etc.).
-                const auto tileSize = gameGridSize(heroTitleId, AppLayoutMode::Grid);
-                tc = tileSize.columns; tr = tileSize.rows;
-            }
-            preferredHero = SteamGridDbManager::displayHeroPathForSpan(heroTitleId, tc, tr);
-        }
-        m_steamGridDbBackdrop->setHeroPathOverride(heroTitleId, preferredHero);
-    }
+    if (heroTitleId != 0)
+        m_steamGridDbBackdrop->setHeroPathOverride(heroTitleId, selectedPath(heroTitleId));
     m_steamGridDbBackdrop->showArtwork(heroTitleId, logoTitleId, forceReload);
-    // After layout morph, skip neighbour hero/logo warm for a beat so HOME
-    // stays responsive; focused title still updates above.
-    if (m_deferBackdropPreloadSec > 0.f)
-        nearbyTitleIds.clear();
-    m_steamGridDbBackdrop->setPreloadTitles(std::move(nearbyTitleIds));
+    m_steamGridDbBackdrop->setPreloadTitles(std::move(nearbyTitles));
     syncSteamGridDbLogoArea();
     updateHeroAwareChrome();
 }
@@ -7550,13 +7557,7 @@ void WiiUMenuApp::forgetUninstalledTitle(std::uint64_t titleId) {
                   static_cast<unsigned long long>(titleId));
 }
 
-void WiiUMenuApp::pruneUninstalledArtwork(std::uint64_t removedTitleId) {
-    // Explicitly clear the just-removed title first; then scan the artwork
-    // cache for every other directory whose title is no longer installed.
-    if (removedTitleId != 0) {
-        SteamGridDbManager::clearArtwork(
-            removedTitleId, SteamGridDbManager::ArtworkKind::None);
-    }
+std::vector<std::uint64_t> WiiUMenuApp::retainedArtworkIds(std::uint64_t removedTitleId) const {
     std::vector<std::uint64_t> keep;
     keep.reserve(m_allApps.size() + m_folderStore.all().size()
                  + m_widgetStore.all().size() + m_clearedDataTitleIds.size());
@@ -7573,19 +7574,16 @@ void WiiUMenuApp::pruneUninstalledArtwork(std::uint64_t removedTitleId) {
     for (const auto& widget : m_widgetStore.all())
         keep.push_back(switchu::widgets::widgetTitleId(widget.id));
     // Icon-only titles after "delete data, keep icon" keep their artwork.
-    for (std::uint64_t id : m_clearedDataTitleIds)
-        keep.push_back(id);
-
-    const int removedFolders = SteamGridDbManager::clearUnusedArtwork(keep);
-    SteamGridDbManager::invalidateArtworkPresence();
-    DebugLog::log("[software-delete] artwork cleanup removed=%016llX scannedDirs=%d",
-                  static_cast<unsigned long long>(removedTitleId), removedFolders);
+    for (std::uint64_t id : m_clearedDataTitleIds) {
+        if (id != removedTitleId) keep.push_back(id);
+    }
+    return keep;
 }
 
 void WiiUMenuApp::startSoftwareDeletion(uint64_t titleId, const std::string& title,
                                         bool closeGameOptionsOnSuccess, bool keepIcon) {
-    if (m_softwareDeleteFuture.valid()
-        && m_softwareDeleteFuture.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+    // A ready result still belongs to the previous request until sync consumes it.
+    if (m_softwareDeleteFuture.valid()) {
         return;
     }
 
@@ -7614,13 +7612,25 @@ void WiiUMenuApp::startSoftwareDeletion(uint64_t titleId, const std::string& tit
     DebugLog::log("[software-delete] queued title=%016llX",
                   static_cast<unsigned long long>(titleId));
     m_softwareDeleteResult = MAKERESULT(Module_Libnx, LibnxError_BadInput);
-    m_softwareDeleteFuture = m_threadPool.submit([this, titleId, keepIcon]() {
+    auto retained = keepIcon ? std::vector<std::uint64_t>{} : retainedArtworkIds(titleId);
+    m_softwareDeleteFuture = m_threadPool.submit([this, titleId, keepIcon,
+                                                  keep = std::move(retained)]() mutable {
         // keepIcon = official "Clear Data" path: delete only the application
         // content entity, keeping the NS application record / HOME icon and
         // save data. Full uninstall removes the record/icon as well.
         m_softwareDeleteResult = keepIcon
             ? nsDeleteApplicationEntity(titleId)
             : nsDeleteApplicationCompletely(titleId);
+        if (!keepIcon && titleId != 0 && R_SUCCEEDED(m_softwareDeleteResult)) {
+            // Complete SD work inside the existing progress dialog. No worker
+            // reads the mutable menu model and cleanup cannot undo NS success.
+            try {
+                const int n = clearOrphanArtwork(std::move(keep), titleId);
+                DebugLog::log("[software-delete] removed %d artwork directories", n);
+            } catch (...) {
+                DebugLog::log("[software-delete] artwork cleanup failed");
+            }
+        }
     });
 }
 
@@ -7714,10 +7724,6 @@ void WiiUMenuApp::syncSoftwareDeletion() {
             // the id filtered until the daemon catches up.
             if (deletedId != 0) {
                 forgetUninstalledTitle(deletedId);
-                // Full uninstall: remove this title's downloaded artwork and
-                // purge leftover art folders for any other uninstalled titles.
-                // The keep-icon branch above deliberately leaves artwork alone.
-                pruneUninstalledArtwork(deletedId);
             }
             m_refreshQueued = true;
             // Give the daemon a beat to finish the record-event rebuild; the local

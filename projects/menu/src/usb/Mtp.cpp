@@ -9,6 +9,7 @@
 
 #if defined(SWITCHU_MENU) && defined(__SWITCH__)
 #include <haze.hpp>
+#include <haze/transfer_status.hpp>
 #endif
 
 namespace switchu::usb {
@@ -184,6 +185,17 @@ bool mtpConnected() {
 #elif defined(__SWITCH__)
     std::error_code ec;
     return std::filesystem::is_regular_file(kEnableFlag, ec);
+#else
+    return false;
+#endif
+}
+
+bool consumeMtpArtworkChange() {
+#if defined(SWITCHU_MENU) && defined(__SWITCH__)
+    auto& status = haze::GetTransferStatus();
+    if (status.op.load(std::memory_order_acquire) == haze::TransferOp_Receive)
+        return false;
+    return status.artwork_changed.exchange(false, std::memory_order_acq_rel);
 #else
     return false;
 #endif

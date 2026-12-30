@@ -8,6 +8,7 @@
 #include "widgets/IconGrid.hpp"
 #include "widgets/GlossyIcon.hpp"
 #include "core/GridModel.hpp"
+#include "net/RemotePoll.hpp"
 #include "widgets/SelectionCursor.hpp"
 #include "widgets/WaraWaraBackground.hpp"
 #include "widgets/DateTimeWidget.hpp"
@@ -436,7 +437,7 @@ private:
     void forgetUninstalledTitle(std::uint64_t titleId);
     // Full uninstall: delete the removed title's downloaded artwork and scan
     // for artwork folders belonging to other already-uninstalled titles.
-    void pruneUninstalledArtwork(std::uint64_t removedTitleId);
+    std::vector<std::uint64_t> retainedArtworkIds(std::uint64_t removedTitleId) const;
     // "Clear Data" (keep icon) makes the title icon-only/non-launchable like
     // NS reports after content deletion. Keep that local truth ahead of stale
     // catalog refreshes and re-apply it to reused icons on view switches.
@@ -1076,6 +1077,9 @@ private:
     void raiseProgressDialogAboveOverlays();
     void cancelSteamGridDbApply();
 
+    switchu::remote::RemotePoll m_remotePoll;
+    std::future<void> m_remotePollFuture;
+    int m_remotePollTick = 0;
     nxui::ThreadPool m_threadPool{2};
     SidebarManager  m_sidebar;
     switchu::siderail::State m_sideRail = switchu::siderail::makeDefaultState();

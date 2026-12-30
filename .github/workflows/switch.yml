@@ -27,7 +27,6 @@ jobs:
 #          - debug
           - release
         variant:
-          - homebrew
           - sysmodule
 
     steps:

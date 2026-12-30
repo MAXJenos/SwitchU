@@ -10,9 +10,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
-#include <filesystem>
 #include <string>
-#include <system_error>
 
 namespace {
 
@@ -129,6 +127,7 @@ void SteamGridDbBackdrop::invalidateArtworkCaches() {
     m_oppositeWarmCheckedGen = ~std::uint64_t{0};
     m_altHeroWarmCheckedGen = ~std::uint64_t{0};
     m_altHeroWarmCheckedPath.clear();
+    for (auto& item : m_preloadTitles) item.path.clear();
     for (auto& set : m_sets) {
         set.titleId = 0;
         set.logoTitleId = 0;
@@ -144,7 +143,7 @@ void SteamGridDbBackdrop::releaseGpuArtwork() {
     m_readyArtwork.reset();
     m_decodedCache.clear();
     m_missingArtworkTitleIds.clear();
-    m_preloadTitleIds.clear();
+    m_preloadTitles.clear();
     for (auto& set : m_sets) {
         set.hero = nxui::Texture{};
         set.logo = nxui::Texture{};
@@ -171,23 +170,22 @@ void SteamGridDbBackdrop::releaseGpuArtwork() {
     m_snapNextCrossfade = false;
 }
 
-bool SteamGridDbBackdrop::hasGpuArtwork(std::uint64_t titleId) const {
-    return hasGpuArtwork(titleId, m_portraitBackdrop);
+bool SteamGridDbBackdrop::isPreloadTarget(const DecodedArtwork& artwork) const {
+    return std::any_of(m_preloadTitles.begin(), m_preloadTitles.end(),
+        [&](const auto& item) { return item.id == artwork.titleId
+            && item.path == artwork.heroPath && artwork.logoTitleId == item.id
+            && artwork.portrait == m_portraitBackdrop; });
 }
 
-bool SteamGridDbBackdrop::hasGpuArtwork(std::uint64_t titleId, bool portrait) const {
-    return std::any_of(m_sets.begin(), m_sets.end(),
-                       [titleId, portrait](const ArtworkSet& set) {
-        return set.titleId == titleId && set.portrait == portrait
-            && (set.hasHero || set.hasLogo);
-    });
-}
-
-bool SteamGridDbBackdrop::hasDecodedArtwork(std::uint64_t titleId, bool portrait) const {
-    return std::any_of(m_decodedCache.begin(), m_decodedCache.end(),
-                       [titleId, portrait](const DecodedArtwork& artwork) {
-        return artwork.titleId == titleId && artwork.portrait == portrait;
-    });
+bool SteamGridDbBackdrop::hasCachedArtwork(std::uint64_t id, std::uint64_t logoId,
+                                            bool portrait, const std::string& path) const {
+    const auto matches = [&](const auto& a) {
+        return a.titleId == id && a.logoTitleId == logoId
+            && a.portrait == portrait && a.heroPath == path;
+    };
+    return std::any_of(m_sets.begin(), m_sets.end(), [&](const auto& set) {
+        return matches(set) && (set.hasHero || set.hasLogo);
+    }) || std::any_of(m_decodedCache.begin(), m_decodedCache.end(), matches);
 }
 
 bool SteamGridDbBackdrop::tryApplyOrientationCaches(std::uint64_t titleId) {
@@ -197,6 +195,7 @@ bool SteamGridDbBackdrop::tryApplyOrientationCaches(std::uint64_t titleId) {
     for (int i = 0; i < static_cast<int>(m_sets.size()); ++i) {
         const auto& cached = m_sets[static_cast<std::size_t>(i)];
         if (cached.titleId != titleId || cached.portrait != m_portraitBackdrop
+            || cached.heroPath != m_requestedHeroPath || cached.logoTitleId != m_requestedLogoTitleId
             || (!cached.hasHero && !cached.hasLogo))
             continue;
         m_requestedTitleId = titleId;
@@ -218,8 +217,9 @@ bool SteamGridDbBackdrop::tryApplyOrientationCaches(std::uint64_t titleId) {
     }
 
     auto decoded = std::find_if(m_decodedCache.begin(), m_decodedCache.end(),
-        [titleId, portrait = m_portraitBackdrop](const DecodedArtwork& artwork) {
-            return artwork.titleId == titleId && artwork.portrait == portrait;
+        [this, titleId](const DecodedArtwork& artwork) {
+            return artwork.titleId == titleId && artwork.portrait == m_portraitBackdrop
+                && artwork.heroPath == m_requestedHeroPath && artwork.logoTitleId == m_requestedLogoTitleId;
         });
     if (decoded == m_decodedCache.end())
         return false;
@@ -265,20 +265,27 @@ void SteamGridDbBackdrop::trimDecodedCache() {
     }
 }
 
-void SteamGridDbBackdrop::setPreloadTitles(std::vector<std::uint64_t> titleIds) {
-    m_preloadTitleIds.clear();
-    for (std::uint64_t titleId : titleIds) {
-        if (titleId == 0 || titleId == m_requestedTitleId
-            || std::find(m_preloadTitleIds.begin(), m_preloadTitleIds.end(), titleId)
-                != m_preloadTitleIds.end())
+void SteamGridDbBackdrop::setPreloadTitles(std::vector<PreloadTitle> titles) {
+    // The periodic HOME sync can run while a slow SD read is in flight.
+    // Preserve the resolved path so completion still matches this neighbour.
+    std::size_t count = 0;
+    const auto limit = effectiveDecodedCacheLimit();
+    for (auto& title : titles) {
+        if (title.id == 0 || title.id == m_requestedTitleId
+            || std::any_of(titles.begin(), titles.begin() + count,
+                [&](const auto& other) { return other.id == title.id; }))
             continue;
-        m_preloadTitleIds.push_back(titleId);
-        // Keep this in lockstep with the decoded-cache capacity. Queuing more
-        // titles than can be retained makes the oldest entry get evicted and
-        // immediately decoded again forever.
-        if (m_preloadTitleIds.size() >= effectiveDecodedCacheLimit())
-            break;
+        for (auto& old : m_preloadTitles) {
+            if (old.id == title.id && old.columns == title.columns && old.rows == title.rows) {
+                title.path = std::move(old.path);
+                break;
+            }
+        }
+        if (&titles[count] != &title) titles[count] = std::move(title);
+        if (++count >= limit) break;
     }
+    titles.resize(count);
+    m_preloadTitles = std::move(titles);
 }
 
 void SteamGridDbBackdrop::setPreloadMinInterval(float seconds) {
@@ -308,20 +315,20 @@ void SteamGridDbBackdrop::captureForLock() {
 void SteamGridDbBackdrop::settleForUnlock() {
     const bool useSnapshot = m_lockCaptured && m_lockTitleId != 0;
     const std::uint64_t wantTitle = useSnapshot ? m_lockTitleId : m_requestedTitleId;
+    const auto wantLogo = useSnapshot ? m_lockLogoTitleId : m_requestedLogoTitleId;
     const std::string wantPath = useSnapshot ? m_lockHeroPath : m_requestedHeroPath;
     int target = -1;
     for (int i = 0; i < static_cast<int>(m_sets.size()); ++i) {
         const auto& set = m_sets[static_cast<std::size_t>(i)];
         if (wantTitle != 0 && set.titleId == wantTitle
-            && set.portrait == m_portraitBackdrop
-            && (set.hasHero || set.hasLogo)) {
-            if (target < 0) target = i;
-            if (!wantPath.empty() && set.heroPath == wantPath) {
-                target = i;
-                break;
-            }
+            && set.portrait == m_portraitBackdrop && set.logoTitleId == wantLogo
+            && set.heroPath == wantPath && (set.hasHero || set.hasLogo)) {
+            target = i;
+            break;
         }
     }
+    const bool changedDuringLock = useSnapshot && (wantTitle != m_requestedTitleId
+        || wantLogo != m_requestedLogoTitleId || wantPath != m_requestedHeroPath);
     if (useSnapshot) {
         // Restore the requested target to the pre-lock one so the first
         // post-unlock sync is a no-op instead of starting a new animation.
@@ -342,6 +349,14 @@ void SteamGridDbBackdrop::settleForUnlock() {
         // Still decoding/uploading: let the decode finish, but do not play a
         // crossfade animation when the upload lands.
         m_snapNextCrossfade = wantTitle != 0;
+        if (changedDuringLock) {
+            if (m_pendingDecode && m_pendingDecode->state)
+                m_pendingDecode->state->cancelled.store(true);
+            m_readyArtwork.reset();
+            m_uploadStage = 0;
+            ++m_requestGeneration;
+            m_decodeDebounce = 0.f;
+        }
     }
     m_heroExiting = false;
     m_heroExitT = 0.f;
@@ -366,6 +381,13 @@ void SteamGridDbBackdrop::setHeroCarouselState(bool active, float offset,
                                                int focusIndex,
                                                std::uint64_t focusHeroTitleId) {
     if (active) {
+        const auto matchesFocus = [&](const ArtworkSet& set) {
+            // A folder override uses the folder's hero plus the focused game's logo.
+            return focusHeroTitleId != 0 && set.titleId == m_requestedTitleId
+                && (set.titleId == focusHeroTitleId || set.logoTitleId == focusHeroTitleId)
+                && set.portrait == m_portraitBackdrop && (set.hasHero || set.hasLogo)
+                && set.heroPath == m_requestedHeroPath && set.logoTitleId == m_requestedLogoTitleId;
+        };
         if (!m_carouselActive) {
             m_carouselActive = true;
             m_carouselOffset = offset;
@@ -391,8 +413,7 @@ void SteamGridDbBackdrop::setHeroCarouselState(bool active, float offset,
             int anchored = -1;
             for (int i = 0; i < static_cast<int>(m_sets.size()); ++i) {
                 auto& set = m_sets[static_cast<std::size_t>(i)];
-                if (focusHeroTitleId != 0 && set.titleId == focusHeroTitleId
-                    && (set.hasHero || set.hasLogo)) {
+                if (matchesFocus(set)) {
                     set.carouselSlot = focusIndex;
                     anchored = i;
                 } else {
@@ -406,28 +427,11 @@ void SteamGridDbBackdrop::setHeroCarouselState(bool active, float offset,
         m_carouselOffset = offset;
         if (focusIndex != m_carouselFocusIndex)
             m_carouselFocusIndex = focusIndex;
-        // First frames after activation (or a same-title re-anchor): make sure
-        // the requested hero owns the focused slot.
-        if (m_carouselFocusIndex >= 0 && m_requestedTitleId != 0) {
-            bool anchored = false;
-            for (const auto& set : m_sets) {
-                if (set.titleId == m_requestedTitleId
-                    && (set.hasHero || set.hasLogo)
-                    && set.carouselSlot != -1000000000) {
-                    anchored = true;
-                    break;
-                }
-            }
-            if (!anchored) {
-                for (auto& set : m_sets) {
-                    if (set.titleId == m_requestedTitleId
-                        && (set.hasHero || set.hasLogo)) {
-                        set.carouselSlot = m_carouselFocusIndex;
-                        break;
-                    }
-                }
-            }
-        }
+        // During a focus change the previous request can still be current.
+        // Never pin its pixels to the new tile while its decode is pending.
+        auto& current = m_sets[m_current];
+        if (matchesFocus(current) && current.carouselSlot == -1000000000)
+            current.carouselSlot = focusIndex;
         return;
     }
     if (!m_carouselActive)
@@ -646,22 +650,8 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
     }
 
     const bool paired = (logoTitleId == 0 || logoTitleId == heroTitleId);
-    // Cached presence: this runs on every focus move, and each uncached check
-    // was an SD stat on the main thread.
-    auto heroFileExists = [](std::uint64_t id) {
-        return SteamGridDbManager::hasDisplayHero(id);
-    };
-    (void)heroFileExists;
-    auto logoFileExists = [](std::uint64_t id) {
-        return SteamGridDbManager::hasLogoFile(id);
-    };
-    // hasArtwork() is true only when a current hero/logo file exists, so the
-    // file checks already cover it. Skipping it avoids a metadata.json parse
-    // on the UI thread when the focused title has no art.
-    std::error_code heroFileEc;
-    const bool resolvedHeroExists = !requestedHeroPath.empty()
-        && std::filesystem::is_regular_file(requestedHeroPath, heroFileEc);
-    const bool hasFiles = resolvedHeroExists || logoFileExists(logoTitleId);
+    const bool hasFiles = SteamGridDbManager::hasHeroAtPath(heroTitleId, requestedHeroPath)
+        || SteamGridDbManager::hasLogoFile(logoTitleId);
 
     if (forceReload) {
         m_waitForGpuBeforeUpload = true;
@@ -674,63 +664,13 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
                                return artwork.titleId == heroTitleId;
                            }),
             m_decodedCache.end());
-        m_missingArtworkTitleIds.erase(
-            std::remove(m_missingArtworkTitleIds.begin(), m_missingArtworkTitleIds.end(),
-                        heroTitleId),
-            m_missingArtworkTitleIds.end());
     }
 
-    auto missingArtwork = std::find(m_missingArtworkTitleIds.begin(),
-                                    m_missingArtworkTitleIds.end(), heroTitleId);
-    if (!forceReload && paired && missingArtwork != m_missingArtworkTitleIds.end()
-        && SteamGridDbManager::hasArtwork(heroTitleId)) {
-        // A SteamGridDB download may have completed since this title was
-        // classified as missing. Revalidate the negative cache during the same
-        // menu session instead of requiring a restart.
-        m_missingArtworkTitleIds.erase(missingArtwork);
-        missingArtwork = m_missingArtworkTitleIds.end();
-        DebugLog::log("[steamgriddb-ui] artwork became available: title=%016llX",
-                      static_cast<unsigned long long>(heroTitleId));
-    }
+    // The negative list only throttles speculative work. Never let a missing
+    // normal hero hide a wide hero (or a local import without matcher metadata).
+    if (hasFiles || forceReload)
+        std::erase(m_missingArtworkTitleIds, heroTitleId);
 
-    if (!forceReload && paired && missingArtwork != m_missingArtworkTitleIds.end()) {
-        if (m_pendingDecode && m_pendingDecode->state)
-            m_pendingDecode->state->cancelled.store(true);
-        m_readyArtwork.reset();
-        m_uploadStage = 0;
-        m_requestedTitleId = heroTitleId;
-        m_requestedLogoTitleId = logoTitleId;
-        ++m_requestGeneration;
-        m_appliedGeneration = m_requestGeneration;
-        if (m_carouselActive) {
-            m_heroExiting = false;
-            m_enterAfterExit = false;
-            m_pendingEnterSet = -1;
-            m_pendingEnterTitle = 0;
-            m_pendingEnterGapSec = 0.f;
-            m_postExitGapSec = 0.f;
-            m_showPreviousDuringCrossfade = false;
-            m_currentDisplayedStale = true;
-            m_holdDisplayedHero = false;
-            m_fade.setImmediate(1.f);
-            m_artworkOpacity.setImmediate(1.f);
-            DebugLog::log("[steamgriddb-ui] carousel icon-only title=%016llX",
-                          static_cast<unsigned long long>(heroTitleId));
-            return;
-        }
-        if (!startHeroExitAnimation()) {
-            m_showPreviousDuringCrossfade = false;
-            m_currentDisplayedStale = true;
-            m_artworkOpacity.set(0.f, 0.22f, nxui::Easing::outCubic);
-        }
-        DebugLog::log("[steamgriddb-ui] artwork cleared: title=%016llX has no assets",
-                      static_cast<unsigned long long>(heroTitleId));
-        return;
-    }
-
-    // A directory lookup is much cheaper than decoding an image and lets a
-    // missing-artwork selection start fading immediately instead of retaining
-    // the previous game's hero until the worker completes.
     if (!forceReload && !hasFiles) {
         if (m_pendingDecode && m_pendingDecode->state)
             m_pendingDecode->state->cancelled.store(true);
@@ -1392,13 +1332,18 @@ void SteamGridDbBackdrop::startPendingDecode(std::uint64_t heroTitleId,
     const int heroW = m_heroW;
     const int heroH = m_heroH;
     const int blur = m_heroBlur;
-    auto work = [state, heroTitleId, logoTitleId, heroW, heroH, blur,
+    const bool oppositeWarm = portrait != m_portraitBackdrop;
+    auto work = [state, heroTitleId, logoTitleId, heroW, heroH, blur, oppositeWarm,
                  portrait, logoOnly, heroFile]() {
         const auto started = std::chrono::steady_clock::now();
+        if (state->cancelled.load()) return;
         if (!logoOnly && heroTitleId != 0 && heroW > 0 && heroH > 0) {
             // Read metadata.json on the worker thread, not the UI thread.
             const auto presentation =
                 SteamGridDbManager::heroPresentation(heroTitleId, portrait);
+            if (state->cancelled.load() || (oppositeWarm && presentationEqual(presentation,
+                    SteamGridDbManager::heroPresentation(heroTitleId, !portrait))))
+                return;
             // Fixed canvases let both double-buffer slots reuse their existing
             // MemBlocks. Per-title fill/focus come from metadata.json
             // (Customize Hero); default is center fill.
@@ -1716,8 +1661,7 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
                    && !state->artwork.logoOnly
                    && (!state->artwork.hero.rgba.empty()
                        || !state->artwork.logo.rgba.empty())
-                   && (std::find(m_preloadTitleIds.begin(), m_preloadTitleIds.end(),
-                                 state->artwork.titleId) != m_preloadTitleIds.end()
+                   && (isPreloadTarget(state->artwork)
                        // Opposite-orientation warm for the focused title.
                        || (state->artwork.titleId == m_requestedTitleId
                            && state->artwork.portrait != m_portraitBackdrop)
@@ -1744,8 +1688,7 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
             m_decodedCache.push_back(std::move(state->artwork));
             trimDecodedCache();
         } else if (state && !state->cancelled.load()
-                   && std::find(m_preloadTitleIds.begin(), m_preloadTitleIds.end(),
-                                state->artwork.titleId) != m_preloadTitleIds.end()
+                   && isPreloadTarget(state->artwork)
                    && state->artwork.hero.rgba.empty()
                    && state->artwork.logo.rgba.empty()) {
             if (std::find(m_missingArtworkTitleIds.begin(),
@@ -1807,6 +1750,11 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
 #endif
                 m_waitForGpuBeforeUpload = false;
             }
+            // This set is incomplete until the logo upload next frame. A quick
+            // reversal must not display new pixels at the old carousel slot.
+            target.titleId = 0;
+            target.carouselSlot = -1000000000;
+            target.hasLogo = false;
             target.portrait = decoded.portrait;
             target.heroPath = decoded.heroPath;
             target.logoTitleId = decoded.logoTitleId;
@@ -1843,18 +1791,19 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
         // Priority: decode neighbour games' heroes first so moving the cursor
         // during normal browsing hits the decoded cache immediately instead of
         // waiting behind orientation / alternate-variant warm-up jobs.
-        for (std::uint64_t titleId : m_preloadTitleIds) {
-            const bool decoded = hasDecodedArtwork(titleId, m_portraitBackdrop);
-            const bool missing = std::find(m_missingArtworkTitleIds.begin(),
-                                           m_missingArtworkTitleIds.end(), titleId)
-                != m_missingArtworkTitleIds.end();
-            if (!decoded && !missing && !hasGpuArtwork(titleId, m_portraitBackdrop)) {
-                DebugLog::log("[steamgriddb-ui] prefetch scheduled title=%016llX",
-                              static_cast<unsigned long long>(titleId));
-                startPendingDecode(titleId, titleId, m_portraitBackdrop);
-                m_preloadGapSec = m_preloadMinInterval;
-                return;
+        for (auto& item : m_preloadTitles) {
+            const auto id = item.id;
+            if (std::find(m_missingArtworkTitleIds.begin(), m_missingArtworkTitleIds.end(), id)
+                != m_missingArtworkTitleIds.end()) continue;
+            if (item.path.empty()) {
+                item.path = SteamGridDbManager::displayHeroPathForSpan(id, item.columns, item.rows);
+                if (hasCachedArtwork(id, id, m_portraitBackdrop, item.path)) return;
+            } else if (hasCachedArtwork(id, id, m_portraitBackdrop, item.path)) {
+                continue;
             }
+            startPendingDecode(id, id, m_portraitBackdrop, false, item.path);
+            m_preloadGapSec = m_preloadMinInterval;
+            return;
         }
         // Warm the opposite Customize Hero slot for the focused title so Flip-
         // Grip / landscape rotates can swap crops without a post-flip hitch.
@@ -1863,24 +1812,18 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
             && !(m_oppositeWarmCheckedGen == m_requestGeneration
                  && m_oppositeWarmCheckedPortrait == m_portraitBackdrop)) {
             const bool opposite = !m_portraitBackdrop;
-            const auto cur = SteamGridDbManager::heroPresentation(
-                m_requestedTitleId, m_portraitBackdrop);
-            const auto other = SteamGridDbManager::heroPresentation(
-                m_requestedTitleId, opposite);
-            if (!presentationEqual(cur, other)
-                && !hasGpuArtwork(m_requestedTitleId, opposite)
-                && !hasDecodedArtwork(m_requestedTitleId, opposite)) {
-                DebugLog::log("[steamgriddb-ui] orientation warm title=%016llX portrait=%d",
-                              static_cast<unsigned long long>(m_requestedTitleId),
-                              opposite ? 1 : 0);
-                startPendingDecode(m_requestedTitleId, m_requestedLogoTitleId, opposite, false, m_requestedHeroPath);
+            // Mark before dispatch. Failed/missing decodes must not retry forever.
+            m_oppositeWarmCheckedGen = m_requestGeneration;
+            m_oppositeWarmCheckedPortrait = m_portraitBackdrop;
+            if (m_heroW > 0 && m_sets[m_current].hasHero
+                && m_sets[m_current].titleId == m_requestedTitleId
+                && !hasCachedArtwork(m_requestedTitleId, m_requestedLogoTitleId,
+                                     opposite, m_requestedHeroPath)) {
+                startPendingDecode(m_requestedTitleId, m_requestedLogoTitleId, opposite,
+                                   false, m_requestedHeroPath);
                 m_preloadGapSec = m_preloadMinInterval;
                 return;
             }
-            // Nothing to warm for this request: don't re-read the metadata
-            // files until a new request (or a cache invalidation) arrives.
-            m_oppositeWarmCheckedGen = m_requestGeneration;
-            m_oppositeWarmCheckedPortrait = m_portraitBackdrop;
         }
         // Warm the alternate hero variant (widehero ↔ hero) for the focused
         // title so the first source switch while staying on the same game is
@@ -1899,19 +1842,9 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
             else if (m_requestedHeroPath == wide)
                 alt = normal;
             if (!alt.empty()) {
-                bool cached = false;
-                for (const auto& artwork : m_decodedCache) {
-                    if (artwork.titleId == m_requestedTitleId
-                        && artwork.heroPath == alt
-                        && artwork.logoTitleId == m_requestedLogoTitleId
-                        && artwork.portrait == m_portraitBackdrop
-                        && !artwork.logoOnly) {
-                        cached = true;
-                        break;
-                    }
-                }
-                std::error_code ec;
-                if (!cached && std::filesystem::is_regular_file(alt, ec)) {
+                if (m_heroW > 0 && !hasCachedArtwork(m_requestedTitleId, m_requestedLogoTitleId,
+                                                     m_portraitBackdrop, alt)
+                    && SteamGridDbManager::hasHeroAtPath(m_requestedTitleId, alt)) {
                     DebugLog::log("[steamgriddb-ui] alt-hero warm title=%016llX",
                                   static_cast<unsigned long long>(m_requestedTitleId));
                     startPendingDecode(m_requestedTitleId, m_requestedLogoTitleId,

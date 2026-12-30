@@ -1,6 +1,7 @@
 #include "SteamGridDbManager.hpp"
 
 #include "ArtworkCache.hpp"
+#include "ArtworkCleanup.hpp"
 #include "ArtworkLocal.hpp"
 #include "ArtworkSlots.hpp"
 #include "core/ChunkedIo.hpp"
@@ -429,13 +430,14 @@ void invalidatePosterPresence();
 
 void writeMetadata(std::uint64_t titleId, const nlohmann::json& metadata) {
     if (titleId == 0) return;
-    // hasArtwork() depends on metadata.json (matcher version / manual picks).
-    invalidatePosterPresence();
     std::error_code ec;
     std::filesystem::create_directories(titleDirectory(titleId), ec);
     std::ofstream output(titleDirectory(titleId) + "/metadata.json", std::ios::trunc);
     if (output.is_open())
         output << metadata.dump(2);
+    output.close();
+    // A reader must not cache stale metadata under the new generation.
+    invalidatePosterPresence();
 }
 
 // hasPoster() runs per title in layout-switch / tile-refresh loops; each call
@@ -443,14 +445,12 @@ void writeMetadata(std::uint64_t titleId, const nlohmann::json& metadata) {
 // them whenever this manager adds or removes artwork (the menu is also
 // re-launched on every HOME press, so external edits are picked up there).
 // Covers the per-title icon / poster / wide / square checks (one bit each).
-enum PresenceBit : std::uint8_t {
+enum PresenceBit : std::uint16_t {
     kPresIcon = 1, kPresPoster = 2, kPresWide = 4, kPresSquare = 8,
-    // Hero / logo files and the combined hasArtwork() verdict: showing the
-    // focused title (every focus move inside a folder) used to spend 6+ SD
-    // stats and a metadata.json parse on these.
     kPresHero = 16, kPresLogo = 32, kPresArtwork = 64,
+    kPresWideHero = 128, kSquareWide = 256,
 };
-struct PresenceBits { std::uint8_t known = 0; std::uint8_t value = 0; };
+struct PresenceBits { std::uint16_t known = 0; std::uint16_t value = 0; };
 std::mutex g_posterPresenceMutex;
 std::unordered_map<std::uint64_t, PresenceBits> g_posterPresence;
 std::uint64_t g_posterPresenceGen = 0;
@@ -466,7 +466,7 @@ void invalidatePosterPresence() {
 }
 
 template <typename Probe>
-bool cachedPresence(std::uint64_t titleId, std::uint8_t bit, Probe probe) {
+bool cachedPresence(std::uint64_t titleId, std::uint16_t bit, Probe probe) {
     if (titleId == 0) return false;
     std::uint64_t gen = 0;
     {
@@ -482,16 +482,16 @@ bool cachedPresence(std::uint64_t titleId, std::uint8_t bit, Probe probe) {
     if (gen == g_posterPresenceGen) {
         auto& entry = g_posterPresence[titleId];
         entry.known |= bit;
-        if (present) entry.value |= bit; else entry.value &= static_cast<std::uint8_t>(~bit);
+        if (present) entry.value |= bit; else entry.value &= static_cast<std::uint16_t>(~bit);
     }
     return present;
 }
 
 template <typename PathFn>
-bool cachedArtPresent(std::uint64_t titleId, std::uint8_t bit, PathFn pathFn) {
+bool cachedArtPresent(std::uint64_t titleId, std::uint16_t bit, PathFn pathFn) {
     return cachedPresence(titleId, bit, [&pathFn](std::uint64_t id) {
         std::error_code ec;
-        return std::filesystem::exists(pathFn(id), ec);
+        return std::filesystem::is_regular_file(pathFn(id), ec);
     });
 }
 
@@ -1234,31 +1234,15 @@ std::string SteamGridDbManager::wideHeroPath(std::uint64_t titleId) {
 }
 
 bool SteamGridDbManager::hasWideHeroFile(std::uint64_t titleId) {
-    std::error_code ec;
-    return std::filesystem::is_regular_file(wideHeroPath(titleId), ec);
+    return cachedArtPresent(titleId, kPresWideHero, &SteamGridDbManager::wideHeroPath);
 }
 
 bool SteamGridDbManager::squareHeroWide(std::uint64_t titleId) {
-    if (titleId == 0) return false;
-    // Called on every focus move for square tiles (displayHeroPathForSpan);
-    // reading + parsing metadata.json from SD there was a visible hitch.
-    // Cache until the next metadata/artwork invalidation.
-    static std::mutex cacheMu;
-    static std::unordered_map<std::uint64_t, std::pair<std::uint64_t, bool>> cache;
-    {
-        std::lock_guard<std::mutex> lock(cacheMu);
-        const auto found = cache.find(titleId);
-        if (found != cache.end() && found->second.first == g_posterPresenceGen)
-            return found->second.second;
-    }
-    const nlohmann::json m = readMetadata(titleId);
-    const auto it = m.find("squareHeroWide");
-    const bool wide = it != m.end() && it->is_boolean() && it->get<bool>();
-    {
-        std::lock_guard<std::mutex> lock(cacheMu);
-        cache[titleId] = {g_posterPresenceGen, wide};
-    }
-    return wide;
+    return cachedPresence(titleId, kSquareWide, [](std::uint64_t id) {
+        const auto metadata = readMetadata(id);
+        const auto it = metadata.find("squareHeroWide");
+        return it != metadata.end() && it->is_boolean() && it->get<bool>();
+    });
 }
 
 void SteamGridDbManager::setSquareHeroWide(std::uint64_t titleId, bool wide) {
@@ -1267,7 +1251,6 @@ void SteamGridDbManager::setSquareHeroWide(std::uint64_t titleId, bool wide) {
     if (wide) m["squareHeroWide"] = true;
     else m.erase("squareHeroWide");
     writeMetadata(titleId, m);
-    steamgriddb::slots::invalidateSlotFaceCache();
 }
 
 std::string SteamGridDbManager::displayHeroPathForSpan(std::uint64_t titleId, int cols, int rows) {
@@ -1275,15 +1258,8 @@ std::string SteamGridDbManager::displayHeroPathForSpan(std::uint64_t titleId, in
     // Strict per-shape source: never borrow the other variant when the
     // expected file is missing (poster/tall -> hero.img only, wide -> widehero.img only).
     if ((titleId & 0xFFFFFFFF00000000ULL) == 0xF100000000000000ULL) return heroPath(titleId);
-    const auto isWideSpan = [](int c, int r) {
-        return (c == 2 && r == 1) || (c == 4 && r == 2) || (c == 4 && r == 1)
-            || (c == 3 && r == 2) || (c == 3 && r == 1);
-    };
-    const auto isTallSpan = [](int c, int r) {
-        return (c == 2 && r == 3) || (c == 1 && r == 2) || (c == 1 && r == 3);
-    };
-    if (isWideSpan(cols, rows)) return wideHeroPath(titleId);
-    if (isTallSpan(cols, rows)) return heroPath(titleId);
+    if (switchu::widgets::isLandscapeWideGameTile(cols, rows)) return wideHeroPath(titleId);
+    if (switchu::widgets::isTallPosterGameTile(cols, rows)) return heroPath(titleId);
     return squareHeroWide(titleId) ? wideHeroPath(titleId) : heroPath(titleId);
 }
 
@@ -1327,10 +1303,12 @@ std::string SteamGridDbManager::displayHeroPath(std::uint64_t titleId) {
     return displayHeroPathForSpan(titleId, cols, rows);
 }
 
-bool SteamGridDbManager::hasDisplayHero(std::uint64_t titleId) {
-    const std::string path = displayHeroPath(titleId);
+bool SteamGridDbManager::hasHeroAtPath(std::uint64_t titleId, const std::string& path) {
+    if (titleId == 0 || path.empty()) return false;
+    if (path == heroPath(titleId)) return hasHeroFile(titleId);
+    if (path == wideHeroPath(titleId)) return hasWideHeroFile(titleId);
     std::error_code ec;
-    return !path.empty() && std::filesystem::is_regular_file(path, ec);
+    return std::filesystem::is_regular_file(path, ec);
 }
 
 std::string SteamGridDbManager::logoPath(std::uint64_t titleId) {
@@ -2048,6 +2026,7 @@ bool SteamGridDbManager::clearArtwork(std::uint64_t titleId, ArtworkKind kind) {
     }
 
     const bool anyLeft = metadata.value("hero", false)
+                      || metadata.value("wideHero", false)
                       || metadata.value("logo", false)
                       || metadata.value("icon", false)
                       || metadata.value("poster", false)
@@ -2057,6 +2036,7 @@ bool SteamGridDbManager::clearArtwork(std::uint64_t titleId, ArtworkKind kind) {
                       || metadata.contains("sizeSlots")
                       || metadata.contains("railPresentation")
                       || std::filesystem::exists(heroPath(titleId), ec)
+                      || std::filesystem::exists(wideHeroPath(titleId), ec)
                       || std::filesystem::exists(logoPath(titleId), ec)
                       || std::filesystem::exists(iconPath(titleId), ec)
                       || std::filesystem::exists(posterPath(titleId), ec)
@@ -2064,7 +2044,6 @@ bool SteamGridDbManager::clearArtwork(std::uint64_t titleId, ArtworkKind kind) {
                       || std::filesystem::exists(gridSquarePath(titleId), ec)
                       || std::filesystem::exists(railPath(titleId), ec);
     ec.clear();
-    invalidatePosterPresence();
     if (!anyLeft) {
         removeFile(titleDirectory(titleId) + "/metadata.json");
         std::filesystem::remove(titleDirectory(titleId), ec);
@@ -2073,6 +2052,7 @@ bool SteamGridDbManager::clearArtwork(std::uint64_t titleId, ArtworkKind kind) {
         if (output.is_open())
             output << metadata.dump(2);
     }
+    invalidatePosterPresence();
     return removed;
 }
 
@@ -2100,34 +2080,7 @@ int SteamGridDbManager::clearDecodeCaches() {
 
 int SteamGridDbManager::clearUnusedArtwork(
     const std::vector<std::uint64_t>& keepTitleIds) {
-    std::error_code ec;
-    if (!std::filesystem::exists(kCacheRoot, ec))
-        return 0;
-    std::unordered_set<std::string> keep;
-    keep.reserve(keepTitleIds.size());
-    for (std::uint64_t id : keepTitleIds) {
-        if (id == 0) continue;
-        char buf[17];
-        std::snprintf(buf, sizeof(buf), "%016llX",
-                      static_cast<unsigned long long>(id));
-        keep.emplace(buf);
-    }
-    int removed = 0;
-    for (std::filesystem::directory_iterator it(kCacheRoot, ec), end;
-         !ec && it != end; it.increment(ec)) {
-        if (ec) break;
-        if (!it->is_directory(ec)) {
-            ec.clear();
-            continue;
-        }
-        const std::string name = it->path().filename().string();
-        if (keep.count(name))
-            continue;
-        const auto n = std::filesystem::remove_all(it->path(), ec);
-        if (!ec && n > 0)
-            ++removed;
-        ec.clear();
-    }
+    const int removed = steamgriddb::removeUnusedArtwork(kCacheRoot, keepTitleIds);
     invalidatePosterPresence();
     return removed;
 }

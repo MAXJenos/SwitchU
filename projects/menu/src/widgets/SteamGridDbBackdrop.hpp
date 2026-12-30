@@ -74,7 +74,12 @@ public:
     // Screen-space band the logo is centred in (single-row mode only).
     void setLogoArea(const nxui::Rect& area) { m_logoArea = area; }
     void setShowLogo(bool show) { m_showLogo = show; }
-    void setPreloadTitles(std::vector<std::uint64_t> titleIds);
+    struct PreloadTitle {
+        std::uint64_t id;
+        int columns, rows;
+        std::string path; // Resolve lazily, at most one cold lookup per idle tick.
+    };
+    void setPreloadTitles(std::vector<PreloadTitle> titles);
     // Pace neighbour hero/logo warm so return soft-land does not dump a burst
     // of 3.6MB SD reads the moment defer expires. 0 = as soon as free.
     void setPreloadMinInterval(float seconds);
@@ -192,9 +197,9 @@ private:
     void startDeferredEnter();
     bool beginGapTransition(int newSet, std::uint64_t titleId);
     void resolveEffectSlide(int effect, float& slideX, float& slideY) const;
-    bool hasGpuArtwork(std::uint64_t titleId) const;
-    bool hasGpuArtwork(std::uint64_t titleId, bool portrait) const;
-    bool hasDecodedArtwork(std::uint64_t titleId, bool portrait) const;
+    bool isPreloadTarget(const DecodedArtwork& artwork) const;
+    bool hasCachedArtwork(std::uint64_t id, std::uint64_t logoId, bool portrait,
+                          const std::string& path) const;
     // Try to apply the new orientation from warm GPU/CPU caches. Returns true
     // when the visible hero already matches (or is uploading) so the caller
     // does not need a forced showTitle reload.
@@ -216,7 +221,7 @@ private:
     float m_decodeDebounce = 0.f;
     std::optional<PendingDecode> m_pendingDecode;
     std::optional<DecodedArtwork> m_readyArtwork;
-    std::vector<std::uint64_t> m_preloadTitleIds;
+    std::vector<PreloadTitle> m_preloadTitles;
     std::vector<std::uint64_t> m_missingArtworkTitleIds;
     std::vector<DecodedArtwork> m_decodedCache;
     int m_uploadStage = 0;
