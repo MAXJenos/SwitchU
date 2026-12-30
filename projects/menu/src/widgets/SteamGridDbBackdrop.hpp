@@ -177,10 +177,10 @@ private:
     static nxui::Rect containRect(const nxui::Texture& texture, const nxui::Rect& area);
     bool useFullHeroOpacity() const;
     void drawSet(nxui::Renderer& renderer, const ArtworkSet& set, float alpha,
-                 float scale = 1.f, float dxFrac = 0.f, float dyFrac = 0.f,
+                 float scale = 1.f, float dxPixels = 0.f, float dyPixels = 0.f,
                  float scrimAlpha = -1.f) const;
     void drawCarouselSet(nxui::Renderer& renderer, const ArtworkSet& set,
-                         float dxFrac, float alpha) const;
+                         float dxPixels, float alpha) const;
     bool carouselHeroOnScreen() const;
     void startPendingDecode(std::uint64_t heroTitleId, std::uint64_t logoTitleId,
                             bool portrait, bool logoOnly = false,

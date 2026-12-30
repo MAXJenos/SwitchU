@@ -455,7 +455,7 @@ bool SteamGridDbBackdrop::carouselHeroOnScreen() const {
         if (!(set.hasHero && set.hero.valid()))
             continue;
         const float dx = carouselPosition(set);
-        if (dx < 0.999f && dx > -0.999f)
+        if (dx < 1.f && dx > -1.f)
             return true;
     }
     return false;
@@ -1214,7 +1214,7 @@ float SteamGridDbBackdrop::displayedHeroLuminance() const {
         const auto& cur = m_sets[m_current];
         if (cur.carouselSlot != -1000000000 && cur.hasHero && cur.hero.valid()) {
             const float dx = carouselPosition(cur);
-            if (dx < 0.999f && dx > -0.999f)
+            if (dx < 1.f && dx > -1.f)
                 return cur.heroLuminance;
         }
         for (const auto& set : m_sets) {
@@ -1222,7 +1222,7 @@ float SteamGridDbBackdrop::displayedHeroLuminance() const {
                 || set.carouselSlot == -1000000000)
                 continue;
             const float dx = carouselPosition(set);
-            if (dx < 0.999f && dx > -0.999f)
+            if (dx < 1.f && dx > -1.f)
                 return set.heroLuminance;
         }
         return -1.f;
@@ -1403,7 +1403,7 @@ nxui::Rect SteamGridDbBackdrop::containRect(const nxui::Texture& texture,
 void SteamGridDbBackdrop::drawSet(nxui::Renderer& renderer,
                                   const ArtworkSet& set,
                                   float alpha, float scale,
-                                  float dxFrac, float dyFrac,
+                                  float dxPixels, float dyPixels,
                                   float scrimAlpha) const {
     if (alpha <= 0.002f) return;
     const nxui::Rect screenBase = rect();
@@ -1414,8 +1414,8 @@ void SteamGridDbBackdrop::drawSet(nxui::Renderer& renderer,
         screen = {screenBase.x + (screenBase.width - w) * 0.5f,
                   screenBase.y + (screenBase.height - h) * 0.5f, w, h};
     }
-    screen.x += screenBase.width * dxFrac;
-    screen.y += screenBase.height * dyFrac;
+    screen.x += dxPixels;
+    screen.y += dyPixels;
 
     if (set.hasHero && set.hero.valid()) {
         const bool fullHero = useFullHeroOpacity();
@@ -1452,8 +1452,8 @@ void SteamGridDbBackdrop::drawSet(nxui::Renderer& renderer,
             logoArea = {logoArea.x + (logoArea.width - w) * 0.5f,
                         logoArea.y + (logoArea.height - h) * 0.5f, w, h};
         }
-        logoArea.x += screenBase.width * dxFrac;
-        logoArea.y += screenBase.height * dyFrac;
+        logoArea.x += dxPixels;
+        logoArea.y += dyPixels;
         // containRect centres and constrains the logo inside the gutter band.
         renderer.drawTexture(&set.logo, containRect(set.logo, logoArea),
                              nxui::Color::white().withAlpha(0.96f * alpha));
@@ -1462,14 +1462,13 @@ void SteamGridDbBackdrop::drawSet(nxui::Renderer& renderer,
 
 void SteamGridDbBackdrop::drawCarouselSet(nxui::Renderer& renderer,
                                           const ArtworkSet& set,
-                                          float dxFrac, float alpha) const {
+                                          float dxPixels, float alpha) const {
     if (alpha <= 0.002f)
         return;
-    if (dxFrac >= 0.999f || dxFrac <= -0.999f)
-        return;
     const nxui::Rect screenBase = rect();
+    if (std::abs(dxPixels) >= screenBase.width) return;
     nxui::Rect screen = screenBase;
-    screen.x += screenBase.width * dxFrac;
+    screen.x += dxPixels;
     renderer.pushClipRect(screenBase);
     if (set.hasHero && set.hero.valid()) {
         renderer.pushClipRect(screen);
@@ -1484,7 +1483,7 @@ void SteamGridDbBackdrop::drawCarouselSet(nxui::Renderer& renderer,
     renderer.popClipRect();
     if (m_showLogo && set.hasLogo && set.logo.valid()) {
         nxui::Rect logoArea = m_logoArea;
-        logoArea.x += screenBase.width * dxFrac;
+        logoArea.x += dxPixels;
         renderer.pushClipRect(screenBase);
         renderer.drawTexture(&set.logo, containRect(set.logo, logoArea),
                              nxui::Color::white().withAlpha(0.96f * alpha));
@@ -1782,7 +1781,9 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
             const auto& set = m_sets[static_cast<std::size_t>(idx)];
             if (set.carouselSlot == -1000000000)
                 return;
-            const float dx = carouselPosition(set);
+            const float dx = m_strip.joining || m_strip.blank
+                ? switchu::hero::pixels(carouselPosition(set), rect().width)
+                : switchu::hero::stripPixels(set.carouselSlot, m_carouselOffset, rect().width);
             if (idx != m_current && m_strip.joining && m_strip.reversing) return;
             drawCarouselSet(renderer, set, dx, art);
         };
@@ -1804,12 +1805,12 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
         auto drawGapHero = [&](const ArtworkSet& set, float dxFrac, float dyFrac,
                                float alpha) {
             if (alpha <= 0.002f || !(set.hasHero && set.hero.valid())) return;
-            if (dxFrac >= 0.999f || dxFrac <= -0.999f
-                || dyFrac >= 0.999f || dyFrac <= -0.999f)
-                return;
+            const float dx = switchu::hero::pixels(dxFrac, screenBase.width);
+            const float dy = switchu::hero::pixels(dyFrac, screenBase.height);
+            if (std::abs(dx) >= screenBase.width || std::abs(dy) >= screenBase.height) return;
             nxui::Rect screen = screenBase;
-            screen.x += screenBase.width * dxFrac;
-            screen.y += screenBase.height * dyFrac;
+            screen.x += dx;
+            screen.y += dy;
             renderer.pushClipRect(screenBase);
             renderer.pushClipRect(screen);
             renderer.drawTexture(&set.hero, fillRect(set.hero, screen, 0.5f, 0.5f),
@@ -1831,16 +1832,16 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
             renderer.popClipRect();
             if (m_showLogo && set.hasLogo && set.logo.valid()) {
                 nxui::Rect logoArea = m_logoArea;
-                logoArea.x += screenBase.width * dxFrac;
-                logoArea.y += screenBase.height * dyFrac;
+                logoArea.x += dx;
+                logoArea.y += dy;
                 renderer.drawTexture(&set.logo, containRect(set.logo, logoArea),
                                      nxui::Color::white().withAlpha(0.96f * alpha));
             }
         };
-        if (a < 0.999f)
+        if (a < 1.f)
             drawGapHero(m_sets[static_cast<std::size_t>(m_gapOldSet)],
                         -m_gapSlideX * a, -m_gapSlideY * a, art);
-        if (b < 0.999f)
+        if (b < 1.f)
             drawGapHero(m_sets[static_cast<std::size_t>(m_gapNewSet)],
                         m_gapSlideX * b, m_gapSlideY * b, art);
         return;
@@ -1879,7 +1880,9 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
         // same outCubic curve as displayedHeroOpacity() instead of covering the
         // wallpaper until the exit ends.
         const float exitScrim = displayedHeroOpacity() * opacity();
-        drawSet(renderer, m_sets[m_current], alpha, scale, dxFrac, dyFrac, exitScrim);
+        drawSet(renderer, m_sets[m_current], alpha, scale,
+                switchu::hero::pixels(dxFrac, rect().width),
+                switchu::hero::pixels(dyFrac, rect().height), exitScrim);
         return;
     }
     const float t = std::clamp(m_fade.value(), 0.f, 1.f);
@@ -1889,24 +1892,22 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
     const auto& current = m_sets[m_current];
     // A new request may change direction before the next texture arrives.
     const float slideX = m_slideX, slideY = m_slideY;
+    const auto xSlide = switchu::hero::slide(slideX, t, rect().width);
+    const auto ySlide = switchu::hero::slide(slideY, t, rect().height);
     const bool sliding = (slideX != 0.f || slideY != 0.f);
     const float scrimA = std::clamp(displayedHeroOpacity(), 0.f, 1.f) * opacity();
     if (m_showPreviousDuringCrossfade) {
         if (sliding) {
             drawSet(renderer, previous, artworkOpacity, 1.f,
-                    -slideX * t, -slideY * t, 0.f);
+                    xSlide.outgoing, ySlide.outgoing, 0.f);
         } else {
             drawSet(renderer, previous, m_exitAlpha * (1.f - t) * artworkOpacity, 1.f,
                     0.f, 0.f, 0.f);
         }
     }
     float scale = 1.f;
-    float dxFrac = 0.f;
-    float dyFrac = 0.f;
     float curAlpha = t * artworkOpacity;
     if (sliding) {
-        dxFrac = slideX * (1.f - t);
-        dyFrac = slideY * (1.f - t);
         curAlpha = artworkOpacity;
     } else if (m_activeSwitchEffect == 1) {
         scale = 1.f + 0.12f * (1.f - t);
@@ -1917,5 +1918,5 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
         scale = 0.72f + 0.28f * e;
         curAlpha = artworkOpacity * std::min(1.f, t * 1.5f);
     }
-    drawSet(renderer, current, curAlpha, scale, dxFrac, dyFrac, scrimA);
+    drawSet(renderer, current, curAlpha, scale, xSlide.incoming, ySlide.incoming, scrimA);
 }

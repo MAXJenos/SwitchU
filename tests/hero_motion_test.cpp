@@ -2,6 +2,24 @@
 #include <cassert>
 
 int main() {
+    for (int size : {720, 1280, 1080, 1920}) {
+        for (int i = 0; i <= size * 8; ++i) {
+            const float t = float(i) / (size * 8);
+            for (int dir : {-1, 1}) {
+                auto pair = switchu::hero::slide(dir, t, size);
+                const float left = std::min(pair.outgoing, pair.incoming);
+                const float right = std::max(pair.outgoing, pair.incoming);
+                assert(left <= 0 && right >= 0 && left + size == right);
+                assert(int(left + size) + int(size - right) == size);
+                assert(std::abs(pair.outgoing + dir*t*size) <= .501f);
+                const float offset = dir * t;
+                const float a = switchu::hero::stripPixels(0, offset, size);
+                const float b = switchu::hero::stripPixels(dir, offset, size);
+                assert(b - a == dir * size && a == pair.outgoing);
+            }
+        }
+        assert(switchu::hero::slide(1, 1.f - 1.f/size, size).incoming == 1);
+    }
     using switchu::hero::Strip;
     using switchu::hero::wallpaperReveal;
     assert(wallpaperReveal(0.f,false)==0.f && wallpaperReveal(1.f,true)==1.f);

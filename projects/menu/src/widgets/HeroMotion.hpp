@@ -4,6 +4,22 @@
 
 namespace switchu::hero {
 
+// The GPU truncates the clip origin and size independently. Move the entire
+// card by whole pixels, sharing one edge even at negative half-pixel offsets.
+inline float pixels(double fraction, float extent) {
+    return static_cast<float>(std::floor(fraction * extent + .5));
+}
+struct Slide {
+    float outgoing, incoming;
+};
+inline Slide slide(float direction, float progress, float extent) {
+    const float out = pixels(-direction * progress, extent);
+    return {out, out + direction * extent};
+}
+inline float stripPixels(int slot, float offset, float extent) {
+    return pixels(static_cast<double>(slot) - offset, extent);
+}
+
 // Let the wallpaper show through a quarter of the theme wash while a
 // blank tile is exposed. Preserve both resting states and lock-screen fades.
 inline float wallpaperReveal(float fade, bool crossing) {
