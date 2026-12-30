@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android and Windows managers
 
 on:
   workflow_dispatch:
@@ -9,6 +9,11 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Verify lossless PNG packing
+        run: |
+          javac -d build_test android/src/com/switchu/pcmanager/CompactPng.java tests/CompactPngTest.java
+          java -ea -cp build_test com.switchu.pcmanager.CompactPngTest
 
       - name: Build APK
         shell: bash
@@ -32,16 +37,29 @@ jobs:
           cp build_apk/unsigned.apk build_apk/unaligned.apk
           (cd build_apk/dex && zip -q ../unaligned.apk classes.dex)
           "$BT/zipalign" -f 4 build_apk/unaligned.apk build_apk/aligned.apk
-          keytool -genkeypair -keystore build_apk/debug.keystore -storepass android \
-            -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
-          "$BT/apksigner" sign --ks build_apk/debug.keystore --ks-pass pass:android \
-            --key-pass pass:android --out SwitchU-PC-Android.apk build_apk/aligned.apk
+          cp build_apk/aligned.apk SwitchU-PC-Android.apk
           ls -la SwitchU-PC-Android.apk
 
-      - name: Upload APK
+      - name: Upload aligned APK for local signing
         uses: actions/upload-artifact@v4
         with:
           name: SwitchU-PC-Android
           path: SwitchU-PC-Android.apk
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build single file manager
+        run: |
+          python -m pip install "pillow>=11,<13" "pyinstaller>=6.12,<7"
+          python -m PyInstaller --onefile --windowed --noupx --name SwitchU-PC-Manager pc-tool/SwitchU-PC-Manager.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SwitchU-PC-Manager
+          path: dist/SwitchU-PC-Manager.exe
           if-no-files-found: error

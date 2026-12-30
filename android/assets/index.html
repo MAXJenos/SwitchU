@@ -6,35 +6,35 @@
 <title>SwitchU 图片管理</title>
 <style>
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; padding: 0; height: 100%; background: #0d1117; color: #e6edf3;
+html, body { margin: 0; padding: 0; height: 100%; background: #0c101b; color: #e6edf3;
   font-family: "Roboto", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; overflow: hidden; }
 #app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 #appbar { display: flex; align-items: center; gap: 8px; padding: 0 10px; height: 50px; flex: 0 0 auto;
-  background: #161b22; border-bottom: 1px solid #2b3444; }
+  background: #141b2b; border-bottom: 1px solid #2c3951; }
 #barTitle { font-size: 16px; font-weight: 700; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #progText { font-size: 12px; color: #e6edf3; white-space: nowrap; }
-#connChip { font-size: 12px; padding: 5px 10px; border-radius: 999px; background: #1c2330; border: 1px solid #2b3444; color: #8b949e; white-space: nowrap; }
-#connChip.on { color: #7ee787; border-color: #238636; background: #12261a; }
+#connChip { font-size: 12px; padding: 5px 10px; border-radius: 999px; background: #1d273b; border: 1px solid #2c3951; color: #a2b1ca; white-space: nowrap; }
+#connChip.on { color: #82ebcd; border-color: #24554f; background: #133431; }
 .iconBtn { background: transparent; border: none; color: #e6edf3; font-size: 20px; width: 38px; height: 38px;
   border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .iconBtn:active { background: #2a3444; }
-#progLine { height: 3px; background: #0d1117; flex: 0 0 auto; overflow: hidden; }
+#progLine { height: 3px; background: #0c101b; flex: 0 0 auto; overflow: hidden; }
 #progLine.busy #progFill { width: 35% !important; animation: slide 1s linear infinite; }
 @keyframes slide { from { margin-left: -35%; } to { margin-left: 100%; } }
-#progFill { height: 100%; width: 0%; background: #3b82f6; transition: width .12s linear; }
-#statusBar { flex: 0 0 auto; padding: 3px 12px; font-size: 11px; color: #8b949e; background: #0d1117;
+#progFill { height: 100%; width: 0%; background: #71dfc3; transition: width .12s linear; }
+#statusBar { flex: 0 0 auto; padding: 3px 12px; font-size: 11px; color: #a2b1ca; background: #0c101b;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .view { display: none; flex: 1; min-height: 0; flex-direction: column; }
 .view.active { display: flex; }
 .toolbar { display: flex; gap: 8px; padding: 8px 10px 4px; flex: 0 0 auto; align-items: center; }
-input, select { background: #1c2330; color: #e6edf3; border: 1px solid #2b3444; border-radius: 10px;
+input, select { background: #1d273b; color: #e6edf3; border: 1px solid #2c3951; border-radius: 10px;
   padding: 9px 10px; font-size: 14px; outline: none; min-width: 0; }
-input:focus, select:focus { border-color: #3b82f6; }
+input:focus, select:focus { border-color: #71dfc3; }
 #filter { flex: 1; }
-.btn { background: #1c2330; color: #e6edf3; border: 1px solid #2b3444; border-radius: 10px;
+.btn { background: #1d273b; color: #e6edf3; border: 1px solid #2c3951; border-radius: 10px;
   padding: 9px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; min-height: 38px; }
 .btn:active { background: #2a3444; }
-.btn.primary { background: #2563eb; border-color: #3b82f6; color: #fff; font-weight: 600; }
+.btn.primary { background: #60d9ba; border-color: #71dfc3; color: #fff; font-weight: 600; }
 .btn.primary:active { background: #1d4ed8; }
 .btn.small { padding: 6px 10px; font-size: 12px; min-height: 34px; }
 
@@ -42,94 +42,144 @@ input:focus, select:focus { border-color: #3b82f6; }
 .scroll { flex: 1; overflow-y: auto; min-height: 0; -webkit-overflow-scrolling: touch; }
 #list { padding: 6px 10px 14px; }
 .pageHeader { display: flex; align-items: center; gap: 8px; padding: 9px 12px; margin: 6px 0 6px;
-  background: #1c2330; border: 1px solid #2b3444; border-radius: 12px; cursor: pointer; user-select: none; }
+  background: #1d273b; border: 1px solid #2c3951; border-radius: 12px; cursor: pointer; user-select: none; }
 .pageHeader:active { background: #252f40; }
-.pageHeader .phArrow { font-size: 14px; color: #8b949e; width: 16px; text-align: center; }
+.pageHeader .phArrow { font-size: 14px; color: #a2b1ca; width: 16px; text-align: center; }
 .pageHeader .phTitle { font-size: 14px; font-weight: 700; color: #e8edf5; }
-.pageHeader .phCount { font-size: 11px; color: #8b949e; margin-left: auto; }
+.pageHeader .phCount { font-size: 11px; color: #a2b1ca; margin-left: auto; }
 .gameCard { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; margin-bottom: 8px;
-  background: #161b22; border: 1px solid #2b3444; border-radius: 14px; cursor: pointer; }
+  background: #141b2b; border: 1px solid #2c3951; border-radius: 14px; cursor: pointer; }
 .gameCard:active { background: #1c2635; }
 .gTop { display: flex; align-items: center; gap: 8px; }
 .gName { font-size: 15px; font-weight: 600; flex: 1; min-width: 0; line-height: 1.3; word-break: break-word; }
-.gBadge { font-size: 11px; color: #7ee787; background: #12261a; border: 1px solid #238636;
+.gBadge { font-size: 11px; color: #82ebcd; background: #133431; border: 1px solid #24554f;
   padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
-.gBadge.none { color: #8b949e; background: #1c2330; border-color: #2b3444; }
+.gBadge.none { color: #a2b1ca; background: #1d273b; border-color: #2c3951; }
 .gThumbs { display: flex; gap: 6px; overflow-x: auto; }
-.gCell { width: 62px; height: 42px; flex: 0 0 auto; border-radius: 8px; background: #0d1117; border: 1px solid #2b3444;
+.gCell { width: 62px; height: 42px; flex: 0 0 auto; border-radius: 8px; background: #0c101b; border: 1px solid #2c3951;
   display: flex; align-items: center; justify-content: center; overflow: hidden; color: #4b5563; font-size: 10px; }
-.gCell.has { border-color: #3b82f6; background: #0a0e14; }
+.gCell.has { border-color: #71dfc3; background: #0a0e14; }
 .gCell img { max-width: 100%; max-height: 100%; display: block; }
-.empty { text-align: center; color: #8b949e; font-size: 13px; padding: 40px 20px; line-height: 1.8; }
+.empty { text-align: center; color: #a2b1ca; font-size: 13px; padding: 40px 20px; line-height: 1.8; }
 
 /* ---------- editor ---------- */
-#editorTop { flex: 0 0 auto; padding: 8px 12px 4px; background: #0d1117; }
+#editorTop { flex: 0 0 auto; padding: 8px 12px 4px; background: #0c101b; }
 #gameTitle { font-size: 16px; font-weight: 700; margin-bottom: 6px; line-height: 1.3; word-break: break-word; }
-.sectionLabel { font-size: 11px; color: #8b949e; margin-bottom: 4px; }
+.sectionLabel { font-size: 11px; color: #a2b1ca; margin-bottom: 4px; }
 #strip { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
-.slot { flex: 0 0 auto; width: 78px; background: #161b22; border: 1px solid #2b3444; border-radius: 10px; padding: 3px; text-align: center; }
-.slot.mod { border-color: #3b82f6; }
+.slot { flex: 0 0 auto; width: 78px; background: #141b2b; border: 1px solid #2c3951; border-radius: 10px; padding: 3px; text-align: center; }
+.slot.mod { border-color: #71dfc3; }
 .slot .box { height: 42px; display: flex; align-items: center; justify-content: center; background: #0a0e14;
-  border-radius: 6px; color: #8b949e; font-size: 10px; overflow: hidden; }
+  border-radius: 6px; color: #a2b1ca; font-size: 10px; overflow: hidden; }
 .slot .box img { max-width: 100%; max-height: 100%; display: block; }
-.slot .cap { font-size: 10px; margin-top: 2px; color: #8b949e; }
+.slot .cap { font-size: 10px; margin-top: 2px; color: #a2b1ca; }
 .slot.mod .cap { color: #e6edf3; font-weight: 600; }
 #kinds { display: flex; gap: 6px; overflow-x: auto; margin: 8px 0 6px; padding-bottom: 2px; }
-.chip { flex: 0 0 auto; padding: 7px 13px; border-radius: 999px; font-size: 13px; background: #1c2330;
-  border: 1px solid #2b3444; color: #e6edf3; cursor: pointer; }
-.chip.active { background: #2563eb; border-color: #3b82f6; color: #fff; font-weight: 600; }
+.chip { flex: 0 0 auto; padding: 7px 13px; border-radius: 999px; font-size: 13px; background: #1d273b;
+  border: 1px solid #2c3951; color: #e6edf3; cursor: pointer; }
+.chip.active { background: #60d9ba; border-color: #71dfc3; color: #fff; font-weight: 600; }
 #searchRow { display: flex; gap: 6px; align-items: center; margin-bottom: 5px; }
 #query { flex: 1; }
 #matchRow { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
 #match { flex: 1; width: 100%; }
 #gridWrap { flex: 1; overflow-y: auto; min-height: 0; padding: 6px 10px 10px; }
 #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; align-items: start; }
-.tile { position: relative; background: #161b22; border: 2px solid #2b3444; border-radius: 12px; padding: 4px; cursor: pointer; }
-.tile.sel { border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59,130,246,.35); }
+.tile { position: relative; background: #141b2b; border: 2px solid #2c3951; border-radius: 12px; padding: 4px; cursor: pointer; }
+.tile.sel { border-color: #71dfc3; box-shadow: 0 0 0 2px rgba(59,130,246,.35); }
 .tile.sel::after { content: "✓"; position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border-radius: 50%;
-  background: #3b82f6; color: #fff; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+  background: #71dfc3; color: #fff; font-size: 13px; display: flex; align-items: center; justify-content: center; }
 .tile img { width: 100%; height: auto; display: block; border-radius: 8px; background: #0a0e14; }
 .tile .err { height: 74px; display: flex; align-items: center; justify-content: center; color: #ff7b72; font-size: 12px; background: #0a0e14; border-radius: 8px; }
-.tile .cap { text-align: center; font-size: 10px; color: #8b949e; margin-top: 2px; }
+.tile .cap { text-align: center; font-size: 10px; color: #a2b1ca; margin-top: 2px; }
 #actionBar { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 7px 10px;
-  background: #161b22; border-top: 1px solid #2b3444; }
+  background: #141b2b; border-top: 1px solid #2c3951; }
 #actionBar select { padding: 8px 6px; font-size: 13px; min-height: 38px; }
 #actionBar .grow { flex: 1; }
 
 /* ---------- settings sheet ---------- */
 #sheetMask { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: flex-end; justify-content: center; z-index: 50; }
 #sheetMask.open { display: flex; }
-#sheet { width: 100%; max-width: 520px; background: #161b22; border: 1px solid #2b3444; border-bottom: none;
+#sheet { width: 100%; max-width: 520px; background: #141b2b; border: 1px solid #2c3951; border-bottom: none;
   border-radius: 18px 18px 0 0; padding: 16px 16px 18px; display: flex; flex-direction: column; gap: 8px; max-height: 90vh; overflow-y: auto; }
 .sheetTitle { font-size: 16px; font-weight: 700; margin-bottom: 4px; }
-#sheet label { font-size: 12px; color: #8b949e; margin-top: 4px; }
+#sheet label { font-size: 12px; color: #a2b1ca; margin-top: 4px; }
 #sheet .row2 { display: flex; gap: 10px; }
 #sheet .row2 > div { flex: 1; display: flex; flex-direction: column; gap: 4px; }
 #sheet .row2 > div:last-child { flex: 0 0 96px; }
 #sheet input { width: 100%; }
-.hint { font-size: 12px; color: #8b949e; line-height: 1.5; margin-top: 4px; }
+.hint { font-size: 12px; color: #a2b1ca; line-height: 1.5; margin-top: 4px; }
 .sheetBtns { display: flex; gap: 8px; margin-top: 10px; }
 .sheetBtns .btn { flex: 1; min-height: 44px; font-size: 15px; }
 
 /* ---------- local image gallery ---------- */
-#localMask { position: fixed; inset: 0; background: #0d1117; z-index: 80; display: none; flex-direction: column; }
+#localMask { position: fixed; inset: 0; background: #0c101b; z-index: 80; display: none; flex-direction: column; }
 #localMask.open { display: flex; }
-#localBar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: #161b22; border-bottom: 1px solid #2b3444; flex: 0 0 auto; }
+#localBar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: #141b2b; border-bottom: 1px solid #2c3951; flex: 0 0 auto; }
 #localBarTitle { flex: 1; font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #localGrid { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 6px;
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 4px; align-content: start; }
-.localTile { position: relative; aspect-ratio: 1 / 1; background: #161b22; border: 1px solid #2b3444;
-  border-radius: 6px; overflow: hidden; display: flex; align-items: center; justify-content: center; cursor: pointer; }
-.localTile:active { border-color: #3b82f6; }
-.localTile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 5px; align-content: start; }
+.localTile { position: relative; width: 100%; height: 0; padding-top: 100%; background: #141b2b; border: 1px solid #2c3951;
+  border-radius: 6px; overflow: hidden; cursor: pointer; }
+.localTile:active { border-color: #71dfc3; }
+.localTile img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .localTile .nm { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 3px; font-size: 8px; line-height: 1.1;
   color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.78)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+#appbar {height:60px;padding:0 16px;gap:10px;background:#0c101b;border:none}
+#brand {width:30px;height:30px;flex-shrink:0}
+#barTitle {font-size:17px;letter-spacing:.3px}
+#progText {font-variant-numeric:tabular-nums;color:#a2b1ca}
+#connChip {min-height:34px;display:flex;align-items:center;gap:6px;padding:0 12px;color:#e4eaf7}
+#connChip:before {content:"";width:7px;height:7px;border-radius:50%;background:#efb66f}
+#connChip.on:before {background:#73ebce}
+#statusBar {padding:6px 16px;font-size:12px;background:#111827}
+#progLine {height:2px;background:#202b40}
+#progLine.busy #progFill {background:linear-gradient(90deg,#8c91ff,#71dfc3)}
+#library {padding:18px 16px 4px;display:flex;align-items:center;gap:10px;font-size:24px;font-weight:750}
+#count {font-size:12px;color:#8ea5c8;font-weight:500}
+#library button {margin-left:auto;color:#99f1d7;background:#14332f;border:0}
+.toolbar {padding:10px 16px 8px}
+input, select, .btn {border-radius:12px;min-height:42px}
+.btn.small,.chip {min-height:38px;font-size:13px}
+.btn.primary,.chip.active,.tile.sel::after {color:#06241e;font-weight:700}
+.btn.primary:active {background:#51b69e}
+#list {padding:4px 16px 18px}
+.pageHeader {padding:13px 14px;background:#192338;border-color:#283751;border-radius:14px;margin:6px 0 10px}
+.pageHeader .phArrow {color:#71dfc3}
+.gameCard {border:none;gap:12px;padding:14px;content-visibility:auto;contain-intrinsic-size:auto 110px}
+.gCell {flex:1 1 0;color:#91a1be;border:none;min-width:0}
+.gCell.has {background:#0c101b}
+#editorTop {padding:9px 14px 3px;overflow:auto;max-height:46vh}
+#gameTitle {font-size:14px;line-height:1.5;color:#becbe4}
+#grid {gap:10px;grid-template-columns:repeat(auto-fill,minmax(135px,1fr))}
+#gridWrap {padding:8px 14px 16px}
+.tile {content-visibility:auto;contain-intrinsic-size:auto 134px;padding:5px;border-color:#1d273b}
+.tile.sel {border-color:#71dfc3;box-shadow:none}
+.tile .cap {padding:4px;font-size:11px}
+#more:not([hidden]){display:block;margin:14px auto}
+#actionBar {display:grid;grid-template-columns:1fr 1fr 1.12fr;padding:10px 12px max(10px,env(safe-area-inset-bottom))}
+#actionBar>* {min-width:0;padding:6px 3px;font-size:12px}
+#actionBar .danger {border-color:#543546;color:#ffabb2;background:#332532}
+#sheet {padding:22px;gap:10px;border-radius:24px 24px 0 0}
+#sheet .row2>div {min-width:0}
+#sheet .sheetTitle {font-size:21px}
+#sheet input {background:#0c101b}
+#sheetMask {background:rgba(3,6,14,.76)}
+.welcome {max-width:430px;margin:5vh auto 10px;text-align:center;color:#a2b1ca;font-size:14px;line-height:1.8}
+.welcome svg {display:block;margin:auto;width:min(78%,260px)}
+.welcome h2 {font-size:21px;margin:16px 0 6px;color:#f3f6ff}
+.welcome button {margin:22px 0;padding:11px 34px;font-size:15px}
+@media (max-height:550px){#editorTop{max-height:31vh}#appbar{height:42px}#actionBar{grid-template-columns:repeat(6,1fr)}#brand{width:24px}#library{padding-top:6px}}
+@media (min-width:750px){#grid{grid-template-columns:repeat(auto-fill,minmax(178px,1fr))}.gameCard{flex-direction:row;align-items:center}.gTop,.gThumbs{flex:1}}
+body.writing button,body.writing #connChip,body.writing .chip,body.writing select {pointer-events:none;opacity:.58}
+body.writing .tile {pointer-events:none}
 </style>
 </head>
 <body>
 <div id="app">
   <header id="appbar">
     <button id="backBtn" class="iconBtn" onclick="showGames()" style="display:none">←</button>
+    <svg id="brand" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="2" width="22" height="23" rx="6" fill="#958bff"/><rect x="7" y="7" width="24" height="23" rx="6" fill="#71dfc3" stroke="#0c101b" stroke-width="2"/><path fill="#0c2530" d="M11 24l6-9 4 6 3-3 4 6Z"/><circle cx="24" cy="14" r="2" fill="#0c2530"/></svg>
     <div id="barTitle">SwitchU 图片管理</div>
     <span id="progText">0%</span>
     <div id="connChip" onclick="openSettings()">未连接</div>
@@ -138,10 +188,11 @@ input:focus, select:focus { border-color: #3b82f6; }
   <div id="statusBar"><span id="status">点右上角连接 Switch（FTP）</span></div>
 
   <section id="viewGames" class="view active">
+    <div id="library">游戏库<span id="count"></span><button class="btn small" onclick="openTheme()">壁纸与锁屏</button></div>
     <div class="toolbar">
-      <input id="filter" placeholder="搜索游戏..." oninput="renderRows()">
+      <input id="filter" placeholder="搜索游戏名称或 ID" oninput="scheduleRows()">
       <button class="btn small" onclick="refreshTap()">刷新</button>
-      <button class="btn small" onclick="openTheme()">壁纸/锁屏</button>
+
     </div>
     <div id="list" class="scroll"></div>
   </section>
@@ -160,9 +211,11 @@ input:focus, select:focus { border-color: #3b82f6; }
       </div>
       <div id="matchRow"><select id="match" onchange="pickMatch()"></select></div>
     </div>
-    <div id="gridWrap"><div id="grid"></div></div>
+    <div id="gridWrap"><div id="grid"></div><button id="more" class="btn" hidden onclick="moreArt()">加载更多</button></div>
     <div id="actionBar">
-      <button class="btn small" onclick="openLocalPicker()">本地图片</button>
+      <button class="btn small" onclick="openOfficialGallery()">本地图片</button>
+      <button class="btn small" onclick="openLocalPicker()">图库浏览</button>
+      <button class="btn small danger" onclick="deleteCurrentArt()">删除当前类别</button>
       <input id="localFile" type="file" accept="image/*" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0" onchange="onLocalFile(event)">
       <select id="target"></select>
       <button class="btn small" onclick="applyOther()">设为类别</button>
@@ -174,6 +227,7 @@ input:focus, select:focus { border-color: #3b82f6; }
     <div id="localBar">
       <button class="btn small" onclick="closeLocalPicker()">取消</button>
       <div id="localBarTitle">本地图片</div>
+      <button class="btn small" onclick="closeLocalPicker();openOfficialGallery()">官方相册</button>
     </div>
     <div id="localGrid"></div>
   </div>
@@ -182,7 +236,7 @@ input:focus, select:focus { border-color: #3b82f6; }
     <div id="sheet">
       <div class="sheetTitle">连接 Switch（FTP）</div>
       <label>SteamGridDB API Key</label>
-      <input id="api_key" spellcheck="false" autocomplete="off">
+      <input id="api_key" type="password" spellcheck="false" autocomplete="off">
       <div class="row2">
         <div><label>Switch IP 地址</label><input id="host" placeholder="192.168.1.50" spellcheck="false"></div>
         <div><label>端口</label><input id="port" value="5000" inputmode="numeric"></div>
@@ -208,10 +262,12 @@ const FLAGS = {icon:["icon","selectedIconId"], poster:["poster","selectedPosterI
 const BASE = "config/SwitchU/steamgriddb/";
 const state = { m:false, apps:[], existing:{}, visible:[], sel:null, selname:"", kind:"icon", gid:0, gname:"", artTid:null,
   cands:[], selcand:null, candsCache:{}, matches:[], thumbCache:{}, thumbPending:{}, thumbQueue:[], thumbRunning:false, thumbData:{}, thumbJobSeq:0, thumbMap:{}, activeThumbToken:"", scanPaused:false, themeMode:false, pageInfo:{}, collapsedPages:null,
-  appGen:0, artGen:0, searchGen:0, stripGen:0, scanGen:0, progToken:0, view:"games" };
+  appGen:0, artGen:0, searchGen:0, stripGen:0, scanGen:0, progToken:0, view:"games",
+  engCache:{}, engPending:{}, ftpFailCount:0, queryManual:false,
+  ftpThumbToken:"", ftpThumbInFlight:0, ftpStatusSeq:0, ftpStatusInFlight:false, asyncReadSeq:0, asyncReads:{} };
 const $ = id => document.getElementById(id);
 
-function msg(t){ const s=$("status"); s.textContent="● "+t; s.style.color="#8b949e"; }
+function msg(t){ const s=$("status"); s.textContent="● "+t; s.style.color="#a2b1ca"; }
 function err(t){ const s=$("status"); s.textContent="● "+String(t).slice(0,140); s.style.color="#ff7b72"; }
 
 function progDet(done,total,text){
@@ -262,8 +318,66 @@ function parseApps(u8){
   return out;
 }
 function jcall(ret){ if(typeof ret!=="string") return ""; if(ret.indexOf("ERR:")===0) throw new Error(ret.slice(4)); return ret; }
-function httpJson(url,key){ return JSON.parse(jcall(SU.httpGet(url, key||""))); }
+const reads=new Map(); let requestNumber=0;
+function readAsync(op,arg="",extra=""){
+  return new Promise((resolve,reject)=>{
+    const id="r"+(++requestNumber);
+    const timer=setTimeout(()=>{ reads.delete(id); reject(new Error("读取超时")); },op==="write"?480000:65000);
+    reads.set(id,value=>{clearTimeout(timer); try{resolve(jcall(value));}catch(e){reject(e);}});
+    try{ SU.readAsync(id,op,String(arg),extra); }
+    catch(e){clearTimeout(timer); reads.delete(id); reject(e);}
+  });
+}
+window.onReadResult=(id,value)=>{const cb=reads.get(id); reads.delete(id); if(cb)cb(value);};
+async function httpJson(url,key){ return JSON.parse(await readAsync("api",url,key||"")); }
+function stopGallery(){
+  state.activeThumbToken=""; state.thumbMap={}; state.artGen++;
+  try{ SU.cancelGallery(); }catch(_){}
+  $("more").hidden=true;
+}
 function keyVal(){ return $("api_key").value.trim(); }
+function isPureEnglishName(name){
+  const s=String(name||"").trim(); if(!s) return false;
+  if(/^[0-9A-Fa-f]{16}$/.test(s)) return false;
+  let has=false;
+  for(const ch of s){
+    const cp=ch.codePointAt(0);
+    if(cp<128){ if((cp>=65&&cp<=90)||(cp>=97&&cp<=122)) has=true; continue; }
+    if((cp>=0x00C0&&cp<=0x024F)||(cp>=0x1E00&&cp<=0x1EFF)){ if(cp!==0x00D7&&cp!==0x00F7) has=true; continue; }
+    if(cp===0x2019||cp===0x2018||cp===0x201C||cp===0x201D||cp===0x2013||cp===0x2014||cp===0x00B7||cp===0x30FB) continue;
+    return false;
+  }
+  return has;
+}
+function resolveEnglishNameAsync(tid, title, en, key){
+  const cacheKey=tid+"|"+(title||"")+"|"+(en||"");
+  if(state.engCache[cacheKey]) return Promise.resolve(state.engCache[cacheKey]);
+  return new Promise(resolve=>{
+    const token="e"+Date.now()+"_"+Math.random().toString(36).slice(2);
+    let done=false;
+    const finish=(val)=>{
+      if(done) return; done=true; clearTimeout(timer);
+      delete state.engPending[token];
+      const out=String(val||"").trim();
+      if(out && isPureEnglishName(out)) state.engCache[cacheKey]=out;
+      resolve(out);
+    };
+    state.engPending[token]=finish;
+    const timer=setTimeout(()=>finish(""), 18000);
+    try{ SU.resolveEnglishNameAsync(tid, title||"", en||"", key||"", token); }
+    catch(e){ finish(""); }
+  });
+}
+window.onEnglishResolved=function(token,val){
+  const f=state.engPending && state.engPending[token];
+  if(f) f(String(val||""));
+};
+function saveManualQuery(){
+  if(!state.m || !state.sel || state.sel==="GLOBAL") return;
+  if(!state.queryManual) return;
+  const q=$("query").value.trim(); if(!q) return;
+  try{ jcall(SU.saveSearchQuery(state.sel, q)); state.queryManual=false; }catch(e){}
+}
 
 function saveCfg(){ try{ localStorage.setItem("su_cfg", JSON.stringify({api_key:keyVal(), host:$("host").value.trim(), port:$("port").value.trim()})); }catch(e){} }
 function loadCfg(){ try{ const c=JSON.parse(localStorage.getItem("su_cfg")||"{}"); if(c.api_key)$("api_key").value=c.api_key; if(c.host)$("host").value=c.host; if(c.port)$("port").value=c.port; }catch(e){} }
@@ -271,6 +385,7 @@ function openSettings(){ $("sheetMask").classList.add("open"); }
 function closeSettings(){ $("sheetMask").classList.remove("open"); }
 
 function showGames(){
+  stopGallery(); $("grid").innerHTML=""; state.cands=[]; state.selcand=null; state.appGen++; state.searchGen++;
   state.themeMode=false;
   state.view="games"; $("viewGames").classList.add("active"); $("viewEditor").classList.remove("active");
   $("backBtn").style.display="none"; $("barTitle").textContent="SwitchU 图片管理";
@@ -279,7 +394,7 @@ function showGames(){
 }
 function openTheme(){
   if(!state.m){ msg("请先连接 Switch"); return; }
-  state.themeMode=true; state.kind="home_land"; state.cands=[]; state.selcand=null; state.gid=0; state.artTid=null;
+  stopGallery(); state.appGen++; state.searchGen++; state.sel=null; state.themeMode=true; state.kind="home_land"; state.cands=[]; state.selcand=null; state.gid=0; state.artTid=null;
   $("grid").innerHTML=""; $("match").innerHTML="";
   $("stripWrap").style.display="none";
   $("gameTitle").style.display="";
@@ -292,14 +407,14 @@ function showEditor(){
   state.view="editor"; $("viewGames").classList.remove("active"); $("viewEditor").classList.add("active");
   $("backBtn").style.display="flex"; $("barTitle").textContent=state.selname||"图片管理";
 }
-window.androidBack = function(){ if($("localMask") && $("localMask").classList.contains("open")){ closeLocalPicker(); return true; } if(state.view==="editor"){ showGames(); return true; } if($("sheetMask").classList.contains("open")){ closeSettings(); return true; } return false; };
+window.androidBack = function(){ if(state.writing) return true; if($("localMask") && $("localMask").classList.contains("open")){ closeLocalPicker(); return true; } if(state.view==="editor"){ showGames(); return true; } if($("sheetMask").classList.contains("open")){ closeSettings(); return true; } return false; };
 
 function setupKinds(){
   const kd=$("kinds"); kd.innerHTML="";
   if(state.themeMode){
     THEME_SLOTS.forEach(([label,k])=>{
       const b=document.createElement("div"); b.className="chip"+(state.kind===k?" active":""); b.textContent=label;
-      b.onclick=()=>{ state.kind=k; setupKinds(); $("grid").innerHTML=""; state.cands=[]; state.selcand=null; if($("query").value.trim()) searchClick(); else $("query").focus(); };
+      b.onclick=()=>{ stopGallery(); state.searchGen++; state.kind=k; setupKinds(); $("grid").innerHTML=""; state.cands=[]; state.selcand=null; if($("query").value.trim()) searchClick(); else $("query").focus(); };
       kd.appendChild(b);
     });
     return;
@@ -323,20 +438,24 @@ function connect(){
   saveCfg(); const host=$("host").value.trim(), port=$("port").value.trim();
   if(!host){ err("请填写 Switch IP 地址"); return; }
   closeSettings(); progBusy("正在连接"); msg("正在连接 Switch FTP...");
-  setTimeout(()=>{
+  if(state.connecting || state.writing) return;
+  state.connecting=true;
+  setTimeout(async()=>{
     try{
-      jcall(SU.ftpConnect(host, port));
-      const b64=jcall(SU.ftpReadBase64("config/SwitchU/applist.bin"));
+      await readAsync("connect",host,port);
+      const b64=await readAsync("read","config/SwitchU/applist.bin");
       let apps=parseApps(b64bytes(b64));
       let layoutB="",settingsB="",foldersB="";
-      try{ layoutB=jcall(SU.ftpReadBase64("config/SwitchU/layout.json")); }catch(e){}
-      try{ settingsB=jcall(SU.ftpReadBase64("config/SwitchU/settings.json")); }catch(e){}
-      try{ foldersB=jcall(SU.ftpReadBase64("config/SwitchU/folders.json")); }catch(e){}
+      try{ layoutB=await readAsync("read","config/SwitchU/layout.json"); }catch(e){}
+      try{ settingsB=await readAsync("read","config/SwitchU/settings.json"); }catch(e){}
+      try{ foldersB=await readAsync("read","config/SwitchU/folders.json"); }catch(e){}
       state.apps=apps;
       applyLayoutOrder(layoutB,settingsB,foldersB);
       apps=state.apps;
       state.m=true; state.existing={}; state.sel=null; state.selname=""; state.artTid=null; state.gid=0; state.gname="";
       state.cands=[]; state.selcand=null; state.candsCache={}; state.thumbCache={}; state.thumbPending={}; state.thumbQueue=[]; state.thumbData={}; state.collapsedPages=null;
+      state.engCache={}; state.engPending={}; state.ftpFailCount=0; state.queryManual=false;
+      state.ftpThumbToken="tb"+Date.now(); state.ftpThumbInFlight=0; state.asyncReads={};
       $("connChip").textContent="已连接"; $("connChip").classList.add("on");
       showGames(); renderRows();
       if(!apps.length){ err("已连接，但没有读取到游戏列表"); progIdle(); return; }
@@ -344,6 +463,7 @@ function connect(){
       startLayoutWatch();
     }catch(e){ state.m=false; $("connChip").textContent="未连接"; $("connChip").classList.remove("on");
       err("连接失败: "+(e.message||e)); progIdle(); try{ alert("连接失败: "+(e.message||e)); }catch(_){} }
+    finally { state.connecting=false; }
   },30);
 }
 function refreshTap(){ if(!state.m){ msg("请先连接 Switch"); openSettings(); return; } scanExisting(); }
@@ -356,14 +476,26 @@ function markDisconnected(showMsg){
   if(showMsg!==false) msg("FTP 连接已断开，请重新连接");
 }
 window.checkFtpStatus = function(){
-  if(!state.m) return;
-  let ok=false;
-  try{ ok = jcall(SU.ftpStatus())==="OK"; }catch(e){ ok=false; }
-  if(!ok) markDisconnected(true);
+  if(!state.m || document.hidden || state.ftpStatusInFlight) return;
+  state.ftpStatusInFlight=true;
+  state.ftpStatusSeq=(state.ftpStatusSeq||0)+1;
+  const tok="s"+state.ftpStatusSeq;
+  state.ftpStatusToken=tok;
+  try{ SU.ftpStatusAsync(tok); }
+  catch(e){ state.ftpStatusInFlight=false; }
+};
+window.onFtpStatus=function(tok,ok){
+  if(tok!==state.ftpStatusToken) return;
+  state.ftpStatusInFlight=false;
+  if(ok){ state.ftpFailCount=0; return; }
+  state.ftpFailCount=(state.ftpFailCount||0)+1;
+  if(state.ftpFailCount>=3) markDisconnected(true);
 };
 function startFtpStatusWatch(){
   if(state.ftpStatusTimer) clearInterval(state.ftpStatusTimer);
-  state.ftpStatusTimer=setInterval(()=>{ window.checkFtpStatus(); },2500);
+  state.ftpFailCount=0;
+  state.ftpStatusTimer=setInterval(()=>{ window.checkFtpStatus(); },5000);
+  document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) window.checkFtpStatus(); });
 }
 function applyLayoutOrder(layoutB64, settingsB64, foldersB64){
   const order=parsePageOrder(layoutB64,settingsB64,foldersB64);
@@ -375,29 +507,64 @@ function applyLayoutOrder(layoutB64, settingsB64, foldersB64){
   state.apps=placed.concat(rest);
   state.layoutRaw=[layoutB64||"",settingsB64||"",foldersB64||""].join("|");
 }
+const LAYOUT_PATHS=["config/SwitchU/layout.json","config/SwitchU/settings.json","config/SwitchU/folders.json"];
+function readFtpFilesAsync(paths){
+  return new Promise(resolve=>{
+    const tok="rf"+(++state.asyncReadSeq);
+    let done=false;
+    const finish=(json)=>{
+      if(done) return; done=true; clearTimeout(timer); delete state.asyncReads[tok];
+      let m={}; try{ m=JSON.parse(json); }catch(e){}
+      resolve(m);
+    };
+    const timer=setTimeout(()=>finish("{}"), 20000);
+    state.asyncReads[tok]=finish;
+    try{ SU.ftpReadFilesAsync(JSON.stringify(paths), tok); }
+    catch(e){ finish("{}"); }
+  });
+}
+window.onFtpFiles=function(tok,json){
+  const cb=state.asyncReads && state.asyncReads[tok];
+  if(cb) cb(json);
+};
 function reloadLayoutFromFtp(){
+  // Synchronous fallback for explicit callers.
   if(!state.m) return false;
   let layoutB="",settingsB="",foldersB="";
-  try{ layoutB=jcall(SU.ftpReadBase64("config/SwitchU/layout.json")); }catch(e){}
-  try{ settingsB=jcall(SU.ftpReadBase64("config/SwitchU/settings.json")); }catch(e){}
-  try{ foldersB=jcall(SU.ftpReadBase64("config/SwitchU/folders.json")); }catch(e){}
+  try{ layoutB=jcall(SU.ftpReadBase64(LAYOUT_PATHS[0])); }catch(e){}
+  try{ settingsB=jcall(SU.ftpReadBase64(LAYOUT_PATHS[1])); }catch(e){}
+  try{ foldersB=jcall(SU.ftpReadBase64(LAYOUT_PATHS[2])); }catch(e){}
   const raw=[layoutB||"",settingsB||"",foldersB||""].join("|");
   if(raw===state.layoutRaw) return false;
   applyLayoutOrder(layoutB,settingsB,foldersB);
   return true;
 }
+let layoutAsyncBusy=false;
+function reloadLayoutFromFtpAsync(){
+  if(!state.m || layoutAsyncBusy) return;
+  layoutAsyncBusy=true;
+  readFtpFilesAsync(LAYOUT_PATHS).then(map=>{
+    layoutAsyncBusy=false;
+    if(!state.m) return;
+    const layoutB=map[LAYOUT_PATHS[0]]||"";
+    const settingsB=map[LAYOUT_PATHS[1]]||"";
+    const foldersB=map[LAYOUT_PATHS[2]]||"";
+    if(!layoutB && !settingsB && !foldersB) return;
+    const raw=[layoutB,settingsB,foldersB].join("|");
+    if(raw===state.layoutRaw) return;
+    applyLayoutOrder(layoutB,settingsB,foldersB);
+    renderRows();
+    if(state.sel) renderStrip();
+    msg("已同步桌面布局与页码顺序");
+  });
+}
 function startLayoutWatch(){
   if(state.layoutTimer) clearInterval(state.layoutTimer);
+  layoutAsyncBusy=false;
   state.layoutTimer=setInterval(()=>{
-    if(!state.m) return;
-    try{
-      if(reloadLayoutFromFtp()){
-        renderRows();
-        if(state.sel) renderStrip();
-        msg("已同步桌面布局与页码顺序");
-      }
-    }catch(e){}
-  },4000);
+    if(!state.m || state.writing || document.hidden) return;
+    reloadLayoutFromFtpAsync();
+  },5000);
 }
 
 function pageTag(tid){ const p=state.pageInfo && state.pageInfo[tid]; return p?("第"+p+"页 · "):""; }
@@ -426,10 +593,17 @@ function parsePageOrder(layoutB64, settingsB64, foldersB64){
 }
 function renderRows(){
   const f=$("filter").value.trim().toLowerCase();
-  const vis=state.apps.filter(a=>!f||a[1].toLowerCase().indexOf(f)>=0);
+  const vis=state.apps.filter(a=>!f||a[1].toLowerCase().includes(f)||a[0].toLowerCase().includes(f));
+  $("count").textContent=state.m ? vis.length+" 款" : "";
   state.visible=vis;
+  if(thumbIO)thumbIO.disconnect();
   const list=$("list"); list.innerHTML="";
-  if(!state.m){ list.innerHTML='<div class="empty">尚未连接 Switch<br>点右上角“未连接”填写 IP，连接 FTP 后开始</div>'; return; }
+  if(!state.m){list.innerHTML=`<div class="welcome">
+    <svg viewBox="0 0 260 156" aria-hidden="true"><defs><linearGradient id="sky" x2=".2" y2="1"><stop stop-color="#655ec2"/><stop offset="1" stop-color="#f1b4ad"/></linearGradient><clipPath id="scene"><rect x="43" y="30" width="174" height="103" rx="14"/></clipPath></defs>
+    <rect x="49" y="22" width="171" height="103" rx="14" fill="#403e79" transform="rotate(10 130 82)"/><rect x="37" y="24" width="171" height="103" rx="14" fill="#275a65" transform="rotate(-10 130 82)"/>
+    <g clip-path="url(#scene)"><path fill="url(#sky)" d="M43 30h174v103H43z"/><circle cx="164" cy="72" r="22" fill="#ffdfa4"/><path fill="#5a589d" d="M43 81l36-20 51 40 24-10 63 13v30H43Z"/><path fill="#307482" d="M43 101l27-14 44 14 33-2 70-30v65H43Z"/><path fill="#153548" d="M43 93q79 37 174-2v43H43Z"/><path fill="#74e7c3" d="M43 115q80 18 174-7v26H43Z"/></g>
+    <path fill="#b3aaff" d="M228 13l3 8 8 3-8 3-3 8-3-8-8-3 8-3zM28 106l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></svg>
+    <h2>连接你的 Switch</h2>在主机上开启 FTP，手机和主机<br>连接同一 Wi-Fi 后即可管理图片。<br><button class="btn primary" onclick="openSettings()">连接主机</button></div>`;return;}
   if(!vis.length){ list.innerHTML='<div class="empty">没有匹配的游戏</div>'; return; }
   const groups=[]; const gmap={};
   vis.forEach(item=>{
@@ -438,7 +612,7 @@ function renderRows(){
     gmap[pg].push(item);
   });
   groups.forEach(pg=>{
-    const items=gmap[pg]; const collapsed=state.collapsedPages ? !!state.collapsedPages[pg] : true;
+    const items=gmap[pg]; const collapsed=f ? false : state.collapsedPages ? !!state.collapsedPages[pg] : true;
     const hdr=document.createElement("div"); hdr.className="pageHeader";
     const ar=document.createElement("span"); ar.className="phArrow"; ar.textContent=collapsed?"▸":"▾";
     const ti=document.createElement("span"); ti.className="phTitle"; ti.textContent=(pg?("第 "+pg+" 页"):"未放置");
@@ -461,8 +635,8 @@ function renderRows(){
         if(ks.indexOf(k)>=0){
           c.classList.add("has"); c.textContent="";
           const cached=state.thumbCache[tid+"_"+k];
-          if(cached){ const img=document.createElement("img"); img.src=cached; c.appendChild(img); }
-          else queueThumb(tid,k);
+          if(cached!==undefined){ if(cached){ const img=document.createElement("img"); img.src=cached; c.appendChild(img); } }
+          else observeThumbCell(c,tid,k);
         }
         th.appendChild(c);
       });
@@ -473,33 +647,76 @@ function renderRows(){
   });
 }
 
+let thumbIO=null;
+function applyThumbToCells(key,url){
+  document.querySelectorAll('[data-cell="'+key+'"]').forEach(c=>{
+    c.innerHTML=""; c.classList.add("has");
+    if(url){ const img=document.createElement("img"); img.src=url; c.appendChild(img); }
+  });
+  document.querySelectorAll('[data-strip-key="'+key+'"]').forEach(box=>{
+    box.textContent="";
+    if(url){ const img=document.createElement("img"); img.src=url; box.appendChild(img); }
+  });
+}
+function observeThumbCell(cell,tid,k){
+  cell.dataset.tid=tid; cell.dataset.kind=k;
+  if(!("IntersectionObserver" in window)){ queueThumb(tid,k); return; }
+  if(!thumbIO){
+    thumbIO=new IntersectionObserver((entries)=>{
+      for(const en of entries){
+        if(en.isIntersecting){
+          const el=en.target;
+          try{ thumbIO.unobserve(el); }catch(_){}
+          const t=el.dataset.tid, kk=el.dataset.kind;
+          if(t&&kk) queueThumb(t,kk);
+        }
+      }
+    }, {root:null, rootMargin:"320px"});
+  }
+  thumbIO.observe(cell);
+}
 function queueThumb(tid,k){
   const key=tid+"_"+k;
-  if(state.thumbCache[key]||state.thumbPending[key]) return;
-  state.thumbPending[key]=true; state.thumbQueue.push([tid,k]); pumpThumbs();
+  if(state.thumbCache[key]!==undefined || state.thumbPending[key]) return;
+  state.thumbPending[key]=true;
+  try{
+    const c=SU.thumbCacheGet(key);
+    if(c && c.length>8){ state.thumbCache[key]="data:image/jpeg;base64,"+c; delete state.thumbPending[key]; applyThumbToCells(key,state.thumbCache[key]); return; }
+  }catch(e){}
+  state.thumbQueue.push([tid,k]); pumpThumbs();
 }
 function pumpThumbs(){
-  if(state.thumbRunning || !state.thumbQueue.length) return;
-  state.thumbRunning=true; const [tid,k]=state.thumbQueue.shift();
-  setTimeout(()=>{
-    const key=tid+"_"+k;
-    try{
-      const b64=jcall(SU.ftpReadBase64(BASE+tid+"/"+FILES[k]));
-      const url=b64ToDataUrl(b64); state.thumbCache[key]=url;
-      document.querySelectorAll('[data-cell="'+key+'"]').forEach(c=>{ c.innerHTML=""; c.classList.add("has"); const img=document.createElement("img"); img.src=url; c.appendChild(img); });
-    }catch(e){ state.thumbCache[key]=""; }
-    delete state.thumbPending[key]; state.thumbRunning=false; pumpThumbs();
-  },0);
+  while((state.ftpThumbInFlight||0) < 2 && state.thumbQueue.length){
+    const [tid,k]=state.thumbQueue.shift(); const key=tid+"_"+k;
+    if(state.thumbCache[key]!==undefined){ delete state.thumbPending[key]; continue; }
+    state.ftpThumbInFlight=(state.ftpThumbInFlight||0)+1;
+    try{ SU.fetchFtpThumbAsync(state.ftpThumbToken, key, BASE+tid+"/"+FILES[k], 160); }
+    catch(e){ state.ftpThumbInFlight=Math.max(0,(state.ftpThumbInFlight||0)-1); delete state.thumbPending[key]; }
+  }
 }
+window.onFtpThumb=function(tok,key,b64){
+  if(tok!==state.ftpThumbToken) return;
+  state.ftpThumbInFlight=Math.max(0,(state.ftpThumbInFlight||0)-1);
+  if(b64){
+    state.thumbCache[key]="data:image/jpeg;base64,"+b64;
+    try{ SU.thumbCachePut(key,b64); }catch(e){}
+    applyThumbToCells(key,state.thumbCache[key]);
+  } else {
+    state.thumbCache[key]="";
+    applyThumbToCells(key,"");
+  }
+  delete state.thumbPending[key];
+  pumpThumbs();
+};
 
-function existingKinds(tid){
-  let resp; try{ resp=jcall(SU.ftpList(BASE+tid)); }catch(e){ return state.existing[tid]||[]; }
+async function existingKinds(tid){
+  let resp; try{ resp=await readAsync("list",BASE+tid); }catch(e){ return state.existing[tid]||[]; }
   let entries=[]; try{ entries=JSON.parse(resp); }catch(e){}
   const names={}; entries.forEach(e=>names[e.name]=e);
   const ks=new Set(); KIND_ORDER.forEach(k=>{ if(names[FILES[k]]) ks.add(k); });
   if(ks.size===0 && names["metadata.json"]){
     try{
-      const b64=jcall(SU.ftpReadBase64(BASE+tid+"/metadata.json"));
+      const b64=await readAsync("read",BASE+tid+"/metadata.json");
       const meta=JSON.parse(bytesToStr(b64bytes(b64)));
       Object.keys(FLAGS).forEach(k=>{ if(meta[FLAGS[k][0]]) ks.add(k); });
     }catch(e){}
@@ -509,11 +726,43 @@ function existingKinds(tid){
 
 function scanExisting(){
   if(!state.m) return;
-  try{ reloadLayoutFromFtp(); }catch(e){}
+  reloadLayoutFromFtpAsync();
   state.scanGen++; const g=state.scanGen; progBusy("正在扫描已修改图片");
+  state.ftpThumbToken="tb"+Date.now()+"_"+Math.random().toString(36).slice(2);
+  state.ftpThumbInFlight=0; state.thumbQueue=[]; state.thumbPending={};
   setTimeout(async()=>{
+    let rec=null;
+    try{ rec=JSON.parse(await readAsync("tree",BASE)); }catch(e){ rec=null; }
+    if(rec){
+      if(g!==state.scanGen) return;
+      const entries={};
+      rec.forEach(e=>{
+        const nm=String(e.name||"").replace(/\\/g,"/").replace(/^\/+|\/+$/g,"");
+        const parts=nm.split("/").filter(Boolean);
+        if(!parts.length) return;
+        if(parts.length===1){
+          const tid=parts[0].toUpperCase();
+          if(/^[0-9A-F]{16}$/.test(tid)) entries[tid]=entries[tid]||[];
+          return;
+        }
+        if(e.dir) return;
+        const tid=parts[parts.length-2].toUpperCase();
+        if(!/^[0-9A-F]{16}$/.test(tid)) return;
+        const fn=parts[parts.length-1];
+        entries[tid]=entries[tid]||[];
+        for(const k in FILES){ if(FILES[k]===fn && entries[tid].indexOf(k)<0) entries[tid].push(k); }
+      });
+      const out={}; Object.keys(entries).forEach(t=>{ out[t]=KIND_ORDER.filter(k=>entries[t].indexOf(k)>=0); });
+      state.existing=out;
+      const found=Object.keys(out).filter(t=>out[t].length).length;
+      renderRows();
+      if(state.sel) renderStrip();
+      progDone("扫描完成："+found+" 个游戏已修改");
+      msg("已连接："+state.apps.length+" 个游戏，"+found+" 个有已修改图片");
+      return;
+    }
     let dirs;
-    try{ dirs=JSON.parse(jcall(SU.ftpList(BASE))); }
+    try{ dirs=JSON.parse(await readAsync("list",BASE)); }
     catch(e){ if(g===state.scanGen){ err("读取已修改列表失败: "+e.message); progIdle(); } return; }
     if(g!==state.scanGen) return;
     const tids=[]; dirs.forEach(e=>{ const nm=String(e.name||"").toUpperCase(); if(nm.length===16 && /^[0-9A-F]+$/.test(nm)) tids.push(nm); });
@@ -527,7 +776,7 @@ function scanExisting(){
       // Cooperative interleave (no pause): row thumbnails and user actions run
       // between scan iterations while the scan keeps going.
       await new Promise(r=>setTimeout(r,10));
-      const ks=existingKinds(t); state.existing[t]=ks; done++; if(ks.length) found++;
+      const ks=await existingKinds(t); if(g!==state.scanGen) return; state.existing[t]=ks; done++; if(ks.length) found++;
       updateRow(t); if(state.sel===t) renderStrip();
       progDet(done,tids.length,"扫描已修改");
     }
@@ -549,14 +798,15 @@ function updateRow(tid){
     if(ks.indexOf(k)>=0){
       c.classList.add("has"); c.textContent="";
       const cached=state.thumbCache[tid+"_"+k];
-      if(cached){ const img=document.createElement("img"); img.src=cached; c.appendChild(img); }
-      else queueThumb(tid,k);
+      if(cached!==undefined){ if(cached){ const img=document.createElement("img"); img.src=cached; c.appendChild(img); } }
+      else observeThumbCell(c,tid,k);
     }
     th.appendChild(c);
   });
 }
 
 function selectGame(tid){
+  stopGallery(); if(isGlobalKind(state.kind)) state.kind="icon";
   const item=state.apps.find(a=>a[0]===tid); if(!item) return;
   state.themeMode=false; $("stripWrap").style.display=""; $("gameTitle").style.display=""; setupKinds();
   state.sel=tid; state.selname=item[1];
@@ -567,24 +817,52 @@ function selectGame(tid){
   state.artTid=null; state.gid=0; state.gname=""; state.cands=[]; state.selcand=null;
   $("grid").innerHTML=""; $("match").innerHTML=""; $("query").value="";
   renderStrip(); progIdle();
-  setTimeout(()=>{
+  setTimeout(async()=>{
     if(gen!==state.appGen || state.sel!==tid) return;
-    let en="",nm="";
+    const metaPath="config/SwitchU/control_cache/"+tid+".meta";
+    const metadataPath=BASE+tid+"/metadata.json";
+    const files=await readFtpFilesAsync([metaPath, metadataPath]);
+    if(gen!==state.appGen || state.sel!==tid) return;
+    let en="",nm="",savedQ="";
     try{
-      const b64=jcall(SU.ftpReadBase64("config/SwitchU/control_cache/"+tid+".meta"));
-      const u=b64bytes(b64);
-      if(u.length>625+0x201){
-        const dec=new TextDecoder("utf-8");
-        en=dec.decode(u.subarray(625,625+0x201)).split("\0")[0].trim();
-        nm=dec.decode(u.subarray(112,112+0x201)).split("\0")[0].trim();
+      const b64=files[metaPath];
+      if(b64){
+        const u=b64bytes(b64);
+        if(u.length>625+0x201){
+          const dec=new TextDecoder("utf-8");
+          en=dec.decode(u.subarray(625,625+0x201)).split("\0")[0].trim();
+          nm=dec.decode(u.subarray(112,112+0x201)).split("\0")[0].trim();
+        }
       }
     }catch(e){}
-    const ks=existingKinds(tid); state.existing[tid]=ks;
+    try{
+      const mb64=files[metadataPath];
+      if(mb64){
+        const meta=JSON.parse(bytesToStr(b64bytes(mb64)));
+        if(meta && typeof meta.searchQuery==="string"){
+          const q=meta.searchQuery.trim();
+          if(q && (meta.searchQueryManual || meta.manualSearchQuery || isPureEnglishName(q))) savedQ=q;
+        }
+      }
+    }catch(e){}
+    const ks=state.existing[tid]!==undefined ? state.existing[tid] : await existingKinds(tid); if(gen!==state.appGen) return; state.existing[tid]=ks;
     updateRow(tid); if(state.sel===tid) renderStrip();
     if(gen!==state.appGen || state.sel!==tid) return;
-    const q=en||state.selname; $("query").value=q;
-    if(en) $("gameTitle").textContent=state.selname+"  ("+en+")";
-    startSearch(tid, gen);
+    const display=state.selname;
+    const shownEn=(en && en!==display && isPureEnglishName(en)) ? en : (isPureEnglishName(display) ? "" : en);
+    const applyQuery=(q, labelEn)=>{
+      if(gen!==state.appGen || state.sel!==tid) return;
+      $("query").value=q;
+      state.queryManual=false;
+      if(labelEn) $("gameTitle").textContent=display+"  ("+labelEn+")";
+      startSearch(tid, gen);
+    };
+    if(savedQ){
+      applyQuery(savedQ, shownEn);
+    } else {
+      const q = en || display;
+      applyQuery(q, (en && en!==display) ? en : "");
+    }
   },10);
 }
 
@@ -606,37 +884,42 @@ function renderStrip(){
   if(!state.m || !Object.keys(slots).length) return;
   state.stripGen++; const gen=state.stripGen;
   const keys=Object.keys(slots);
-  const next=(i)=>{
-    if(gen!==state.stripGen || state.sel!==tid || i>=keys.length) return;
-    const k=keys[i];
-    setTimeout(()=>{
-      if(gen!==state.stripGen || state.sel!==tid) return;
-      try{
-        const b64=jcall(SU.ftpReadBase64(BASE+tid+"/"+FILES[k]));
-        const url=b64ToDataUrl(b64); state.thumbCache[tid+"_"+k]=url;
-        document.querySelectorAll('[data-cell="'+tid+'_'+k+'"]').forEach(c=>{ c.innerHTML=""; c.classList.add("has"); const img=document.createElement("img"); img.src=url; c.appendChild(img); });
-        const box=slots[k]; if(box){ box.textContent=""; const img=document.createElement("img"); img.src=url; box.appendChild(img); }
-      }catch(e){ const box=slots[k]; if(box) box.textContent="读取失败"; }
-      next(i+1);
-    },0);
-  };
-  next(0);
+  keys.forEach(k=>{
+    const key=tid+"_"+k;
+    const box=slots[k];
+    if(box) box.dataset.stripKey=key;
+    const cached=state.thumbCache[key];
+    if(cached){ if(box){ box.textContent=""; const img=document.createElement("img"); img.src=cached; box.appendChild(img); } return; }
+    if(box) box.textContent="加载中…";
+    queueThumb(tid,k);
+  });
 }
 
 function searchClick(){
   if(!state.m){ err("请先连接 Switch"); return; }
   if(!state.sel && !isGlobalKind(state.kind)){ msg("请先选择游戏"); return; }
+  if(state.queryManual && state.sel && state.sel!=="GLOBAL" && !isGlobalKind(state.kind)){
+    const q=$("query").value.trim();
+    if(q){ try{ jcall(SU.saveSearchQuery(state.sel, q)); state.queryManual=false; }catch(e){} }
+  }
   state.appGen++; startSearch(state.sel||"GLOBAL", state.appGen);
 }
+(function bindQueryEvents(){
+  const q=$("query");
+  if(!q) return;
+  q.addEventListener("input", ()=>{ state.queryManual=true; });
+  q.addEventListener("change", ()=>{ saveManualQuery(); });
+  q.addEventListener("keydown", (ev)=>{ if(ev.key==="Enter"){ ev.preventDefault(); saveManualQuery(); searchClick(); } });
+})();
 function startSearch(tid, gen){
   const q=$("query").value.trim(); if(!q) return;
   if(isGlobalKind(state.kind)) tid="GLOBAL";
   const key=keyVal(); if(!key){ err("请先在右上角设置里填写 SteamGridDB API Key"); return; }
-  state.searchGen++; const sg=state.searchGen;
+  stopGallery(); state.searchGen++; const sg=state.searchGen;
   progBusy("搜索中");
-  setTimeout(()=>{
+  setTimeout(async()=>{
     let data;
-    try{ data=httpJson(API+"/search/autocomplete/"+encodeURIComponent(q), key).data||[]; }
+    try{ data=(await httpJson(API+"/search/autocomplete/"+encodeURIComponent(q), key)).data||[]; }
     catch(e){ if(sg===state.searchGen && gen===state.appGen && (state.sel||'GLOBAL')===tid){ err("搜索失败: "+e.message); progIdle(); } return; }
     if(sg!==state.searchGen || gen!==state.appGen || (state.sel||'GLOBAL')!==tid) return;
     state.matches=data.filter(g=>g.id).map(g=>[g.name,g.id]);
@@ -657,6 +940,7 @@ function loadArt(gid,gname,key,tid,gen){
   if(!key){ err("请先填写 SteamGridDB API Key"); return; }
   if(isGlobalKind(state.kind)) tid="GLOBAL";
   if(!tid) return;
+  stopGallery();
   const kind=state.kind; const ck=tid+"_"+kind+"_"+gid;
   state.gid=gid; state.gname=gname; state.artTid=tid;
   if(state.candsCache[ck]){ state.cands=state.candsCache[ck]; renderArt(state.candsCache[ck]); return; }
@@ -670,7 +954,7 @@ function loadArt(gid,gname,key,tid,gen){
       const fetchEp = async (ep) => {
         let out=[]; let page=0;
         while(page<40){
-          const j=httpJson(API+"/"+ep+"/game/"+gid+"?nsfw=false&humor=false&types=static,animated&page="+page, key);
+          const j=await httpJson(API+"/"+ep+"/game/"+gid+"?nsfw=false&humor=false&types=static,animated&page="+page, key);
           const arr=j.data||[];
           if(!arr.length) break;
           out=out.concat(arr);
@@ -709,7 +993,7 @@ function loadArt(gid,gname,key,tid,gen){
 
 function makeTile(c, displayIndex){
   const tile=document.createElement("div"); tile.className="tile"; tile.dataset.idx=displayIndex;
-  const img=new Image();
+  const img=new Image(); img.loading="lazy"; img.decoding="async";
   img.onerror=()=>{ tile.innerHTML='<div class="err">加载失败</div>'; const cp=document.createElement("div"); cp.className="cap"; cp.textContent=c.w+"×"+c.h; tile.appendChild(cp); };
   img.src=state.thumbData[c.thumb||c.url]; tile.appendChild(img);
   const cap=document.createElement("div"); cap.className="cap"; cap.textContent=c.w+"×"+c.h; tile.appendChild(cap);
@@ -721,9 +1005,13 @@ function makeTile(c, displayIndex){
 }
 
 window.onThumbResult = function(token, url, b64){
-  const val = b64 ? b64ToDataUrl(b64) : null;
-  state.thumbData[url] = val;
   if(token !== state.activeThumbToken) return;
+  const val = b64 ? b64ToDataUrl(b64) : null;
+  if(val){
+    state.thumbData[url]=val;
+    const keys=Object.keys(state.thumbData);
+    if(keys.length>144) delete state.thumbData[keys[0]];
+  }
   const job = state.thumbMap[token];
   if(!job) return;
   const list = job.byUrl[url] || [];
@@ -739,10 +1027,18 @@ window.onThumbResult = function(token, url, b64){
   if(job.total>0) progDet(job.done, job.total, "下载预览");
 };
 window.onThumbsDone = function(token){
+  if(state.thumbMap[token]) state.thumbMap[token].loading=false;
   if(token !== state.activeThumbToken) return;
   const job = state.thumbMap[token];
   if(!job) return;
-  if(job.shown>0){ msg(job.shown+" 张可用图片（无上限）"); progDone("预览加载完成"); }
+  if(job.pending.length){
+    $("more").hidden=false;
+    $("more").textContent="加载更多 · 还剩 "+job.pending.length+" 张";
+    progDone("已加载 "+job.shown+" 张");
+    if(job.grid.scrollHeight<=$("gridWrap").clientHeight+80) requestAnimationFrame(()=>moreArt(token));
+    return;
+  }
+  if(job.shown>0){ msg(job.shown+" 张可用图片"); progDone("预览加载完成"); }
   else { progIdle(); msg("图片均已下架或无法加载"); }
   delete state.thumbMap[token];
 };
@@ -775,19 +1071,35 @@ function renderArt(cands){
     return;
   }
   progDet(0, pending.length, "下载预览");
-  try { SU.fetchThumbsAsync(JSON.stringify(pending), token); }
-  catch(e){
-    pending.forEach(u=>{ state.thumbData[u]=null; });
-    onThumbsDone(token);
-  }
+  job.pending=pending; moreArt(token);
+}
+function moreArt(token=state.activeThumbToken){
+  const job=state.thumbMap[token];
+  if(!job || !job.pending || !job.pending.length || job.loading) return;
+  job.loading=true; $("more").hidden=true;
+  try{SU.fetchThumbsAsync(JSON.stringify(job.pending.splice(0,24)),token);}
+  catch(e){job.loading=false;err("加载预览失败");progIdle();}
+}
+$("gridWrap").addEventListener("scroll",()=>{
+  const w=$("gridWrap"); if(w.scrollHeight-w.scrollTop-w.clientHeight<320)moreArt();
+},{passive:true});
+function scheduleRows(){
+  clearTimeout(state.filterTimer); state.filterTimer=setTimeout(renderRows,95);
 }
 
+async function transfer(args,data=""){
+  if(state.writing) throw new Error("请等当前传输完成");
+  state.writing=true; document.body.classList.add("writing");
+  try { return await readAsync("write",JSON.stringify(args),data); }
+  finally {state.writing=false;document.body.classList.remove("writing");}
+}
 function applyGlobalSelected(){
   if(!state.m || !state.selcand){ msg("先连接并选择图片"); return; }
   const kind=state.kind; const lbl=(THEME_SLOTS.find(x=>x[1]===kind)||["壁纸/锁屏"])[0];
   msg("正在应用"+lbl+"..."); progBusy("应用"+lbl);
-  setTimeout(()=>{
-    try{ jcall(SU.applyGlobal(kind, state.selcand.url, "", keyVal())); }
+  const imageUrl=state.selcand.url;
+  setTimeout(async()=>{
+    try{ await transfer(["applyGlobal",kind,imageUrl,keyVal()]); }
     catch(e){ err("应用失败: "+e.message); progIdle(); try{ alert("应用失败: "+e.message); }catch(_){}
       setTimeout(()=>{ try{ jcall(SU.ftpConnect($("host").value.trim(), $("port").value.trim())); state.m=true; }catch(_){} },20); return; }
     msg(lbl+"已应用并生效"); progDone("已应用 "+lbl);
@@ -805,34 +1117,62 @@ function applyOther(){
 }
 function applyKind(target){
   if(!state.m || !state.sel || !state.selcand){ msg("先连接并选择游戏和图片"); return; }
+  saveManualQuery();
   const key=keyVal(); if(!key){ err("请先填写 SteamGridDB API Key"); return; }
   const tid=state.sel, title=state.selname, c=state.selcand, gid=state.gid, gname=state.gname, query=$("query").value.trim();
   const lbl=KIND_LABEL[target]||target;
   msg("正在应用为 "+lbl+"..."); progBusy("应用为 "+lbl);
-  setTimeout(()=>{
-    try{ jcall(SU.applyArt(tid,title,target,c.url,String(gid||0),gname,String(c.cid||0),query,key)); }
+  setTimeout(async()=>{
+    try{ await transfer(["applyArt",tid,title,target,c.url,String(gid||0),gname,String(c.cid||0),query,key]); }
     catch(e){ err("应用失败: "+e.message); progIdle(); try{ alert("应用失败: "+e.message); }catch(_){}
       setTimeout(()=>{ try{ jcall(SU.ftpConnect($("host").value.trim(), $("port").value.trim())); state.m=true; }catch(_){ } },20);
       return; }
     const ks=state.existing[tid]||[];
     if(ks.indexOf(target)<0) state.existing[tid]=KIND_ORDER.filter(k=>k===target||ks.indexOf(k)>=0);
-    delete state.thumbCache[tid+"_"+target];
+    delete state.thumbCache[tid+"_"+target]; try{ SU.thumbCacheDelete(tid+"_"+target); }catch(_){}
     updateRow(tid); renderStrip();
     msg("已应用为 "+lbl+"，已生效"); progDone("已应用 "+lbl);
     if(target!==state.kind) setKind(target,true);
   },20);
 }
 
+function deleteCurrentArt(){
+  if(!state.m){ err("请先连接 Switch"); return; }
+  const kind=state.kind;
+  const theme=(isGlobalKind(kind)||kind==="wallpaper"||kind==="lockscreen");
+  if(!theme && !state.sel){ msg("先连接并选择游戏"); return; }
+  const ts=THEME_SLOTS.find(x=>x[1]===kind);
+  const label=(kind==="custom"?"自定义":KIND_LABEL[kind]) || (ts?ts[0]:kind);
+  if(!confirm("删除当前选中的「"+label+"」图片？")) return;
+  const tid=theme?"GLOBAL":state.sel;
+  progBusy("删除 "+label);
+  setTimeout(async()=>{
+    try{ await transfer(["deleteArtwork",tid,kind]); }
+    catch(e){ err("删除失败: "+e.message); progIdle(); return; }
+    if(!theme){
+      const key=tid+"_"+kind;
+      delete state.thumbCache[key]; delete state.thumbPending[key];
+      try{ SU.thumbCacheDelete(key); }catch(_){}
+      state.existing[tid]=(state.existing[tid]||[]).filter(k=>k!==kind);
+      updateRow(tid); renderStrip();
+      try{ state.existing[tid]=await existingKinds(tid); updateRow(tid); if(state.sel===tid) renderStrip(); }catch(e){}
+    }
+    msg("已删除「"+label+"」"); progDone("已删除 "+label);
+  },10);
+}
+
 function applyLocalB64(b64){
   if(!state.m){ err("FTP 未连接，请先连接 Switch"); return; }
+  saveManualQuery();
   if(isGlobalKind(state.kind)){
     // Wallpaper / lockscreen mode works without a selected game.
   } else if(!state.sel){ msg("先连接并选择游戏"); return; }
   const target=$("target").value || state.kind;
   if(isGlobalKind(state.kind)){
     msg("正在应用本地图片为 "+((THEME_SLOTS.find(x=>x[1]===state.kind)||["壁纸/锁屏"])[0])+"..."); progBusy("应用本地图片");
-    setTimeout(()=>{
-      try{ jcall(SU.applyGlobal(state.kind, "", b64, keyVal())); msg("已应用本地图片"); progDone("应用完成"); }
+    const slot=state.kind;
+    setTimeout(async()=>{
+      try{ await transfer(["applyGlobal",slot,"",keyVal()],b64); msg("已应用本地图片"); progDone("应用完成"); }
       catch(e){ err("应用失败: "+e.message); progIdle(); try{ alert("应用失败: "+e.message); }catch(_){} }
     },10);
     return;
@@ -841,14 +1181,14 @@ function applyLocalB64(b64){
   const lbl=KIND_LABEL[target]||target;
   msg("正在应用本地图片为 "+lbl+"..."); progBusy("应用本地图片");
   const tid=state.sel, title=state.selname, query=$("query").value.trim();
-  setTimeout(()=>{
-    try{ jcall(SU.applyLocal(tid,title,target,b64,query)); }
+  setTimeout(async()=>{
+    try{ await transfer(["applyLocal",tid,title,target,query],b64); }
     catch(e){ err("应用失败: "+e.message); progIdle(); try{ alert("应用失败: "+e.message); }catch(_){}
       setTimeout(()=>{ try{ jcall(SU.ftpConnect($("host").value.trim(), $("port").value.trim())); state.m=true; startFtpStatusWatch(); }catch(_){ } },20);
       return; }
     const ks=state.existing[tid]||[];
     if(ks.indexOf(target)<0) state.existing[tid]=KIND_ORDER.filter(k=>k===target||ks.indexOf(k)>=0);
-    delete state.thumbCache[tid+"_"+target]; delete state.thumbPending[tid+"_"+target];
+    delete state.thumbCache[tid+"_"+target]; delete state.thumbPending[tid+"_"+target]; try{ SU.thumbCacheDelete(tid+"_"+target); }catch(_){}
     updateRow(tid); renderStrip();
     msg("本地图片已应用为 "+lbl); progDone("已应用 "+lbl);
     if(target!==state.kind) setKind(target,true);
@@ -869,6 +1209,19 @@ function onLocalFile(ev){
   rd.readAsArrayBuffer(f);
 }
 
+/* ---------- official system gallery picker ---------- */
+function openOfficialGallery(){
+  if(!state.m){ msg("请先连接 Switch"); openSettings(); return; }
+  try{ jcall(SU.openSystemGallery()); }
+  catch(e){ err("无法打开官方相册: "+e.message); }
+}
+window.onSystemImageResult = function(b64){
+  if(!b64){ msg("已取消选择"); progIdle(); return; }
+  const s=String(b64);
+  if(s.indexOf("ERR:")===0){ err("读取图片失败: "+s.slice(4)); progIdle(); return; }
+  applyLocalB64(s);
+};
+
 /* ---------- fast in-app local gallery (MediaStore) ---------- */
 const localPick = { images:[], cache:{}, queue:[], running:0, observer:null };
 function closeLocalPicker(){
@@ -886,17 +1239,18 @@ window.onGalleryPermission = function(ok){
   if(ok) openLocalPicker();
   else err("需要授予相册/图片读取权限");
 };
-function openLocalPicker(){
+async function openLocalPicker(){
+  const owner=state.appGen;
   if(!state.m){ msg("请先连接 Switch"); openSettings(); return; }
   let res;
-  try{ res=jcall(SU.listLocalImages()); }
+  try{ res=await readAsync("mediaList"); if(owner!==state.appGen) return; }
   catch(e){
     const m=String(e.message||e);
     if(m.indexOf("permission")>=0){ requestLocalGallery(); return; }
     err("读取本地图片失败: "+m); return;
   }
   let arr=[]; try{ arr=JSON.parse(res); }catch(_){}
-  localPick.images=arr; localPick.cache={}; localPick.queue=[]; localPick.running=0;
+  localPick.images=arr; localPick.cache={}; localPick.queue=[]; localPick.running=Math.max(0,localPick.running);
   if(localPick.observer){ try{ localPick.observer.disconnect(); }catch(_){} localPick.observer=null; }
   $("localMask").classList.add("open");
   $("localBarTitle").textContent="本地图片（"+arr.length+"）";
@@ -937,9 +1291,9 @@ function pumpLocalThumbs(){
   while(localPick.running<4 && localPick.queue.length){
     const job=localPick.queue.shift();
     localPick.running++;
-    setTimeout(()=>{
+    setTimeout(async()=>{
       try{
-        const b64=jcall(SU.localThumb(job.id, 180));
+        const b64=await readAsync("mediaThumb",job.id);
         const url="data:image/jpeg;base64,"+b64;
         localPick.cache[job.id]=url;
         if(job.el && job.el.isConnected) showLocalThumb(job.el, url, job.name);

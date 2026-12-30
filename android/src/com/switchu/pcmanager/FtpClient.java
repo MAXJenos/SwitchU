@@ -27,6 +27,7 @@ public class FtpClient implements Closeable {
     private String root = "";
     private String host = "";
     private int port = 5000;
+    private boolean thumbOk = true;
 
     private String readLine() throws IOException {
         StringBuilder sb = new StringBuilder();
@@ -54,14 +55,15 @@ public class FtpClient implements Closeable {
         return resp();
     }
 
-    public void connect(String host, int port) throws IOException {
+    public synchronized void connect(String host, int port) throws IOException {
         closeQuiet();
         root = "";
         this.host = host;
         this.port = port;
         ctrl = new Socket();
-        ctrl.connect(new InetSocketAddress(host, port), 8000);
-        ctrl.setSoTimeout(20000);
+        ctrl.connect(new InetSocketAddress(host, port), 4000);
+        ctrl.setSoTimeout(60000);
+        try { ctrl.setKeepAlive(true); ctrl.setTcpNoDelay(true); } catch (Exception ignored) {}
         in = new BufferedReader(new InputStreamReader(ctrl.getInputStream(), "UTF-8"));
         out = new BufferedWriter(new OutputStreamWriter(ctrl.getOutputStream(), "UTF-8"));
         String g = resp();
@@ -83,20 +85,30 @@ public class FtpClient implements Closeable {
         }
     }
 
-    public void reconnect() throws IOException {
+    public synchronized void reconnect() throws IOException {
         String h = host;
         int p = port;
-        closeQuiet();
-        connect(h, p);
+        IOException last = null;
+        for (int i = 0; i < 2; i++) {
+            closeQuiet();
+            try {
+                connect(h, p);
+                return;
+            } catch (IOException e) {
+                last = e;
+                try { Thread.sleep(250L * (i + 1)); } catch (InterruptedException ignored) {}
+            }
+        }
+        throw last != null ? last : new IOException("reconnect failed");
     }
 
     /** Cheap liveliness probe used by the UI connection chip. */
-    public boolean isAlive() {
+    public synchronized boolean isAlive() {
         if (ctrl == null || ctrl.isClosed() || !ctrl.isConnected() || out == null)
             return false;
         try {
             int oldTimeout = ctrl.getSoTimeout();
-            ctrl.setSoTimeout(700);
+            ctrl.setSoTimeout(1500);
             String r = cmd("NOOP");
             try { ctrl.setSoTimeout(oldTimeout); } catch (Exception ignored) {}
             return r != null && r.startsWith("2");
@@ -125,12 +137,13 @@ public class FtpClient implements Closeable {
         // or another interface in the PASV reply (Python ftplib does the same
         // by default). This is the reliable route for LAN / portable hotspots.
         Socket d = new Socket();
-        d.connect(new InetSocketAddress(host, port), 8000);
-        d.setSoTimeout(30000);
+        d.connect(new InetSocketAddress(host, port), 4000);
+        d.setSoTimeout(60000);
+        try { d.setKeepAlive(true); d.setTcpNoDelay(true); } catch (Exception ignored) {}
         return d;
     }
 
-    public ArrayList<Entry> listRaw(String arg) throws IOException {
+    public synchronized ArrayList<Entry> listRaw(String arg) throws IOException {
         try { cmd("TYPE A"); } catch (Exception ignored) {}
         Socket d = openData();
         String r = cmd("LIST " + arg);
@@ -160,7 +173,7 @@ public class FtpClient implements Closeable {
         return res;
     }
 
-    public ArrayList<Entry> list(String path) throws IOException {
+    public synchronized ArrayList<Entry> list(String path) throws IOException {
         try {
             return listRaw(pFor(path));
         } catch (IOException e) {
@@ -169,18 +182,33 @@ public class FtpClient implements Closeable {
         }
     }
 
-    public byte[] retr(String path) throws IOException {
+    public synchronized ArrayList<Entry> listRecursive(String path) throws IOException {
+        try {
+            return listRaw("-R " + pFor(path));
+        } catch (IOException e) {
+            reconnect();
+            return listRaw("-R " + pFor(path));
+        }
+    }
+
+    public synchronized byte[] retr(String path) throws IOException {
         try {
             return retrOnce(path);
         } catch (IOException e) {
+            String m = e.getMessage();
+            if (m != null && m.startsWith("550")) throw e;
             reconnect();
             return retrOnce(path);
         }
     }
 
     private byte[] retrOnce(String path) throws IOException {
+        return retrCommandOnce("RETR " + pFor(path));
+    }
+
+    private byte[] retrCommandOnce(String command) throws IOException {
         Socket d = openData();
-        String r = cmd("RETR " + pFor(path));
+        String r = cmd(command);
         if (!r.startsWith("150") && !r.startsWith("125")) {
             try { d.close(); } catch (Exception ignored) {}
             throw new IOException(r);
@@ -197,7 +225,25 @@ public class FtpClient implements Closeable {
         return bos.toByteArray();
     }
 
-    public void ensureDirs(String dir) {
+    public synchronized byte[] retrThumb(String path, int size) throws IOException {
+        if (thumbOk) {
+            try {
+                return retrCommandOnce("THUMB " + Math.max(32, Math.min(512, size)) + " " + pFor(path));
+            } catch (IOException e) {
+                String m = e.getMessage();
+                if (m != null && (m.startsWith("500") || m.startsWith("502") || m.startsWith("504"))) {
+                    thumbOk = false;
+                } else if (m != null && m.startsWith("550")) {
+                    throw e;
+                } else {
+                    try { reconnect(); } catch (Exception ignored) {}
+                }
+            }
+        }
+        return retr(path);
+    }
+
+    public synchronized void ensureDirs(String dir) {
         String cur = "";
         String[] parts = dir.split("/");
         for (String part : parts) {
@@ -207,7 +253,7 @@ public class FtpClient implements Closeable {
         }
     }
 
-    public void stor(String path, byte[] data) throws IOException {
+    public synchronized void stor(String path, byte[] data) throws IOException {
         try {
             storBytesOnce(path, data);
         } catch (IOException e) {
@@ -234,7 +280,7 @@ public class FtpClient implements Closeable {
         if (!fin.startsWith("226") && !fin.startsWith("250")) throw new IOException(fin);
     }
 
-    public void stor(String path, InputStream in) throws IOException {
+    public synchronized void stor(String path, InputStream in) throws IOException {
         int idx = path.lastIndexOf('/');
         if (idx > 0) ensureDirs(path.substring(0, idx));
         Socket d = openData();
@@ -257,7 +303,7 @@ public class FtpClient implements Closeable {
         if (!fin.startsWith("226") && !fin.startsWith("250")) throw new IOException(fin);
     }
 
-    public void dele(String path) throws IOException {
+    public synchronized void dele(String path) throws IOException {
         try {
             deleOnce(path);
         } catch (IOException e) {
@@ -279,7 +325,7 @@ public class FtpClient implements Closeable {
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
         try { if (out != null) { out.write("QUIT\r\n"); out.flush(); } } catch (Exception ignored) {}
         closeQuiet();
     }

@@ -1,7 +1,13 @@
 # -*- coding: utf-8 -*-
 import base64
+import struct
+import zlib
 import ftplib
+import hashlib
+import html
 import http.client
+import re
+import socket
 import ssl
 import io
 import json
@@ -12,6 +18,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import urllib.parse
 import urllib.request
 import tkinter as tk
@@ -22,6 +29,7 @@ HERE = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.
 CFG = os.path.join(HERE, "config.json")
 THUMB_DIR = os.path.join(HERE, "thumb-cache")
 API = "https://www.steamgriddb.com/api/v2"
+_META_LOCK = threading.Lock()
 KINDS = [("图标", "icon"), ("海报", "poster"), ("头图", "hero"), ("宽幅海报", "gridWide"), ("宽幅头图", "wideHero"), ("标志", "logo")]
 GLOBAL_KINDS = [("壁纸", "wallpaper"), ("锁屏", "lockscreen")]
 THEME_SLOTS = [("壁纸", "home_land", 1280, 720), ("锁屏", "lock_land", 1280, 720),
@@ -42,8 +50,8 @@ KIND_COL_W = 84
 LIST_THUMB = (78, 46)
 STRIP_THUMB = (104, 58)
 GRID_THUMB = (236, 140)
-BG = "#0b0e14"; PANEL = "#11151d"; CARD = "#171c26"; CARD2 = "#1d2430"; LINE = "#2a3242"
-TEXT = "#e8edf5"; MUTED = "#8a94a6"; ACC = "#4f8cff"; ACC2 = "#2f6fe4"; SELBG = "#1c2f4f"; ROWBG = "#141922"; HOVER = "#1b2230"
+BG = "#0c101b"; PANEL = "#141b2b"; CARD = "#182135"; CARD2 = "#202d44"; LINE = "#2c3951"
+TEXT = "#edf3ff"; MUTED = "#a2b1ca"; ACC = "#71dfc3"; ACC2 = "#52bca5"; SELBG = "#17403e"; ROWBG = "#141d30"; HOVER = "#233149"
 
 # ---------------------------------------------------------------------------
 # MTP bridge: one persistent PowerShell process using Shell.Application COM.
@@ -319,24 +327,34 @@ function Do-Get([string]$rel, [string]$local) {
   $destDir = Split-Path -Parent $local
   if (Test-Path -LiteralPath $local) { Remove-Item -LiteralPath $local -Force }
   $iname = Get-NameOf $item
-  $orig = Join-Path $destDir $iname
-  if (Test-Path -LiteralPath $orig) { Remove-Item -LiteralPath $orig -Force -ErrorAction SilentlyContinue }
-  $dest = $script:sh.NameSpace($destDir)
-  $dest.CopyHere($item, 0x614)
-  $done = $false
-  for ($t = 0; $t -lt 600 -and -not $done; $t++) {
-    if (Test-Path -LiteralPath $local) { $done = $true; break }
-    if (Test-Path -LiteralPath $orig) {
-      $s1 = -1; try { $s1 = (Get-Item -LiteralPath $orig).Length } catch {}
-      Start-Sleep -Milliseconds 120
-      $s2 = -1; try { $s2 = (Get-Item -LiteralPath $orig).Length } catch {}
-      if ($s1 -ge 0 -and $s1 -eq $s2) {
-        if ($orig -ne $local) { Move-Item -LiteralPath $orig -Destination $local -Force }
-        $done = $true; break
-      }
-    } else { Start-Sleep -Milliseconds 150 }
+  # Copy into a brand-new empty per-transfer folder. Shell CopyHere shows the
+  # Windows "Copy and Replace" confirmation whenever the destination filename
+  # already exists (a leftover icon.img/hero.img in %TEMP% from another reader
+  # or AV/indexer holding it open), even with FOF_NOCONFIRMATION on some builds.
+  $workDir = Join-Path $destDir ("switchu_mtp_get_" + [guid]::NewGuid().ToString("N"))
+  New-Item -ItemType Directory -Force -Path $workDir | Out-Null
+  try {
+    $orig = Join-Path $workDir $iname
+    $dest = $script:sh.NameSpace($workDir)
+    $dest.CopyHere($item, 0x614)
+    $done = $false
+    for ($t = 0; $t -lt 600 -and -not $done; $t++) {
+      if (Test-Path -LiteralPath $orig) {
+        $s1 = -1; try { $s1 = (Get-Item -LiteralPath $orig).Length } catch {}
+        Start-Sleep -Milliseconds 120
+        $s2 = -1; try { $s2 = (Get-Item -LiteralPath $orig).Length } catch {}
+        if ($s1 -ge 0 -and $s1 -eq $s2) {
+          try {
+            Move-Item -LiteralPath $orig -Destination $local -Force
+            $done = $true; break
+          } catch {}
+        }
+      } else { Start-Sleep -Milliseconds 150 }
+    }
+    if (-not (Test-Path -LiteralPath $local)) { throw ("Copy from MTP failed for " + $iname) }
+  } finally {
+    Remove-Item -Recurse -Force -LiteralPath $workDir -ErrorAction SilentlyContinue
   }
-  if (-not (Test-Path -LiteralPath $local)) { throw ("Copy from MTP failed for " + $iname) }
 }
 function Do-Put([string]$rel, [string]$local) {
   $parts = Split-PathParts $rel
@@ -497,13 +515,36 @@ while ($true) {
 
 
 def ensure_worker_script():
-    p = os.path.join(tempfile.gettempdir(), "switchu_mtp_worker.ps1")
+    # Write the worker atomically/versioned. The old code encoded as ASCII and
+    # silently failed once the script contained Chinese strings, leaving a
+    # stale worker in %TEMP% (with the old CopyHere replace dialog behavior).
     try:
-        if not (os.path.isfile(p) and open(p, "rb").read() == PS_WORKER.encode("ascii")):
-            with open(p, "wb") as f:
-                f.write(PS_WORKER.encode("ascii"))
+        data = PS_WORKER.encode("utf-8-sig")
     except Exception:
-        pass
+        data = PS_WORKER.encode("utf-8")
+    tag = hashlib.sha1(data).hexdigest()[:12]
+    p = os.path.join(tempfile.gettempdir(), "switchu_mtp_worker_%s.ps1" % tag)
+    try:
+        if not os.path.isfile(p) or os.path.getsize(p) != len(data):
+            tmp = p + ".tmp"
+            with open(tmp, "wb") as f:
+                f.write(data)
+            try:
+                os.replace(tmp, p)
+            except Exception:
+                if not os.path.isfile(p):
+                    with open(p, "wb") as f:
+                        f.write(data)
+                try:
+                    os.remove(tmp)
+                except Exception:
+                    pass
+    except Exception:
+        try:
+            with open(p, "wb") as f:
+                f.write(data)
+        except Exception:
+            pass
     return p
 
 
@@ -708,11 +749,27 @@ class Ftp:
         self.last_err = ""
         self.root = ""
         self.lock = threading.Lock()
+        self.closed = False
+        self._ka_stop = threading.Event()
         self._connect()
+        self._ka_thread = threading.Thread(target=self._keepalive_loop, daemon=True)
+        self._ka_thread.start()
 
     def _connect(self):
+        old = getattr(self, "f", None)
+        if old is not None:
+            try:
+                old.close()
+            except Exception:
+                pass
         self.f = ftplib.FTP()
-        self.f.connect(self.host, self.port, timeout=15)
+        self.f.connect(self.host, self.port, timeout=60)
+        try:
+            self.f.sock.settimeout(60)
+            self.f.sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+            self.f.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except Exception:
+            pass
         try:
             self.f.login(self.user, self.pw)
         except Exception:
@@ -727,20 +784,134 @@ class Ftp:
             except Exception:
                 pass
 
+    def _reconnect_retry(self):
+        last = None
+        for i in range(3):
+            try:
+                self._connect()
+                return
+            except Exception as e:
+                last = e
+                try:
+                    time.sleep(0.35 * (i + 1))
+                except Exception:
+                    pass
+        if last is not None:
+            raise last
+
+    def _keepalive_loop(self):
+        # RemoteServer closes idle control sessions; NOOP keeps this link alive
+        # and transparently reconnects after a Wi-Fi/Switch hiccup.
+        while not self._ka_stop.wait(18.0):
+            if self.closed:
+                return
+            if not self.lock.acquire(timeout=1.0):
+                continue
+            try:
+                if self.closed:
+                    return
+                try:
+                    self.f.voidcmd("NOOP")
+                except Exception:
+                    try:
+                        self._reconnect_retry()
+                    except Exception as e:
+                        self.last_err = str(e)
+            finally:
+                self.lock.release()
+
+    def close(self):
+        self.closed = True
+        self._ka_stop.set()
+        try:
+            if self.lock.acquire(timeout=2.0):
+                try:
+                    try:
+                        self.f.quit()
+                    except Exception:
+                        try:
+                            self.f.close()
+                        except Exception:
+                            pass
+                finally:
+                    self.lock.release()
+        except Exception:
+            pass
+
     def _p(self, p):
         return (self.root + "/" + p.lstrip("/")) if self.root else "/" + p.lstrip("/")
+
+    def ls_recursive(self, p):
+        """Single-roundtrip recursive LIST (falls back to None on old servers)."""
+        if getattr(self, "_ls_recursive_unsupported", False):
+            return None
+        with self.lock:
+            def go():
+                lines = []
+                self.f.retrlines("LIST -R " + self._p(p), lines.append)
+                out = []
+                for ln in lines:
+                    parts = ln.split(None, 8)
+                    if len(parts) < 9:
+                        continue
+                    name = parts[8].strip()
+                    if not name or name in (".", ".."):
+                        continue
+                    isdir = parts[0].startswith("d")
+                    try:
+                        sz = 0 if isdir else int(parts[4])
+                    except Exception:
+                        sz = 0
+                    out.append({"name": name, "dir": isdir, "size": sz})
+                return out
+            try:
+                return self._retry(go)
+            except Exception as e:
+                self.last_err = str(e)
+                self._ls_recursive_unsupported = True
+                return None
+
+    def read_thumb(self, p, size=160):
+        """Server-side JPEG thumbnail; falls back to full RETR for old servers."""
+        if getattr(self, "thumb_ok", True):
+            with self.lock:
+                def go():
+                    buf = bytearray()
+                    self.f.retrbinary("THUMB %d %s" % (int(size), self._p(p)), buf.extend)
+                    return bytes(buf)
+                try:
+                    return self._retry(go)
+                except Exception as e:
+                    msg = str(e)
+                    if msg.startswith("500") or msg.startswith("502") or msg.startswith("504"):
+                        self.thumb_ok = False
+                    elif msg.startswith("550"):
+                        return None
+                    else:
+                        self.last_err = msg
+        return self.read(p)
 
     def _retry(self, fn):
         try:
             return fn()
         except Exception as e:
             self.last_err = str(e)
+            if isinstance(e, ftplib.error_perm) and str(e).startswith(("550", "553", "501")):
+                raise
             try:
-                self._connect()
+                self._reconnect_retry()
             except Exception as e2:
                 self.last_err = str(e2)
                 raise
-            return fn()
+            try:
+                return fn()
+            except Exception as e3:
+                self.last_err = str(e3)
+                try:
+                    self._reconnect_retry()
+                except Exception:
+                    raise e3
+                return fn()
 
     def ls(self, p):
         with self.lock:
@@ -933,6 +1104,163 @@ def getbytes(url, t=120):
 _tls_local = threading.local()
 
 
+def _getjson_plain(url, timeout=8):
+    """Anonymous JSON GET (no SteamGridDB key) with short timeout."""
+    r = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "SwitchU-PC/5"})
+    with urllib.request.urlopen(r, timeout=timeout) as f:
+        return json.loads(f.read().decode("utf-8", "replace"))
+
+
+def is_pure_english_name(name):
+    """True for a usable English/Latin game title (rejects CJK/kana/hangul etc.)."""
+    s = (name or "").strip()
+    if not s:
+        return False
+    if re.fullmatch(r"[0-9A-Fa-f]{16}", s):
+        return False  # title-id fallback placeholder, not a game name
+    has_letter = False
+    for ch in s:
+        if ch.isascii():
+            if ch.isalpha():
+                has_letter = True
+            continue
+        if ch.isalpha():
+            try:
+                if not unicodedata.name(ch).startswith("LATIN"):
+                    return False
+            except Exception:
+                return False
+            has_letter = True
+            continue
+        if ch in "’‘“”–—・·":
+            continue
+        return False
+    return has_letter
+
+
+def _steam_store_english_name(term):
+    u = "https://store.steampowered.com/api/storesearch/?term=%s&l=english&cc=US" % urllib.parse.quote(term)
+    j = _getjson_plain(u, 8)
+    for it in j.get("items") or []:
+        nm = (it.get("name") or "").strip()
+        if is_pure_english_name(nm):
+            return nm
+    return ""
+
+
+def _sgdb_autocomplete_english_name(term, key):
+    if not key:
+        return ""
+    j = getjson(API + "/search/autocomplete/" + urllib.parse.quote(term), key)
+    for g in j.get("data") or []:
+        nm = (g.get("name") or "").strip()
+        if is_pure_english_name(nm):
+            return nm
+    return ""
+
+
+def _mymemory_english(term):
+    u = "https://api.mymemory.translated.net/get?q=%s&langpair=auto|en" % urllib.parse.quote(term)
+    j = _getjson_plain(u, 8)
+    txt = ((j.get("responseData") or {}).get("translatedText") or "").strip()
+    txt = html.unescape(txt)
+    return txt if is_pure_english_name(txt) else ""
+
+
+def resolve_official_english_name(title, en, key=""):
+    """Find the official English title online when local NACP English is missing/localized."""
+    terms = []
+    for t in (title, en):
+        t = (t or "").strip()
+        if t and t not in terms and not re.fullmatch(r"[0-9A-Fa-f]{16}", t):
+            terms.append(t)
+    for t in terms:
+        if is_pure_english_name(t):
+            return t
+    for t in terms:
+        for fn in (lambda q: _steam_store_english_name(q),
+                   lambda q: _sgdb_autocomplete_english_name(q, key)):
+            try:
+                nm = fn(t)
+                if nm:
+                    return nm
+            except Exception:
+                pass
+    for t in terms:
+        try:
+            tr = _mymemory_english(t)
+        except Exception:
+            tr = ""
+        if tr:
+            for fn in (lambda q: _steam_store_english_name(q),
+                       lambda q: _sgdb_autocomplete_english_name(q, key)):
+                try:
+                    nm = fn(tr)
+                    if nm:
+                        return nm
+                except Exception:
+                    pass
+            return tr
+    return (en or title or "").strip()
+
+
+def _meta_dir(tid):
+    return "config/SwitchU/steamgriddb/" + tid
+
+
+def read_saved_search_query(m, tid):
+    if m is None or not tid:
+        return ""
+    try:
+        b = m.read(_meta_dir(tid) + "/metadata.json")
+        if not b:
+            return ""
+        j = json.loads(b.decode("utf-8", "replace"))
+        if not isinstance(j, dict):
+            return ""
+        q = j.get("searchQuery")
+        q = q.strip() if isinstance(q, str) else ""
+        if not q:
+            return ""
+        manual = bool(j.get("searchQueryManual") or j.get("manualSearchQuery"))
+        return q if (manual or is_pure_english_name(q)) else ""
+    except Exception:
+        return ""
+
+
+def save_search_query(m, tid, query):
+    """Persist a manual search query so the next selection auto-searches with it."""
+    q = (query or "").strip()
+    if m is None or not tid or tid == "GLOBAL" or not q:
+        return False
+    try:
+        d = _meta_dir(tid)
+        with _META_LOCK:
+            raw = m.read(d + "/metadata.json")
+            meta = {}
+            if raw:
+                try:
+                    meta = json.loads(raw.decode("utf-8", "replace"))
+                except Exception:
+                    meta = {}
+            if not isinstance(meta, dict):
+                meta = {}
+            try:
+                meta.setdefault("titleId", int(tid, 16))
+            except Exception:
+                pass
+            meta["searchQuery"] = q
+            meta["searchQueryManual"] = True
+            try:
+                m.write(d + "/metadata.json", json.dumps(meta, indent=2).encode("utf-8"))
+            except Exception:
+                m.mkdir(d)
+                m.write(d + "/metadata.json", json.dumps(meta, indent=2).encode("utf-8"))
+        return True
+    except Exception:
+        return False
+
+
 def getbytes_fast(url, t=30):
     """Keep-alive HTTPS GET per worker thread: avoids a TLS handshake per thumbnail."""
     u = urllib.parse.urlsplit(url)
@@ -1010,6 +1338,42 @@ def parse_layout_sizes(data):
     return out
 
 
+def compact_png(data):
+    """Repack the same filtered PNG bytes. Keep all other chunks verbatim."""
+    if not data.startswith(b'\x89PNG\r\n\x1a\n') or len(data) > 12 << 20:
+        return data
+    first = end = None
+    parts = []
+    i = 8
+    try:
+        while i + 12 <= len(data):
+            n, kind = struct.unpack_from('>I4s', data, i)
+            after = i + n + 12
+            if after > len(data) or kind == b'acTL':
+                return data
+            if kind == b'IDAT':
+                if end is not None and i != end:
+                    return data
+                if zlib.crc32(data[i+4:after-4]) != struct.unpack_from('>I', data, after-4)[0]:
+                    return data
+                first, end = first or i, after
+                parts.append(data[i+8:after-4])
+            i = after
+        if not parts or i != len(data) or kind != b'IEND':
+            return data
+        decoder = zlib.decompressobj()
+        raw = decoder.decompress(b''.join(parts), 36 << 20)
+        if not decoder.eof or decoder.unused_data:
+            return data
+        packed = zlib.compress(raw, 9)
+        if len(packed) + 12 >= end - first:
+            return data
+        chunk = b'IDAT' + packed
+        return data[:first] + struct.pack('>I',len(packed)) + chunk + struct.pack('>I',zlib.crc32(chunk)) + data[end:]
+    except (struct.error, zlib.error, MemoryError):
+        return data
+
+
 def apply_art(m, tid, title, kind, url=None, raw=None, gid=0, gname="", cid=0, query="", cols=1, rows=1):
     if kind in THEME_FILES or kind in ("wallpaper", "lockscreen"):
         data = raw if raw is not None else getbytes(url, 180)
@@ -1036,7 +1400,7 @@ def apply_art(m, tid, title, kind, url=None, raw=None, gid=0, gname="", cid=0, q
         except Exception:
             pass
         for key, tw, th in slots:
-            buf = io.BytesIO(); cover_crop(tw, th).save(buf, "PNG"); png = buf.getvalue()
+            buf = io.BytesIO(); cover_crop(tw, th).save(buf, "PNG"); png = compact_png(buf.getvalue())
             for suffix in (".png", ".orig.png"):
                 path = "%s/%s%s" % (base_dir, key, suffix)
                 try:
@@ -1066,39 +1430,219 @@ def apply_art(m, tid, title, kind, url=None, raw=None, gid=0, gname="", cid=0, q
         raise Exception("下载失败")
     d = "config/SwitchU/steamgriddb/" + tid
     dest = FILES[kind]
+    data = compact_png(data)
     try:
         m.write(d + "/" + dest, data)
     except Exception:
         if not m.mkdir(d):
             raise
         m.write(d + "/" + dest, data)
-    mraw = m.read(d + "/metadata.json")
-    meta = {}
-    if mraw:
-        try:
-            meta = json.loads(mraw.decode("utf-8", "replace"))
-        except Exception:
+    with _META_LOCK:
+        mraw = m.read(d + "/metadata.json")
+        meta = {}
+        if mraw:
+            try:
+                meta = json.loads(mraw.decode("utf-8", "replace"))
+            except Exception:
+                meta = {}
+        meta.update({"titleId": int(tid, 16), "title": title, "matcherVersion": 4, "matchScore": 1.0})
+        if gid:
+            meta.update({"steamGridDbGameId": int(gid), "steamGridDbName": gname or ""})
+        if query:
+            meta["searchQuery"] = query
+        flag, idkey = FLAGS[kind]
+        meta[flag] = True
+        meta[idkey] = int(cid or 0)
+        pk = {"hero": "heroPresentation", "poster": "posterPresentation"}.get(kind)
+        if pk:
+            meta.pop(pk, None)
+        if kind == "icon":
+            m.delete(d + "/gridsquare.img")
+            meta.pop("gridSquare", None)
+            meta.pop("selectedGridSquareId", None)
+            meta.pop("selectedGridSquareIndex", None)
+        m.write(d + "/metadata.json", json.dumps(meta, indent=2).encode("utf-8"))
+
+
+def _span_from_key(key):
+    try:
+        a, b = str(key).lower().split("x", 1)
+        return int(a), int(b)
+    except Exception:
+        return 0, 0
+
+
+def _slot_family(cols, rows):
+    if (cols, rows) in TALL_SPANS:
+        return "tall"
+    if (cols, rows) in WIDE_SPANS:
+        return "wide"
+    return "square"
+
+
+def _clear_family_slots(m, d, meta, family):
+    root = meta.get("sizeSlots")
+    if not isinstance(root, dict):
+        return False
+    removed = False
+    for key in list(root.keys()):
+        c, r = _span_from_key(key)
+        if _slot_family(c, r) != family:
+            continue
+        entry = root.get(key)
+        name = ""
+        if isinstance(entry, dict):
+            name = os.path.basename(str(entry.get("override") or ""))
+        if name:
+            try:
+                m.delete(d + "/" + name)
+                removed = True
+            except Exception:
+                pass
+        root.pop(key, None)
+        removed = True
+    if not root:
+        meta.pop("sizeSlots", None)
+    return removed
+
+
+def delete_artwork_category(m, tid, title="", kind="icon", cols=1, rows=1):
+    """Delete the selected artwork category (game art or theme wallpaper slot)."""
+    if kind in THEME_FILES or kind in ("wallpaper", "lockscreen"):
+        # Clear customize wallpaper slot(s): files + slots entry in wallpaper.json.
+        if kind == "wallpaper":
+            keys = ["home_land", "home_port"]
+        elif kind == "lockscreen":
+            keys = ["lock_land", "lock_port"]
+        else:
+            keys = [kind]
+        base = "config/SwitchU/customize"
+        raw = m.read(base + "/wallpaper.json")
+        meta = {}
+        if raw:
+            try:
+                meta = json.loads(raw.decode("utf-8", "replace"))
+            except Exception:
+                meta = {}
+        if not isinstance(meta, dict):
             meta = {}
-    meta.update({"titleId": int(tid, 16), "title": title, "matcherVersion": 4, "matchScore": 1.0})
-    if gid:
-        meta.update({"steamGridDbGameId": int(gid), "steamGridDbName": gname or ""})
-    if query:
-        meta["searchQuery"] = query
-    flag, idkey = FLAGS[kind]
-    meta[flag] = True
-    meta[idkey] = int(cid or 0)
-    pk = {"hero": "heroPresentation", "poster": "posterPresentation"}.get(kind)
-    if pk:
-        meta.pop(pk, None)
-    if kind == "icon":
-        m.delete(d + "/gridsquare.img")
-        meta.pop("gridSquare", None)
-        meta.pop("selectedGridSquareId", None)
-        meta.pop("selectedGridSquareIndex", None)
-    m.write(d + "/metadata.json", json.dumps(meta, indent=2).encode("utf-8"))
+        slots = meta.get("slots")
+        if not isinstance(slots, dict):
+            slots = {}
+        for k in keys:
+            slots.pop(k, None)
+            for suffix in (".png", ".orig.png"):
+                try:
+                    m.delete(base + "/" + k + suffix)
+                except Exception:
+                    pass
+        meta["slots"] = slots
+        m.write(base + "/wallpaper.json", json.dumps(meta, indent=2).encode("utf-8"))
+        return
+    if m is None or not tid or tid == "GLOBAL":
+        raise Exception("未选择游戏")
+    d = _meta_dir(tid)
+    with _META_LOCK:
+        raw = m.read(d + "/metadata.json")
+        meta = {}
+        if raw:
+            try:
+                meta = json.loads(raw.decode("utf-8", "replace"))
+            except Exception:
+                meta = {}
+        if not isinstance(meta, dict):
+            meta = {}
+        try:
+            meta.setdefault("titleId", int(tid, 16))
+        except Exception:
+            pass
+        if title:
+            meta.setdefault("title", title)
+        if kind == "custom":
+            root = meta.get("sizeSlots")
+            if isinstance(root, dict):
+                for key, entry in list(root.items()):
+                    name = os.path.basename(str(entry.get("override") or "")) if isinstance(entry, dict) else ""
+                    if name:
+                        try:
+                            m.delete(d + "/" + name)
+                        except Exception:
+                            pass
+                meta.pop("sizeSlots", None)
+        elif kind == "poster":
+            try:
+                m.delete(d + "/poster.img")
+            except Exception:
+                pass
+            root = meta.get("sizeSlots")
+            tall_ov = False
+            if isinstance(root, dict):
+                e = root.get("2x3")
+                tall_ov = isinstance(e, dict) and bool(e.get("override"))
+            if not tall_ov:
+                _clear_family_slots(m, d, meta, "tall")
+            meta["poster"] = False
+            for key in ("selectedPosterId", "selectedPosterIndex", "posterPresentation"):
+                meta.pop(key, None)
+        elif kind == "gridWide":
+            try:
+                m.delete(d + "/gridwide.img")
+            except Exception:
+                pass
+            root = meta.get("sizeSlots")
+            wide_ov = False
+            if isinstance(root, dict):
+                for key, entry in root.items():
+                    c, r = _span_from_key(key)
+                    if _slot_family(c, r) == "wide" and isinstance(entry, dict) and entry.get("override"):
+                        wide_ov = True
+                        break
+            if not wide_ov:
+                _clear_family_slots(m, d, meta, "wide")
+            meta["gridWide"] = False
+            for key in ("selectedGridWideId", "selectedGridWideIndex"):
+                meta.pop(key, None)
+        elif kind == "hero":
+            try:
+                m.delete(d + "/hero.img")
+            except Exception:
+                pass
+            meta["hero"] = False
+            for key in ("selectedHeroId", "selectedHeroIndex", "heroPresentation"):
+                meta.pop(key, None)
+        elif kind == "wideHero":
+            try:
+                m.delete(d + "/widehero.img")
+            except Exception:
+                pass
+            meta["wideHero"] = False
+            for key in ("selectedWideHeroId", "selectedWideHeroIndex"):
+                meta.pop(key, None)
+        elif kind == "logo":
+            try:
+                m.delete(d + "/logo.img")
+            except Exception:
+                pass
+            meta["logo"] = False
+            for key in ("selectedLogoId", "selectedLogoIndex"):
+                meta.pop(key, None)
+        else:  # icon: clear both 1x1 icon and square cover that could shadow it
+            for fn in ("icon.img", "gridsquare.img"):
+                try:
+                    m.delete(d + "/" + fn)
+                except Exception:
+                    pass
+            meta["icon"] = False
+            meta["gridSquare"] = False
+            for key in ("selectedIconId", "selectedIconIndex",
+                        "selectedGridSquareId", "selectedGridSquareIndex"):
+                meta.pop(key, None)
+        m.write(d + "/metadata.json", json.dumps(meta, indent=2).encode("utf-8"))
 
 
 def kind_label(k):
+    if k == "custom":
+        return "自定义"
     if k in KIND_LABEL:
         return KIND_LABEL[k]
     for l, kk, _, _ in THEME_SLOTS:
@@ -1112,14 +1656,15 @@ def kind_label(k):
 
 def B(parent, text, cmd, accent=False, small=False):
     bg = ACC if accent else CARD2
-    hv = ACC2 if accent else "#2a3444"
-    b = tk.Button(parent, text=text, command=cmd, bg=bg, fg="#fff" if accent else TEXT,
-                  activebackground=hv, activeforeground="#fff", relief="flat", bd=0,
+    hv = ACC2 if accent else HOVER
+    b = tk.Button(parent, text=text, command=cmd, bg=bg, fg="#06241e" if accent else ("#ffa9b5" if "删除" in text else TEXT),
+                  activebackground=hv, activeforeground="#06241e" if accent else TEXT, relief="flat", bd=0,
                   padx=12 if not small else 9, pady=6 if not small else 4,
                   font=("Microsoft YaHei UI", 9 if not small else 8, "bold" if accent else "normal"),
                   cursor="hand2", highlightthickness=0)
     b.bind("<Enter>", lambda e: b.config(bg=hv))
-    b.bind("<Leave>", lambda e: b.config(bg=bg))
+    b.base_bg = bg
+    b.bind("<Leave>", lambda e: b.config(bg=b.base_bg))
     return b
 
 
@@ -1194,7 +1739,17 @@ class App(tk.Tk):
         self.row_name_labels = {}
         self.keep = {}
         self.thumbq = queue.Queue()
+        self.thumb_workq = queue.Queue()
+        for _ in range(3):
+            threading.Thread(target=self._thumb_worker, daemon=True).start()
         self.prog_token = 0
+        self.page_index = 0
+        self.page_limit = 36
+        self.filter_job = None
+        self.visible_index = {}
+        self.selected_frame = None
+        self.downloads = queue.Queue()
+        self.download_started = False
         self.grid_urls = set()
         self.grid_total = 0
         self.grid_done = 0
@@ -1210,21 +1765,28 @@ class App(tk.Tk):
             pass
 
         # ---------- top app bar ----------
-        bar = tk.Frame(self, bg=PANEL, height=60)
+        bar = tk.Frame(self, bg=BG, height=68)
         bar.pack(fill="x")
         bar.pack_propagate(False)
-        tk.Label(bar, text="SwitchU", bg=PANEL, fg=ACC, font=("Segoe UI", 18, "bold")).pack(side="left", padx=(18, 8))
-        tk.Label(bar, text="图片管理器", bg=PANEL, fg=TEXT, font=("Microsoft YaHei UI", 11)).pack(side="left", padx=(0, 14))
+        mark = tk.Canvas(bar, width=40, height=40, highlightthickness=0, bg=BG)
+        mark.pack(side="left", padx=(18,8))
+        mark.create_rectangle(1,3,28,30,fill="#958bff",outline="")
+        mark.create_rectangle(8,10,38,37,fill=ACC,outline=BG,width=2)
+        mark.create_polygon(12,31,20,18,26,26,30,22,35,31,fill="#103339")
+        mark.create_oval(27,15,32,20,fill="#103339",outline="")
+        tk.Label(bar, text="SwitchU", bg=BG, fg=TEXT, font=("Segoe UI", 18, "bold")).pack(side="left", padx=(0, 8))
+        tk.Label(bar, text="图片管理", bg=BG, fg=MUTED, font=("Microsoft YaHei UI", 11)).pack(side="left", padx=(0, 14))
         self.status = tk.Label(bar, text="● 未连接", bg=PANEL, fg=MUTED, font=("Microsoft YaHei UI", 9))
-        self.status.pack(side="left")
-        pf = tk.Frame(bar, bg=PANEL)
+        self.status.configure(bg=BG, anchor="w", width=30)
+        pf = tk.Frame(bar, bg=BG)
         pf.pack(side="right", padx=(6, 14))
-        self.plbl = tk.Label(pf, text="0%", bg=PANEL, fg=TEXT, font=("Microsoft YaHei UI", 9))
+        self.plbl = tk.Label(pf, text="0%", bg=BG, fg=TEXT, font=("Microsoft YaHei UI", 9))
         self.plbl.pack(side="left", padx=(0, 8))
-        self.pb = ttk.Progressbar(pf, mode="determinate", length=180, style="S.Horizontal.TProgressbar")
+        self.pb = ttk.Progressbar(pf, mode="determinate", length=108, style="S.Horizontal.TProgressbar")
         self.pb.pack(side="left", pady=14)
-        B(bar, "连接设置", self.open_settings, small=True).pack(side="right", padx=(0, 10))
+        B(bar, "连接设置", self.open_settings, accent=True).pack(side="right", padx=(0, 10))
         B(bar, "壁纸 / 锁屏", self.toggle_theme_mode, small=True).pack(side="right", padx=(0, 6))
+        self.status.pack(side="left", fill="x", expand=True, padx=12)
         self._build_settings_window(cfg, bar)
 
         # ---------- body ----------
@@ -1244,7 +1806,8 @@ class App(tk.Tk):
         self.filter.pack(fill="x", padx=14, pady=(0, 8), ipady=6)
         self.filter.insert(0, "筛选游戏...")
         self.filter.bind("<FocusIn>", self.clear_ph)
-        self.filter.bind("<KeyRelease>", lambda e: self.fill_rows())
+        self.filter.bind("<KeyRelease>", self._filter_later)
+        self.bind("<Control-f>", lambda e: self.filter.focus_set())
         lhead = tk.Frame(left, bg=CARD, height=30)
         self.lhead = lhead
         lhead.pack(fill="x", padx=(10, 22))
@@ -1299,23 +1862,37 @@ class App(tk.Tk):
         row.pack(fill="x", padx=18, pady=(0, 8))
         self.query = tk.Entry(row, bg=CARD, fg=TEXT, insertbackground=TEXT, relief="flat", width=34,
                               font=("Microsoft YaHei UI", 10), highlightthickness=1, highlightbackground=LINE, highlightcolor=ACC)
-        self.query.pack(side="left", ipady=6)
+        self.query.configure(width=15)
+        self.query.pack(side="left", ipady=6, fill="x", expand=True)
+        self._query_edited = False
+        self.query.bind("<Return>", lambda e: self.search())
+        self.query.bind("<KeyRelease>", lambda e: setattr(self, "_query_edited", True))
+        self.query.bind("<FocusOut>", self._save_manual_query_on_blur)
         B(row, "搜索", self.search, accent=True, small=True).pack(side="left", padx=6)
-        self.matchbox = ttk.Combobox(row, width=32, state="readonly")
-        self.matchbox.pack(side="left", padx=4, ipady=3)
+        self.matchbox = ttk.Combobox(row, width=16, state="readonly")
+        self.matchbox.pack(side="left", padx=4, ipady=3, fill="x", expand=True)
         self.matchbox.bind("<<ComboboxSelected>>", self.pick_match)
         # bottom action bar
         act = tk.Frame(right, bg=PANEL, height=54)
         act.pack(side="bottom", fill="x")
         act.pack_propagate(False)
-        tk.Label(act, text="目标类别", bg=PANEL, fg=MUTED, font=("Microsoft YaHei UI", 9)).pack(side="left", padx=(18, 6))
+        act.configure(padx=6)
         self.tokind = ttk.Combobox(act, values=[l for l, _ in KINDS], width=9, state="readonly")
         self.tokind.set(KIND_LABEL["icon"])
         self.tokind.pack(side="left", padx=(0, 10), ipady=3)
-        B(act, "设为所选类别", self.apply_other, small=True).pack(side="left", padx=4)
+        B(act, "设为此类", self.apply_other, small=True).pack(side="left", padx=4)
         B(act, "本地图片", self.apply_local, small=True).pack(side="right", padx=(4, 18))
         B(act, "应用选中", self.apply_sel, accent=True).pack(side="right", padx=4)
+        B(act, "删除当前类", self.delete_icon, small=True).pack(side="right", padx=4)
+        self.pager = tk.Frame(right, bg=BG)
+        self.page_prev = B(self.pager, "‹  上一页", lambda: self.turn_page(-1), small=True)
+        self.page_prev.pack(side="left")
+        self.page_next = B(self.pager, "下一页  ›", lambda: self.turn_page(1), small=True)
+        self.page_next.pack(side="right")
+        self.page_label = tk.Label(self.pager, bg=BG, fg=MUTED, font=("Microsoft YaHei UI",9))
+        self.page_label.pack(expand=True)
         wrap = tk.Frame(right, bg=BG)
+        self.gallery_wrap = wrap
         wrap.pack(fill="both", expand=True, padx=10, pady=(0, 6))
         self.canvas = tk.Canvas(wrap, bg=BG, highlightthickness=0)
         sb = tk.Scrollbar(wrap, command=self.canvas.yview)
@@ -1328,9 +1905,32 @@ class App(tk.Tk):
         self.canvas.bind("<MouseWheel>", self._wheel_grid)
         self.canvas.bind("<Configure>", self._on_canvas_resize)
         self.lcanvas.bind("<MouseWheel>", self._wheel_list)
+        self._welcome()
         self.after(25, self.pump_thumbs)
         self.set_kind("icon", False)
         self.protocol("WM_DELETE_WINDOW", self.on_close)
+
+    def _welcome(self):
+        card = tk.Frame(self.gridf,bg=CARD,padx=24,pady=26)
+        card.pack(fill="x",padx=12,pady=22)
+        scene = tk.Canvas(card,bg=CARD,width=244,height=122,highlightthickness=0)
+        scene.pack()
+        scene.create_polygon(20,28,202,2,217,94,36,120,fill="#354a75")
+        scene.create_rectangle(32,12,212,110,fill="#7771c9",outline="")
+        scene.create_oval(140,27,181,68,fill="#ffdfa4",outline="")
+        scene.create_polygon(32,72,78,40,142,83,212,46,212,110,32,110,fill="#365875")
+        scene.create_polygon(32,70,122,91,212,67,212,110,32,110,fill="#27727e")
+        scene.create_polygon(32,93,126,101,212,87,212,110,32,110,fill=ACC)
+        tk.Label(card,text="连接你的 Switch",bg=CARD,fg=TEXT,font=("Microsoft YaHei UI",16,"bold")).pack(pady=(14,6))
+        tk.Label(card,text="通过局域网 FTP 或 USB MTP 管理游戏图片",bg=CARD,fg=MUTED,font=("Microsoft YaHei UI",10)).pack()
+        B(card,"连接主机",self.open_settings,accent=True).pack(pady=(16,0))
+        self.library_hint = tk.Label(self.lrows, text="连接主机后，这里会按桌面页码列出游戏。",fg=MUTED,bg=PANEL,font=("Microsoft YaHei UI",10))
+        self.library_hint.pack(pady=36)
+
+    def _filter_later(self, event=None):
+        if self.filter_job is not None:
+            self.after_cancel(self.filter_job)
+        self.filter_job = self.after(110, self.fill_rows)
 
     def _build_settings_window(self, cfg, parent):
         w = tk.Toplevel(self)
@@ -1358,6 +1958,7 @@ class App(tk.Tk):
             return e
         self.key = field("SteamGridDB API Key", 1, 0, 44, True, cfg.get("api_key", ""))
         self.key.grid_configure(columnspan=3)
+        self.key.configure(show="•")
         self.mode = ttk.Combobox(box, values=["USB MTP", "FTP"], width=12, state="readonly")
         self.mode.set(cfg.get("mode", "FTP"))
         tk.Label(box, text="连接方式", bg=PANEL, fg=MUTED, font=("Microsoft YaHei UI", 9)).grid(row=4, column=0, sticky="w", padx=(0, 10))
@@ -1392,7 +1993,7 @@ class App(tk.Tk):
 
     def _grid_layout(self, w):
         w = int(w) if w and w > 50 else 800
-        cols = max(3, min(8, (w - 4) // 226))
+        cols = max(2, min(8, (w - 4) // 194))
         tile_w = int((w - 4 - (cols - 1) * 10) / cols) - 10
         tile_w = max(140, min(320, tile_w))
         return cols, tile_w
@@ -1515,6 +2116,8 @@ class App(tk.Tk):
         try:
             if isinstance(m, Mtp):
                 m.close()
+            elif isinstance(m, Ftp):
+                m.close()
             else:
                 try:
                     m.f.quit()
@@ -1584,6 +2187,8 @@ class App(tk.Tk):
                 self.gname = ""
                 self.cands = []
                 self.selcand = None
+                self.pager.pack_forget()
+                self.grid_urls = set()
                 self.photo = {}
                 self.pilcache = {}
                 self.fetching = set()
@@ -1700,6 +2305,43 @@ class App(tk.Tk):
             except Exception:
                 order = None
             sizes = parse_layout_sizes(lay)
+            rec = m.ls_recursive("config/SwitchU/steamgriddb")
+            if rec is not None:
+                entries = {}
+                for e in rec:
+                    nm = str(e.get("name", "")).replace("\\", "/").strip("/")
+                    parts = [p for p in nm.split("/") if p]
+                    if not parts:
+                        continue
+                    if len(parts) == 1:
+                        tid = parts[0].upper()
+                        if len(tid) == 16 and all(ch in "0123456789ABCDEF" for ch in tid):
+                            entries.setdefault(tid, set())
+                        continue
+                    tid = parts[-2].upper()
+                    if len(tid) != 16 or any(ch not in "0123456789ABCDEF" for ch in tid):
+                        continue
+                    fn = parts[-1]
+                    ks = entries.setdefault(tid, set())
+                    for k, f in FILES.items():
+                        if fn == f:
+                            ks.add(k)
+                existing_fast = {t: [k for k in KIND_ORDER if k in ks] for t, ks in entries.items()}
+                found_fast = sum(1 for v in existing_fast.values() if v)
+
+                def reset_fast():
+                    if g != self.scan_gen or m is not self.m:
+                        return
+                    if order is not None:
+                        self._apply_layout_order(order, lay, setd, fold)
+                    self.sizes = sizes
+                    self.existing = existing_fast
+                    self.fill_rows()
+                    self.update_badge()
+                    self.msg("已连接：%d 个游戏，%d 个有已修改图片" % (len(self.apps), found_fast))
+                    self.prog_done("扫描完成：%d 个游戏有已修改图片" % found_fast)
+                self.after(0, reset_fast)
+                return
             dirs = m.ls("config/SwitchU/steamgriddb")
             if dirs is None:
                 err = getattr(m, "last_err", "") or "无法读取 steamgriddb 目录"
@@ -1855,7 +2497,8 @@ class App(tk.Tk):
 
     def fill_rows(self):
         f = "" if self.filter.get() == "筛选游戏..." else self.filter.get().lower()
-        self.visible = [a for a in self.apps if f in a[1].lower()]
+        self.visible = [a for a in self.apps if f in a[1].lower() or f in a[0].lower()]
+        self.visible_index = {a[0]: i for i,a in enumerate(self.visible)}
         self.update_badge()
         for w in self.lrows.winfo_children():
             w.destroy()
@@ -1874,7 +2517,7 @@ class App(tk.Tk):
             gmap[pg].append((tid, name))
         for pg in groups:
             items = gmap[pg]
-            collapsed = True if self.collapsed_pages is None else (pg in self.collapsed_pages)
+            collapsed = not f and (self.collapsed_pages is None or pg in self.collapsed_pages)
             hdr = tk.Frame(self.lrows, bg=CARD2, cursor="hand2")
             arrow = "▸" if collapsed else "▾"
             title = ("第 %d 页" % pg) if pg else "未放置"
@@ -1944,21 +2587,18 @@ class App(tk.Tk):
         return fr
 
     def update_row(self, tid):
-        idx = next((i for i, a in enumerate(self.visible) if a[0] == tid), None)
+        idx = self.visible_index.get(tid)
         if idx is None:
             return
         old = self.row_frames.get(tid)
-        if old is not None and old.winfo_exists():
-            old.destroy()
-        for key in [k for k in list(self.row_thumb_labels.keys()) if k[0] == tid]:
-            self.row_thumb_labels.pop(key, None)
+        if old is None or not old.winfo_exists():
+            return
+        for k in KIND_ORDER:
+            self.row_thumb_labels.pop((tid, k), None)
         fr = self.make_row(tid, self.visible[idx][1])
         self.row_frames[tid] = fr
-        for kind, key in self.list_items:
-            w = self.page_headers.get(key) if kind == "h" else self.row_frames.get(key)
-            if w is not None and w.winfo_exists():
-                w.pack_forget()
-                w.pack(fill="x", padx=0, pady=1)
+        fr.pack(before=old, fill="x", padx=0, pady=1)
+        old.destroy()
 
     def paint_row(self, tid, selected):
         fr = self.row_frames.get(tid)
@@ -1997,9 +2637,18 @@ class App(tk.Tk):
         if not fn:
             return
         self.thumb_pending.add(key)
+        self.thumb_workq.put((m, tid, k, fn))
 
-        def work():
+    def _thumb_worker(self):
+        while True:
+            item = self.thumb_workq.get()
+            if not item:
+                continue
+            m, tid, k, fn = item
+            key = (tid, k)
             try:
+                if m is not self.m:
+                    continue
                 p = local_thumb_path(tid, k, fn)
                 im = None
                 if os.path.isfile(p):
@@ -2008,31 +2657,31 @@ class App(tk.Tk):
                     except Exception:
                         im = None
                 if im is None:
-                    b = m.read("config/SwitchU/steamgriddb/%s/%s" % (tid, fn))
+                    # Server-side JPEG thumbnail (tiny); full fallback for old FW.
+                    b = m.read_thumb("config/SwitchU/steamgriddb/%s/%s" % (tid, fn), 160)
                     if not b:
-                        return
+                        continue
                     im = Image.open(io.BytesIO(b)).convert("RGBA")
-                    im.thumbnail(LIST_THUMB)
+                    im.thumbnail(LIST_THUMB, Image.BILINEAR)
                     try:
                         os.makedirs(THUMB_DIR, exist_ok=True)
                         im.save(p)
                     except Exception:
                         pass
                 im2 = im.copy()
-                im2.thumbnail(LIST_THUMB)
+                im2.thumbnail(LIST_THUMB, Image.BILINEAR)
                 self.thumbq.put(("row", key, im2))
             except Exception:
                 pass
             finally:
                 self.thumb_pending.discard(key)
-        threading.Thread(target=work, daemon=True).start()
 
     def select_tid(self, tid):
         if self.theme_mode:
             return
         if (self.sel or "GLOBAL") == tid and self.loaded_tid == tid:
             return
-        idx = next((i for i, a in enumerate(self.visible) if a[0] == tid), None)
+        idx = self.visible_index.get(tid)
         if idx is None:
             return
         old = self.sel
@@ -2055,27 +2704,36 @@ class App(tk.Tk):
             self.gname = ""
             self.cands = []
             self.selcand = None
+            self.pager.pack_forget()
+            self.grid_urls = set()
             for w in self.gridf.winfo_children():
                 w.destroy()
             self.art_labels = {}
             self.art_frames = {}
         self.show_current()
         m = self.m
+        display_name = self.selname
 
         def prep():
             en, nm = self.english_name(tid, m)
             ks = self.existing_kinds(tid, m) if m is not None else []
+            # Saved manual keyboard query wins; otherwise use the local NACP
+            # English/display title (no online translation).
+            saved_q = read_saved_search_query(m, tid)
+            q = saved_q or en or display_name
+            shown_en = en if (en and en != display_name) else (
+                saved_q if (saved_q and saved_q != display_name) else "")
 
             def go():
                 if gen != self.app_gen or (self.sel or "GLOBAL") != tid or m is not self.m:
                     return
                 self.loaded_tid = tid
                 if not same_art:
-                    q = en or self.selname
                     self.query.delete(0, "end")
                     self.query.insert(0, q)
-                    if en:
-                        self.gametitle.config(text=self.selname + "  (" + en + ")")
+                    self._query_edited = False
+                    if shown_en:
+                        self.gametitle.config(text=self.selname + "  (" + shown_en + ")")
                 try:
                     changed = self.existing.get(tid, []) != ks
                     self.existing[tid] = ks
@@ -2133,20 +2791,28 @@ class App(tk.Tk):
                     fn = self.dest_file(tid, k)
                     if not fn:
                         continue
-                    b = m.read("config/SwitchU/steamgriddb/%s/%s" % (tid, fn))
-                    if not b:
-                        continue
-                    im = Image.open(io.BytesIO(b)).convert("RGBA")
-                    small = im.copy()
-                    small.thumbnail(LIST_THUMB)
-                    try:
-                        os.makedirs(THUMB_DIR, exist_ok=True)
-                        small.save(local_thumb_path(tid, k, fn))
-                    except Exception:
-                        pass
-                    self.thumbq.put(("rowset", (tid, k), small))
+                    p = local_thumb_path(tid, k, fn)
+                    im = None
+                    if os.path.isfile(p):
+                        try:
+                            im = Image.open(p).convert("RGBA")
+                        except Exception:
+                            im = None
+                    if im is None:
+                        b = m.read_thumb("config/SwitchU/steamgriddb/%s/%s" % (tid, fn), 200)
+                        if not b:
+                            continue
+                        im = Image.open(io.BytesIO(b)).convert("RGBA")
+                        small = im.copy()
+                        small.thumbnail(LIST_THUMB, Image.BILINEAR)
+                        try:
+                            os.makedirs(THUMB_DIR, exist_ok=True)
+                            small.save(p)
+                        except Exception:
+                            pass
+                        self.thumbq.put(("rowset", (tid, k), small))
                     big = im.copy()
-                    big.thumbnail(STRIP_THUMB)
+                    big.thumbnail(STRIP_THUMB, Image.BILINEAR)
                     self.thumbq.put(("cur", (tid, k), lb, big))
                 except Exception:
                     pass
@@ -2157,9 +2823,21 @@ class App(tk.Tk):
             for _ in range(16):
                 item = self.thumbq.get_nowait()
                 kind = item[0]
+                if kind == "skipped":
+                    url = item[1]
+                    if url in self.grid_urls and url in self.art_labels:
+                        self.downloads.put(url)
+                    else:
+                        self.fetching.discard(url)
+                    continue
                 if kind == "art":
                     _, url, im = item
                     self.fetching.discard(url)
+                    if url not in self.grid_urls or url not in self.art_labels:
+                        continue
+                    self.pilcache[url] = im
+                    while len(self.pilcache) > 96:
+                        self.pilcache.pop(next(iter(self.pilcache)))
                     tile_w = getattr(self, "grid_tile_w", 236)
                     ph = self._make_photo(url, tile_w)
                     if ph is None:
@@ -2233,8 +2911,13 @@ class App(tk.Tk):
         return (k if k is not None else self.kind) in THEME_FILES
 
     def toggle_theme_mode(self):
+        self.art_gen += 1
+        self.search_gen += 1
+        self.app_gen += 1
+        self.loaded_tid = None
         self.theme_mode = not self.theme_mode
         if self.theme_mode:
+            self.sel = None
             self._prev_kind = self.kind if self.kind in KIND_LABEL else "icon"
             self.curframe.pack_forget()
             self.kinds_frame.pack_forget()
@@ -2252,6 +2935,9 @@ class App(tk.Tk):
             self.set_kind(self._prev_kind, False)
         self.cands = []
         self.selcand = None
+        if hasattr(self, "pager"):
+            self.pager.pack_forget()
+            self.grid_urls = set()
         for w in self.gridf.winfo_children():
             w.destroy()
         self.art_labels = {}
@@ -2262,7 +2948,8 @@ class App(tk.Tk):
     def set_kind(self, k, reload=True):
         self.kind = k
         for kk, b in self.kindbtns.items():
-            b.configure(bg=ACC if kk == k else CARD, fg="#fff" if kk == k else TEXT)
+            b.base_bg = ACC if kk == k else CARD
+            b.configure(bg=b.base_bg, fg="#06241e" if kk == k else TEXT)
         if k in KIND_LABEL:
             try:
                 self.tokind.set(KIND_LABEL[k])
@@ -2270,7 +2957,8 @@ class App(tk.Tk):
                 pass
         if self.is_theme_kind(k):
             for kk, b in self.themebtns.items():
-                b.configure(bg=ACC if kk == k else CARD2, fg="#fff" if kk == k else TEXT)
+                b.base_bg = ACC if kk == k else CARD2
+                b.configure(bg=b.base_bg, fg="#06241e" if kk == k else TEXT)
         if reload and self.gid and self.art_tid == (self.sel or "GLOBAL"):
             self.load_art(self.gid, self.gname)
 
@@ -2280,6 +2968,24 @@ class App(tk.Tk):
             raise Exception("请填写 SteamGridDB API Key")
         return k
 
+    def _save_manual_query(self, tid=None, query=None):
+        if not self.m:
+            return
+        tid = tid or self.sel
+        if not tid or tid == "GLOBAL":
+            return
+        q = (query if query is not None else self.query.get()).strip()
+        if not q:
+            return
+        m = self.m
+        threading.Thread(target=lambda: save_search_query(m, tid, q), daemon=True).start()
+
+    def _save_manual_query_on_blur(self, event=None):
+        if not getattr(self, "_query_edited", False):
+            return
+        self._save_manual_query()
+        self._query_edited = False
+
     def search(self):
         if not self.m:
             self.err("请先连接 Switch")
@@ -2288,6 +2994,9 @@ class App(tk.Tk):
             self.msg("请先选择游戏")
             return
         tid = self.sel or "GLOBAL"
+        if tid != "GLOBAL":
+            self._save_manual_query(tid)
+            self._query_edited = False
         self.app_gen += 1
         gen = self.app_gen
         self.start_search(tid, gen)
@@ -2309,7 +3018,7 @@ class App(tk.Tk):
             try:
                 data = getjson(API + "/search/autocomplete/" + urllib.parse.quote(q), key).get("data") or []
             except Exception as e:
-                def fail():
+                def fail(e=e):
                     if sg == self.search_gen and gen == self.app_gen and (self.sel or "GLOBAL") == tid:
                         self.err("搜索失败: " + str(e)[:80])
                         self.prog_idle()
@@ -2338,6 +3047,8 @@ class App(tk.Tk):
         if 0 <= i < len(self.matchlist):
             self.cands = []
             self.selcand = None
+            self.pager.pack_forget()
+            self.grid_urls = set()
             for w in self.gridf.winfo_children():
                 w.destroy()
             self.art_labels = {}
@@ -2368,6 +3079,9 @@ class App(tk.Tk):
         self.prog_busy("正在获取图片列表...")
         self.cands = []
         self.selcand = None
+        if hasattr(self, "pager"):
+            self.pager.pack_forget()
+            self.grid_urls = set()
         for w in self.gridf.winfo_children():
             w.destroy()
         self.art_labels = {}
@@ -2381,6 +3095,7 @@ class App(tk.Tk):
                     out = []
                     page = 0
                     while page < 40:
+                        if ag != self.art_gen: return []
                         j = getjson(API + "/" + ep + "/game/%d?nsfw=false&humor=false&types=static,animated&page=%d" % (gid, page), key)
                         arr = j.get("data") or []
                         if not arr:
@@ -2416,7 +3131,7 @@ class App(tk.Tk):
                     seen.add(im["url"])
                     cands.append((im.get("id", 0), im["url"], im.get("thumb") or im["url"], w, h))
             except Exception as e:
-                def fail():
+                def fail(e=e):
                     if ag == self.art_gen and (self.sel or "GLOBAL") == tid:
                         self.err("加载失败: " + str(e)[:80])
                         self.prog_idle()
@@ -2439,9 +3154,65 @@ class App(tk.Tk):
         if len(keep) != len(self.cands):
             self.show_art(keep, refit=True)
 
+    def turn_page(self, delta):
+        if not self.cands: return
+        self.page_index += delta
+        self.selcand = None
+        self.canvas.yview_moveto(0)
+        self.show_art(self.cands, refit=True)
+
+    def download_worker(self):
+        while True:
+            u = self.downloads.get()
+            if u is None:
+                return
+            if u not in self.grid_urls:
+                self.thumbq.put(("skipped", u))
+                continue
+            ok = False
+            for attempt in range(3):
+                try:
+                    if attempt == 2:
+                        b = getbytes(u, 25)
+                    else:
+                        b = getbytes_fast(u, 25)
+                    im = Image.open(io.BytesIO(b)).convert("RGBA")
+                    if is_dmca_placeholder(im):
+                        self.thumbq.put(("dmca", u))
+                    else:
+                        im.thumbnail((640, 420))
+                        self.thumbq.put(("art", u, im))
+                    ok = True
+                    break
+                except Exception:
+                    try:
+                        c = getattr(_tls_local, "conn", None)
+                        if c is not None:
+                            c.close()
+                    except Exception:
+                        pass
+                    _tls_local.conn = None
+                    time.sleep(0.15 * (attempt + 1))
+            if not ok:
+                self.thumbq.put(("bad", u))
+
     def show_art(self, cands, refit=False):
         cands = [c for c in cands if (c[2] or c[1]) not in self.dmca_thumb_urls]
         self.cands = cands
+        if not refit:
+            self.page_index = 0
+        pages = max(1, (len(cands)+self.page_limit-1)//self.page_limit)
+        self.page_index = min(pages-1, max(0, self.page_index))
+        start = self.page_index * self.page_limit
+        cands = self.cands[start:start+self.page_limit]
+        self.selected_frame = None
+        if pages > 1:
+            self.pager.pack(side="bottom",fill="x",padx=18,pady=6,before=self.gallery_wrap)
+            self.page_label.config(text=f"第 {self.page_index+1} / {pages} 页   ·   {len(self.cands)} 张")
+            self.page_prev.config(state="normal" if start else "disabled")
+            self.page_next.config(state="normal" if self.page_index+1<pages else "disabled")
+        else:
+            self.pager.pack_forget()
         if not refit:
             self.selcand = None
         for w in self.gridf.winfo_children():
@@ -2450,7 +3221,8 @@ class App(tk.Tk):
         self.art_frames = {}
         if not refit:
             self.canvas.yview_moveto(0)
-        self.msg("%d 张图片（无上限）" % len(cands))
+        self.photo.clear()
+        self.msg("共 %d 张图片" % len(self.cands))
         cols, tile_w = self._grid_layout(self.canvas.winfo_width())
         self.grid_layout = (cols, tile_w)
         self.grid_tile_w = tile_w
@@ -2460,39 +3232,6 @@ class App(tk.Tk):
                 self.gridf.grid_columnconfigure(c, weight=(1 if c < cols else 0))
             except Exception:
                 pass
-        dlq = queue.Queue()
-        def dl_worker():
-            while True:
-                u = dlq.get()
-                if u is None:
-                    return
-                ok = False
-                for attempt in range(3):
-                    try:
-                        if attempt == 2:
-                            b = getbytes(u, 25)
-                        else:
-                            b = getbytes_fast(u, 25)
-                        im = Image.open(io.BytesIO(b)).convert("RGBA")
-                        if is_dmca_placeholder(im):
-                            self.thumbq.put(("dmca", u))
-                        else:
-                            im.thumbnail((640, 420))
-                            self.pilcache[u] = im
-                            self.thumbq.put(("art", u, im))
-                        ok = True
-                        break
-                    except Exception:
-                        try:
-                            c = getattr(_tls_local, "conn", None)
-                            if c is not None:
-                                c.close()
-                        except Exception:
-                            pass
-                        _tls_local.conn = None
-                        time.sleep(0.15 * (attempt + 1))
-                if not ok:
-                    self.thumbq.put(("bad", u))
         self.grid_urls = {(thumb or url) for (_, url, thumb, _, _) in cands}
         self.grid_total = len(self.grid_urls)
         resolved = set()
@@ -2501,13 +3240,16 @@ class App(tk.Tk):
             fr = tk.Frame(self.gridf, bg=CARD, highlightbackground=LINE, highlightthickness=1)
             fr.grid(row=i // cols, column=i % cols, padx=6, pady=6, sticky="nsew")
             self.art_frames[i] = fr
+            if self.selcand == cands[i]:
+                self.selected_frame = fr
+                fr.config(highlightbackground=ACC)
             ln = tk.Label(fr, bg=BG, fg=MUTED, text="加载中...", font=("Microsoft YaHei UI", 9),
                           width=22, height=7)
             ln.pack(padx=5, pady=(5, 3))
             cp = tk.Label(fr, text="%d×%d" % (w, h), bg=CARD, fg=MUTED, font=("Segoe UI", 8))
             cp.pack(pady=(0, 4))
             for wd in (fr, ln, cp):
-                wd.bind("<Button-1>", lambda e, idx=i, f=fr: self.sel_art(idx, f))
+                wd.bind("<Button-1>", lambda e, idx=start+i, f=fr: self.sel_art(idx, f))
                 self._wheel_bind(wd, self._wheel_grid)
             self.art_labels.setdefault(purl, []).append(ln)
             ph = self._make_photo(purl, tile_w) if purl in self.pilcache else None
@@ -2519,11 +3261,11 @@ class App(tk.Tk):
             elif purl not in self.fetching:
                 self.fetching.add(purl)
 
-                dlq.put(purl)
-        for _ in range(16):
-            threading.Thread(target=dl_worker, daemon=True).start()
-        for _ in range(16):
-            dlq.put(None)
+                self.downloads.put(purl)
+        if not self.download_started and not self.downloads.empty():
+            self.download_started = True
+            for _ in range(6):
+                threading.Thread(target=self.download_worker, daemon=True).start()
         self.grid_done = len(resolved)
         if self.grid_total > 0:
             self.prog_det(self.grid_done, self.grid_total, "图片预览 %d/%d" % (self.grid_done, self.grid_total))
@@ -2534,11 +3276,9 @@ class App(tk.Tk):
 
     def sel_art(self, i, fr):
         self.selcand = self.cands[i]
-        for f in self.art_frames.values():
-            try:
-                f.config(highlightbackground=LINE)
-            except Exception:
-                pass
+        if self.selected_frame is not None and self.selected_frame.winfo_exists():
+            self.selected_frame.config(highlightbackground=LINE)
+        self.selected_frame = fr
         fr.config(highlightbackground=ACC)
         self.msg("已选第 %d 张" % (i + 1))
 
@@ -2575,6 +3315,9 @@ class App(tk.Tk):
             return
         m = self.m
         tid = self.sel or "GLOBAL"
+        if getattr(self, "_query_edited", False):
+            self._save_manual_query(tid)
+            self._query_edited = False
         title = self.selname
         cand = self.selcand
         gid = self.gid
@@ -2591,7 +3334,7 @@ class App(tk.Tk):
                 apply_art(m, tid, title, target, url=url, gid=gid, gname=gname, cid=cid, query=query,
                           cols=cols, rows=rows)
             except Exception as e:
-                def fail():
+                def fail(e=e):
                     if m is self.m:
                         self.err("应用失败: " + str(e)[:80])
                         self.prog_idle()
@@ -2618,6 +3361,55 @@ class App(tk.Tk):
             self.after(0, ok)
         threading.Thread(target=work, daemon=True).start()
 
+    def delete_icon(self):
+        if not self.m:
+            self.msg("请先连接 Switch")
+            return
+        kind = self.kind
+        is_theme = self.is_theme_kind(kind) or kind in ("wallpaper", "lockscreen")
+        if not is_theme and not self.sel:
+            self.msg("先连接并选择游戏")
+            return
+        label = kind_label(kind)
+        if not messagebox.askyesno("删除当前类别", "删除当前选中的「%s」图片？" % label):
+            return
+        m = self.m
+        tid = self.sel or "GLOBAL"
+        title = self.selname if not is_theme else ""
+        cols, rows = self.game_size(tid) if not is_theme and tid != "GLOBAL" else (1, 1)
+        self.msg("正在删除「%s」..." % label)
+        self.prog_busy("正在删除 " + label + "...")
+
+        def work():
+            try:
+                delete_artwork_category(m, tid, title, kind, cols, rows)
+            except Exception as e:
+                def fail(e=e):
+                    if m is self.m:
+                        self.err("删除失败: " + str(e)[:80])
+                        self.prog_idle()
+                self.after(0, fail)
+                return
+
+            def ok():
+                if m is not self.m:
+                    return
+                if not is_theme and tid != "GLOBAL":
+                    try:
+                        self.invalidate_thumb(tid, kind)
+                    except Exception:
+                        pass
+                    ks = [k for k in self.existing.get(tid, []) if k != kind]
+                    self.existing[tid] = ks
+                    self.update_row(tid)
+                    self.show_current()
+                    self.update_badge()
+                    self.refresh_tid(tid)
+                self.msg("已删除「%s」" % label)
+                self.prog_done("已删除：" + label)
+            self.after(0, ok)
+        threading.Thread(target=work, daemon=True).start()
+
     def apply_local(self):
         if not self.m or not self.sel:
             self.msg("先连接并选择游戏")
@@ -2634,16 +3426,21 @@ class App(tk.Tk):
         target = self.kind if (self.kind in THEME_FILES or self.kind in ("wallpaper", "lockscreen")) else next((k for l, k in KINDS if l == label), self.kind)
         m = self.m
         tid = self.sel or "GLOBAL"
+        if getattr(self, "_query_edited", False):
+            self._save_manual_query(tid)
+            self._query_edited = False
         title = self.selname
         cols, rows = self.game_size(tid)
         self.msg("正在应用本地图片为 " + label + "...")
         self.prog_busy("正在应用本地图片为 " + label + "...")
 
+        query = self.query.get().strip()
+
         def work():
             try:
-                apply_art(m, tid, title, target, raw=data, cols=cols, rows=rows)
+                apply_art(m, tid, title, target, raw=data, cols=cols, rows=rows, query=query)
             except Exception as e:
-                def fail():
+                def fail(e=e):
                     if m is self.m:
                         self.err("应用失败: " + str(e)[:80])
                         self.prog_idle()

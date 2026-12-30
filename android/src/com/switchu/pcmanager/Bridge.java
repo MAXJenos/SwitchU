@@ -21,11 +21,15 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigInteger;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,7 +43,67 @@ import java.util.concurrent.TimeUnit;
 public class Bridge {
     private final Activity activity;
     private final WebView web;
-    private FtpClient ftp;
+    private volatile FtpClient ftp;
+    private final ExecutorService apiPool = Executors.newFixedThreadPool(2);
+    private final ExecutorService mediaPool = Executors.newFixedThreadPool(2);
+    private final ExecutorService previewPool = Executors.newFixedThreadPool(6);
+    private volatile String activeGallery = "";
+    private volatile boolean closed;
+
+    void shutdown() {
+        closed = true;
+        activeGallery = "";
+        previewPool.shutdownNow();
+        mediaPool.shutdownNow();
+        apiPool.shutdownNow();
+        thumbPool.shutdownNow();
+        auxPool.execute(() -> { if (ftp != null) ftp.close(); });
+        auxPool.shutdown();
+    }
+
+    @JavascriptInterface
+    public void readAsync(final String token, final String op, final String arg, final String extra) {
+        if (closed) return;
+        ExecutorService queue = "api".equals(op) ? apiPool : op.startsWith("media") ? mediaPool : auxPool;
+        queue.execute(() -> {
+            String result;
+            try {
+                switch (op) {
+                    case "write": {
+                        JSONArray a = new JSONArray(arg);
+                        switch (a.getString(0)) {
+                            case "applyGlobal": result = applyGlobal(a.getString(1),a.getString(2),extra,a.getString(3)); break;
+                            case "applyArt": result = applyArt(a.getString(1),a.getString(2),a.getString(3),a.getString(4),
+                                    a.getString(5),a.getString(6),a.getString(7),a.getString(8),a.getString(9)); break;
+                            case "applyLocal": result = applyLocal(a.getString(1),a.getString(2),a.getString(3),extra,a.getString(4)); break;
+                            case "deleteArtwork": result = deleteArtwork(a.getString(1),a.getString(2)); break;
+                            default: result = "ERR:unsupported write";
+                        }
+                        break;
+                    }
+                    case "api": result = httpGet(arg, extra); break;
+                    case "connect": result = ftpConnect(arg, extra); break;
+                    case "read": result = ftpReadBase64(arg); break;
+                    case "list": result = ftpList(arg); break;
+                    case "tree": result = ftpListRecursive(arg); break;
+                    case "mediaList": result = listLocalImages(); break;
+                    case "mediaThumb": result = localThumb(Long.parseLong(arg), 180); break;
+                    default: result = "ERR:unsupported operation";
+                }
+            } catch (Exception e) { result = ftpError(e); }
+            if (closed) return;
+            final String value = result;
+            web.post(() -> {
+                if (!closed) web.evaluateJavascript("window.onReadResult(" + JSONObject.quote(token)
+                        + "," + JSONObject.quote(value) + ")", null);
+            });
+        });
+    }
+
+    @JavascriptInterface
+    public void cancelGallery() { activeGallery = ""; }
+    private final ExecutorService thumbPool = Executors.newFixedThreadPool(1);
+    private final ExecutorService auxPool = Executors.newFixedThreadPool(1);
     public Bridge(Activity activity, WebView web) { this.activity = activity; this.web = web; }
     private static final String BASE = "config/SwitchU/steamgriddb/";
     private static final int REQ_MEDIA = 2002;
@@ -83,7 +147,13 @@ public class Bridge {
     public String ftpStatus() {
         if (ftp == null) return "ERR:not connected";
         try {
-            return ftp.isAlive() ? "OK" : "ERR:disconnected";
+            if (ftp.isAlive()) return "OK";
+        } catch (Throwable ignored) {}
+        // Wake from background / Wi-Fi sleep drops the old TCP session: rebuild
+        // it transparently instead of declaring the connection dead.
+        try {
+            ftp.reconnect();
+            return "OK";
         } catch (Throwable e) {
             return "ERR:disconnected";
         }
@@ -110,6 +180,23 @@ public class Bridge {
                 return true;
         }
         return false;
+    }
+
+    @JavascriptInterface
+    public String openSystemGallery() {
+        try {
+            activity.runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        if (activity instanceof MainActivity)
+                            ((MainActivity) activity).launchSystemImagePicker();
+                    } catch (Throwable ignored) {}
+                }
+            });
+            return "OK";
+        } catch (Throwable e) {
+            return "ERR:" + e;
+        }
     }
 
     @JavascriptInterface
@@ -241,6 +328,178 @@ public class Bridge {
     }
 
     @JavascriptInterface
+    public String ftpListRecursive(String path) {
+        try {
+            if (ftp == null) return "ERR:not connected";
+            ArrayList<FtpClient.Entry> es = ftp.listRecursive(path);
+            JSONArray arr = new JSONArray();
+            for (FtpClient.Entry e : es) {
+                JSONObject o = new JSONObject();
+                o.put("name", e.name);
+                o.put("dir", e.dir);
+                o.put("size", e.size);
+                arr.put(o);
+            }
+            return arr.toString();
+        } catch (Exception e) {
+            return "ERR:" + (e.getMessage() == null ? e.toString() : e.getMessage());
+        }
+    }
+
+    @JavascriptInterface
+    public String ftpReadThumbBase64(String path, int size) {
+        try {
+            if (ftp == null) return "ERR:not connected";
+            byte[] data = ftp.retrThumb(path, size);
+            if (data == null || data.length == 0) return "ERR:empty";
+            return Base64.encodeToString(data, Base64.NO_WRAP);
+        } catch (Exception e) {
+            return "ERR:" + (e.getMessage() == null ? e.toString() : e.getMessage());
+        }
+    }
+
+    @JavascriptInterface
+    public void fetchFtpThumbAsync(final String token, final String key,
+                                   final String path, final int size) {
+        thumbPool.submit(new Runnable() {
+            @Override public void run() {
+                String b64 = "";
+                try {
+                    if (ftp != null) {
+                        byte[] data = ftp.retrThumb(path, size);
+                        if (data != null && data.length > 0)
+                            b64 = Base64.encodeToString(data, Base64.NO_WRAP);
+                    }
+                } catch (Throwable ignored) {}
+                final String out = b64;
+                try {
+                    web.post(new Runnable() {
+                        @Override public void run() {
+                            String js = "window.onFtpThumb&&window.onFtpThumb("
+                                    + JSONObject.quote(token) + "," + JSONObject.quote(key)
+                                    + "," + JSONObject.quote(out) + ")";
+                            web.evaluateJavascript(js, null);
+                        }
+                    });
+                } catch (Throwable ignored) {}
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public void ftpStatusAsync(final String token) {
+        auxPool.submit(new Runnable() {
+            @Override public void run() {
+                boolean ok = false;
+                try {
+                    if (ftp != null) ok = ftp.isAlive();
+                } catch (Throwable ignored) {}
+                final boolean res = ok;
+                try {
+                    web.post(new Runnable() {
+                        @Override public void run() {
+                            web.evaluateJavascript("window.onFtpStatus&&window.onFtpStatus("
+                                    + JSONObject.quote(token) + "," + (res ? "true" : "false") + ")",
+                                    null);
+                        }
+                    });
+                } catch (Throwable ignored) {}
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public void ftpReadFilesAsync(final String pathsJson, final String token) {
+        auxPool.submit(new Runnable() {
+            @Override public void run() {
+                JSONObject out = new JSONObject();
+                try {
+                    JSONArray arr = new JSONArray(pathsJson);
+                    for (int i = 0; i < arr.length(); i++) {
+                        String p = arr.optString(i, "");
+                        if (p.isEmpty()) continue;
+                        String b64 = "";
+                        try {
+                            if (ftp != null) {
+                                byte[] data = ftp.retr(p);
+                                if (data != null && data.length > 0)
+                                    b64 = Base64.encodeToString(data, Base64.NO_WRAP);
+                            }
+                        } catch (Throwable e) {
+                            String msg = e.getMessage();
+                            if (msg == null || !msg.startsWith("550")) {
+                                out.put(p, "");
+                                break;
+                            }
+                        }
+                        out.put(p, b64);
+                    }
+                } catch (Throwable ignored) {}
+                final String payload = out.toString();
+                try {
+                    web.post(new Runnable() {
+                        @Override public void run() {
+                            web.evaluateJavascript("window.onFtpFiles&&window.onFtpFiles("
+                                    + JSONObject.quote(token) + "," + JSONObject.quote(payload) + ")",
+                                    null);
+                        }
+                    });
+                } catch (Throwable ignored) {}
+            }
+        });
+    }
+
+    private File thumbCacheFile(String key) {
+        String safe = key.replaceAll("[^A-Za-z0-9_.-]", "_");
+        File d = new File(activity.getCacheDir(), "su_thumbs");
+        if (!d.exists()) d.mkdirs();
+        return new File(d, safe);
+    }
+
+    @JavascriptInterface
+    public String thumbCacheGet(String key) {
+        try {
+            File f = thumbCacheFile(key);
+            if (!f.isFile() || f.length() <= 0 || f.length() > 4 * 1024 * 1024) return "";
+            byte[] buf = new byte[(int) f.length()];
+            FileInputStream in = new FileInputStream(f);
+            int off = 0;
+            while (off < buf.length) {
+                int n = in.read(buf, off, buf.length - off);
+                if (n <= 0) break;
+                off += n;
+            }
+            in.close();
+            if (off <= 0) return "";
+            return Base64.encodeToString(buf, 0, off, Base64.NO_WRAP);
+        } catch (Throwable e) {
+            return "";
+        }
+    }
+
+    @JavascriptInterface
+    public void thumbCachePut(String key, String b64) {
+        try {
+            byte[] data = Base64.decode(b64, Base64.DEFAULT);
+            File f = thumbCacheFile(key);
+            File tmp = new File(f.getAbsolutePath() + ".tmp");
+            FileOutputStream out = new FileOutputStream(tmp);
+            out.write(data);
+            out.close();
+            if (f.exists()) f.delete();
+            tmp.renameTo(f);
+        } catch (Throwable ignored) {}
+    }
+
+    @JavascriptInterface
+    public void thumbCacheDelete(String key) {
+        try {
+            File f = thumbCacheFile(key);
+            if (f.exists()) f.delete();
+        } catch (Throwable ignored) {}
+    }
+
+    @JavascriptInterface
     public String ftpReadBase64(String path) {
         try {
             if (ftp == null) return "ERR:not connected";
@@ -341,7 +600,15 @@ public class Bridge {
                 try {
                     int code = c.getResponseCode();
                     if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
-                    ftp.stor(BASE + tid + "/" + fk[0], c.getInputStream());
+                    int length = c.getContentLength();
+                    String dest = BASE + tid + "/" + fk[0];
+                    if (length > 0 && length <= 8*1024*1024 && c.getContentEncoding() == null) {
+                        byte[] body = new byte[length];
+                        try (InputStream in = c.getInputStream()) {
+                            new java.io.DataInputStream(in).readFully(body);
+                        }
+                        ftp.stor(dest, CompactPng.pack(body));
+                    } else ftp.stor(dest, c.getInputStream());
                     c.disconnect();
                     return writeMeta(tid, title, kind, fk, gid, gname, cid, query);
                 } catch (IOException e) {
@@ -394,7 +661,7 @@ public class Bridge {
             java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
             out.compress(Bitmap.CompressFormat.PNG, 100, bos);
             out.recycle(); src.recycle();
-            byte[] png = bos.toByteArray();
+            byte[] png = CompactPng.pack(bos.toByteArray());
             String dir = "config/SwitchU/customize";
             String metaRaw = null;
             try { metaRaw = new String(ftp.retr(dir + "/wallpaper.json"), StandardCharsets.UTF_8); } catch (Throwable ignored) {}
@@ -426,7 +693,7 @@ public class Bridge {
             if (fk == null) return "ERR:unknown kind";
             byte[] data = Base64.decode(b64, Base64.DEFAULT);
             if (data.length == 0) return "ERR:图片为空";
-            ftp.stor(BASE + tid + "/" + fk[0], data);
+            ftp.stor(BASE + tid + "/" + fk[0], CompactPng.pack(data));
             return writeMeta(tid, title, kind, fk, "", "", "", query);
         } catch (Throwable e) {
             try { if (ftp != null) { ftp.close(); } } catch (Throwable ignored) {}
@@ -497,23 +764,24 @@ public class Bridge {
                 if (!u.isEmpty()) urls.add(u);
             }
             if (urls.isEmpty()) { sendThumbsDone(token); return; }
-            final ExecutorService pool = Executors.newFixedThreadPool(32);
+            activeGallery = token;
             final AtomicInteger left = new AtomicInteger(urls.size());
             for (final String u : urls) {
-                pool.submit(new Runnable() {
+                previewPool.submit(new Runnable() {
                     @Override public void run() {
+                        if (!token.equals(activeGallery)) return;
                         String val = "";
                         try {
                             byte[] b = httpBytes(u, "");
                             if (b.length > 0 && !isDmca(b))
                                 val = Base64.encodeToString(b, Base64.NO_WRAP);
                         } catch (Throwable ignored) {}
+                        if (!token.equals(activeGallery)) return;
                         sendThumb(token, u, val);
                         if (left.decrementAndGet() == 0) sendThumbsDone(token);
                     }
                 });
             }
-            pool.shutdown();
         } catch (Throwable e) {
             sendThumbsDone(token);
         }
@@ -549,6 +817,321 @@ public class Bridge {
         } catch (Throwable e) {
             return "ERR:" + e;
         }
+    }
+
+    private static boolean isWideSpan(int c, int r) {
+        return (c == 2 && r == 1) || (c == 4 && r == 2) || (c == 4 && r == 1)
+                || (c == 3 && r == 2) || (c == 3 && r == 1);
+    }
+
+    private static boolean isTallSpan(int c, int r) {
+        return (c == 2 && r == 3) || (c == 1 && r == 2) || (c == 1 && r == 3);
+    }
+
+    private static String baseName(String path) {
+        if (path == null) return "";
+        int i = path.lastIndexOf('/');
+        return i >= 0 ? path.substring(i + 1) : path;
+    }
+
+    private void clearFamilySlots(String dir, JSONObject meta, String family) {
+        try {
+            JSONObject root = meta.optJSONObject("sizeSlots");
+            if (root == null) return;
+            ArrayList<String> keys = new ArrayList<>();
+            java.util.Iterator<String> it = root.keys();
+            while (it.hasNext()) keys.add(it.next());
+            for (String key : keys) {
+                String[] p = key.toLowerCase().split("x");
+                if (p.length != 2) continue;
+                int c = 0, r = 0;
+                try { c = Integer.parseInt(p[0]); r = Integer.parseInt(p[1]); } catch (Exception ignored) {}
+                String fam = isWideSpan(c, r) ? "wide" : (isTallSpan(c, r) ? "tall" : "square");
+                if (!fam.equals(family)) continue;
+                JSONObject entry = root.optJSONObject(key);
+                String name = entry == null ? "" : baseName(entry.optString("override", ""));
+                if (!name.isEmpty()) {
+                    try { ftp.dele(dir + "/" + name); } catch (Exception ignored) {}
+                }
+                root.remove(key);
+            }
+            if (root.length() == 0) meta.remove("sizeSlots");
+        } catch (Throwable ignored) {}
+    }
+
+    private String deleteThemeSlot(String kind) throws Exception {
+        String base = "config/SwitchU/customize";
+        JSONObject meta = new JSONObject();
+        try {
+            byte[] prev = ftp.retr(base + "/wallpaper.json");
+            meta = new JSONObject(new String(prev, StandardCharsets.UTF_8));
+        } catch (Exception ignored) {}
+        JSONObject slots = meta.optJSONObject("slots");
+        if (slots == null) slots = new JSONObject();
+        String[] keys;
+        if ("wallpaper".equals(kind)) keys = new String[]{"home_land", "home_port"};
+        else if ("lockscreen".equals(kind)) keys = new String[]{"lock_land", "lock_port"};
+        else keys = new String[]{kind};
+        for (String k : keys) {
+            slots.remove(k);
+            try { ftp.dele(base + "/" + k + ".png"); } catch (Exception ignored) {}
+            try { ftp.dele(base + "/" + k + ".orig.png"); } catch (Exception ignored) {}
+        }
+        meta.put("slots", slots);
+        ftp.stor(base + "/wallpaper.json", meta.toString().getBytes(StandardCharsets.UTF_8));
+        return "OK";
+    }
+
+    @JavascriptInterface
+    public String deleteArtwork(String tid, String kind) {
+        try {
+            if (ftp == null) return "ERR:not connected";
+            if (kind == null || kind.isEmpty()) kind = "icon";
+            boolean theme = "wallpaper".equals(kind) || "lockscreen".equals(kind)
+                    || "home_land".equals(kind) || "home_port".equals(kind)
+                    || "lock_land".equals(kind) || "lock_port".equals(kind);
+            if (theme) return deleteThemeSlot(kind);
+            if (tid == null || tid.isEmpty() || "GLOBAL".equals(tid)) return "ERR:empty";
+            String dir = BASE + tid;
+            JSONObject meta = new JSONObject();
+            try {
+                byte[] prev = ftp.retr(dir + "/metadata.json");
+                meta = new JSONObject(new String(prev, StandardCharsets.UTF_8));
+            } catch (Exception ignored) {}
+            try { meta.put("titleId", new BigInteger(tid, 16).longValue()); } catch (Exception ignored) {}
+            if ("custom".equals(kind)) {
+                clearFamilySlots(dir, meta, "square");
+                clearFamilySlots(dir, meta, "wide");
+                clearFamilySlots(dir, meta, "tall");
+            } else if ("poster".equals(kind)) {
+                try { ftp.dele(dir + "/poster.img"); } catch (Exception ignored) {}
+                JSONObject root = meta.optJSONObject("sizeSlots");
+                JSONObject tall = root == null ? null : root.optJSONObject("2x3");
+                boolean tallOverride = tall != null && !tall.optString("override", "").isEmpty();
+                if (!tallOverride) clearFamilySlots(dir, meta, "tall");
+                meta.put("poster", false);
+                meta.remove("selectedPosterId");
+                meta.remove("selectedPosterIndex");
+                meta.remove("posterPresentation");
+            } else if ("gridWide".equals(kind)) {
+                try { ftp.dele(dir + "/gridwide.img"); } catch (Exception ignored) {}
+                JSONObject root = meta.optJSONObject("sizeSlots");
+                boolean wideOverride = false;
+                if (root != null) {
+                    java.util.Iterator<String> it = root.keys();
+                    while (it.hasNext()) {
+                        String key = it.next();
+                        String[] p = key.toLowerCase().split("x");
+                        if (p.length != 2) continue;
+                        int c = 0, r = 0;
+                        try { c = Integer.parseInt(p[0]); r = Integer.parseInt(p[1]); } catch (Exception ignored) {}
+                        JSONObject e = root.optJSONObject(key);
+                        if (isWideSpan(c, r) && e != null && !e.optString("override", "").isEmpty()) {
+                            wideOverride = true;
+                            break;
+                        }
+                    }
+                }
+                if (!wideOverride) clearFamilySlots(dir, meta, "wide");
+                meta.put("gridWide", false);
+                meta.remove("selectedGridWideId");
+                meta.remove("selectedGridWideIndex");
+            } else if ("hero".equals(kind)) {
+                try { ftp.dele(dir + "/hero.img"); } catch (Exception ignored) {}
+                meta.put("hero", false);
+                meta.remove("selectedHeroId");
+                meta.remove("selectedHeroIndex");
+                meta.remove("heroPresentation");
+            } else if ("wideHero".equals(kind)) {
+                try { ftp.dele(dir + "/widehero.img"); } catch (Exception ignored) {}
+                meta.put("wideHero", false);
+                meta.remove("selectedWideHeroId");
+                meta.remove("selectedWideHeroIndex");
+            } else if ("logo".equals(kind)) {
+                try { ftp.dele(dir + "/logo.img"); } catch (Exception ignored) {}
+                meta.put("logo", false);
+                meta.remove("selectedLogoId");
+                meta.remove("selectedLogoIndex");
+            } else {
+                for (String fn : new String[]{"icon.img", "gridsquare.img"}) {
+                    try { ftp.dele(dir + "/" + fn); } catch (Exception ignored) {}
+                }
+                meta.put("icon", false);
+                meta.put("gridSquare", false);
+                meta.remove("selectedIconId");
+                meta.remove("selectedIconIndex");
+                meta.remove("selectedGridSquareId");
+                meta.remove("selectedGridSquareIndex");
+            }
+            ftp.stor(dir + "/metadata.json", meta.toString().getBytes(StandardCharsets.UTF_8));
+            return "OK";
+        } catch (Throwable e) {
+            return "ERR:" + (e.getMessage() == null ? e.toString() : e.getMessage());
+        }
+    }
+
+    @JavascriptInterface
+    public String saveSearchQuery(String tid, String query) {
+        try {
+            if (ftp == null) return "ERR:not connected";
+            String q = query == null ? "" : query.trim();
+            if (tid == null || tid.isEmpty() || q.isEmpty()) return "ERR:empty";
+            String dir = BASE + tid;
+            JSONObject meta = new JSONObject();
+            try {
+                byte[] prev = ftp.retr(dir + "/metadata.json");
+                meta = new JSONObject(new String(prev, StandardCharsets.UTF_8));
+            } catch (Exception ignored) {}
+            try { meta.put("titleId", new BigInteger(tid, 16).longValue()); } catch (Exception ignored) {}
+            meta.put("searchQuery", q);
+            meta.put("searchQueryManual", true);
+            ftp.stor(dir + "/metadata.json", meta.toString().getBytes(StandardCharsets.UTF_8));
+            return "OK";
+        } catch (Throwable e) {
+            return "ERR:" + (e.getMessage() == null ? e.toString() : e.getMessage());
+        }
+    }
+
+    private static boolean isPureEnglishName(String name) {
+        if (name == null) return false;
+        String s = name.trim();
+        if (s.isEmpty()) return false;
+        if (s.matches("[0-9A-Fa-f]{16}")) return false;
+        boolean hasLetter = false;
+        for (int i = 0; i < s.length(); ) {
+            int cp = s.codePointAt(i);
+            i += Character.charCount(cp);
+            if (cp < 128) {
+                if ((cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z')) hasLetter = true;
+                continue;
+            }
+            if ((cp >= 0x00C0 && cp <= 0x024F) || (cp >= 0x1E00 && cp <= 0x1EFF)) {
+                if (cp != 0x00D7 && cp != 0x00F7) hasLetter = true;
+                continue;
+            }
+            if (cp == 0x2019 || cp == 0x2018 || cp == 0x201C || cp == 0x201D
+                    || cp == 0x2013 || cp == 0x2014 || cp == 0x00B7 || cp == 0x30FB) continue;
+            return false;
+        }
+        return hasLetter;
+    }
+
+    private static String httpShort(String url, String auth, int connectMs, int readMs) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(connectMs);
+        c.setReadTimeout(readMs);
+        c.setRequestProperty("Accept", "application/json");
+        c.setRequestProperty("User-Agent", "SwitchU-Android/1");
+        if (auth != null && !auth.isEmpty())
+            c.setRequestProperty("Authorization", "Bearer " + auth);
+        int code = c.getResponseCode();
+        String body = readAll(code >= 400 ? c.getErrorStream() : c.getInputStream());
+        c.disconnect();
+        if (code < 200 || code >= 300) throw new Exception("HTTP " + code);
+        return body;
+    }
+
+    private static String encTerm(String term) throws Exception {
+        return URLEncoder.encode(term, "UTF-8").replace("+", "%20");
+    }
+
+    private static String steamStoreEnglishName(String term) {
+        try {
+            String url = "https://store.steampowered.com/api/storesearch/?term="
+                    + encTerm(term) + "&l=english&cc=US";
+            JSONObject j = new JSONObject(httpShort(url, "", 5000, 7000));
+            JSONArray items = j.optJSONArray("items");
+            if (items == null) return "";
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject it = items.optJSONObject(i);
+                if (it == null) continue;
+                String nm = it.optString("name", "").trim();
+                if (isPureEnglishName(nm)) return nm;
+            }
+        } catch (Throwable ignored) {}
+        return "";
+    }
+
+    private static String sgdbEnglishName(String term, String key) {
+        if (key == null || key.isEmpty()) return "";
+        try {
+            String url = "https://www.steamgriddb.com/api/v2/search/autocomplete/" + encTerm(term);
+            JSONObject j = new JSONObject(httpShort(url, key, 5000, 7000));
+            JSONArray data = j.optJSONArray("data");
+            if (data == null) return "";
+            for (int i = 0; i < data.length(); i++) {
+                JSONObject g = data.optJSONObject(i);
+                if (g == null) continue;
+                String nm = g.optString("name", "").trim();
+                if (isPureEnglishName(nm)) return nm;
+            }
+        } catch (Throwable ignored) {}
+        return "";
+    }
+
+    private static String myMemoryEnglish(String term) {
+        try {
+            String url = "https://api.mymemory.translated.net/get?q=" + encTerm(term)
+                    + "&langpair=auto|en";
+            JSONObject j = new JSONObject(httpShort(url, "", 5000, 7000));
+            JSONObject rd = j.optJSONObject("responseData");
+            if (rd == null) return "";
+            String txt = rd.optString("translatedText", "").trim()
+                    .replace("&quot;", "\"").replace("&#39;", "'")
+                    .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">");
+            return isPureEnglishName(txt) ? txt : "";
+        } catch (Throwable ignored) {}
+        return "";
+    }
+
+    private static String resolveOfficialEnglishName(String title, String en, String key) {
+        ArrayList<String> terms = new ArrayList<>();
+        for (String t : new String[]{title, en}) {
+            if (t == null) continue;
+            String x = t.trim();
+            if (x.isEmpty() || x.matches("[0-9A-Fa-f]{16}") || terms.contains(x)) continue;
+            terms.add(x);
+        }
+        for (String t : terms) if (isPureEnglishName(t)) return t;
+        for (String t : terms) {
+            String nm = steamStoreEnglishName(t);
+            if (!nm.isEmpty()) return nm;
+            nm = sgdbEnglishName(t, key);
+            if (!nm.isEmpty()) return nm;
+        }
+        for (String t : terms) {
+            String tr = myMemoryEnglish(t);
+            if (tr.isEmpty()) continue;
+            String nm = steamStoreEnglishName(tr);
+            if (!nm.isEmpty()) return nm;
+            nm = sgdbEnglishName(tr, key);
+            if (!nm.isEmpty()) return nm;
+            return tr;
+        }
+        String fallback = (en != null && !en.trim().isEmpty()) ? en.trim() : (title == null ? "" : title.trim());
+        return fallback;
+    }
+
+    @JavascriptInterface
+    public void resolveEnglishNameAsync(final String tid, final String title,
+                                        final String en, final String apiKey,
+                                        final String token) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String val = "";
+                try { val = resolveOfficialEnglishName(title, en, apiKey); } catch (Throwable ignored) {}
+                final String out = val == null ? "" : val;
+                try {
+                    web.post(new Runnable() {
+                        @Override public void run() {
+                            String js = "window.onEnglishResolved&&window.onEnglishResolved("
+                                    + JSONObject.quote(token) + "," + JSONObject.quote(out) + ")";
+                            web.evaluateJavascript(js, null);
+                        }
+                    });
+                } catch (Throwable ignored) {}
+            }
+        }).start();
     }
 
     private String writeMeta(String tid, String title, String kind, String[] fk,
