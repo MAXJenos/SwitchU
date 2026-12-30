@@ -77,7 +77,7 @@ protected:
     void onContentRender(nxui::Renderer& ren) override;
 
 private:
-    enum class Action { None, Shift, Page, Chinese, Space, Backspace, Return, Accept, Cancel };
+    enum class Action { None, Shift, Page, Chinese, AllCandidates, Space, Backspace, Return, Accept, Cancel };
     struct Key {
         std::string lower;
         std::string upper;
@@ -142,12 +142,29 @@ private:
     void appendText(const std::string& utf8);
     void appendPinyinLetter(char ch);
     void refreshPinyinCandidates();
+    void refreshAssociationsForChar(std::uint32_t firstCodepoint);
+    void clearAssociations();
     void clearPinyinInput();
     void toggleChineseMode();
-    int candidateCount() const { return static_cast<int>(m_candidates.size()); }
+    bool showingPinyinCandidates() const {
+        return !m_pinyinInput.empty() && !m_candidates.empty();
+    }
+    bool showingAssociations() const {
+        return m_pinyinInput.empty() && !m_associations.empty();
+    }
+    bool candidateRowActive() const {
+        return m_chineseMode && (showingPinyinCandidates() || showingAssociations());
+    }
+    int candidateCount() const;
     std::string candidateText(int index) const;
     bool commitPinyinCandidate(int index);
     bool commitFirstPinyinCandidate();
+    void openAllCandidates();
+    void closeAllCandidates();
+    void moveAllCandidateSelection(int dx, int dy);
+    bool commitAllCandidateSelection();
+    nxui::Rect allCandidatesPanelRect() const;
+    nxui::Rect allCandidateCellRect(int row, int column) const;
     void backspace();
     void clearText();
     void deleteSelection();
@@ -218,8 +235,18 @@ private:
     float m_backspaceRepeatLeft = 0.f;
     // Pinyin IME composition state for Chinese input.
     std::string m_pinyinInput;
+    int m_pinyinMatchLen = 0;
     std::vector<std::uint32_t> m_candidates;
+    std::vector<std::string> m_associations;
     int m_candidatePage = 0;
+    bool m_allCandidatesOpen = false;
+    int m_allCandidatePage = 0;
+    int m_allCandidateRow = 0;
+    int m_allCandidateColumn = 0;
+    int m_touchAllRow = -1;
+    int m_touchAllColumn = -1;
+    static constexpr int kAllCandidateRows = 5;
+    static constexpr int kAllCandidatesPerPage = 11 * kAllCandidateRows;
 
     std::vector<std::vector<Key>> m_letters;
     std::vector<std::vector<Key>> m_symbols;
