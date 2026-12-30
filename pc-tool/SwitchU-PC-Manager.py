@@ -102,6 +102,51 @@ namespace SU {
   public static class FileOps {
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     static extern int SHCreateItemFromParsingName(string pszPath, IntPtr pbc, ref Guid riid, out IShellItem ppv);
+    [DllImport("shell32.dll")]
+    static extern int SHGetIDListFromObject([MarshalAs(UnmanagedType.IUnknown)] object obj, out IntPtr pidl);
+    [DllImport("shell32.dll")]
+    static extern int SHCreateItemFromIDList(IntPtr pidl, ref Guid iid, out IShellItem item);
+    static IShellItem ShellItem(object obj, string path) {
+      Guid iid = typeof(IShellItem).GUID;
+      IShellItem item;
+      IntPtr pidl;
+      if (SHGetIDListFromObject(obj, out pidl) == 0) {
+        try {
+          if (SHCreateItemFromIDList(pidl, ref iid, out item) == 0) return item;
+        } finally { Marshal.FreeCoTaskMem(pidl); }
+      }
+      Marshal.ThrowExceptionForHR(SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out item));
+      return item;
+    }
+    // BHID_Stream reads the device resource directly without Explorer copy UI.
+    public static void ReadStream(object source, string path, string dest, long expected) {
+      IShellItem item = ShellItem(source, path);
+      Guid handler = new Guid("1cebb3ab-7c10-499a-a417-92ca16c4cb83");
+      Guid iid = typeof(System.Runtime.InteropServices.ComTypes.IStream).GUID;
+      IntPtr raw = IntPtr.Zero, count = Marshal.AllocCoTaskMem(4);
+      System.Runtime.InteropServices.ComTypes.IStream stream = null;
+      try {
+        item.BindToHandler(IntPtr.Zero, ref handler, ref iid, out raw);
+        stream = (System.Runtime.InteropServices.ComTypes.IStream)Marshal.GetObjectForIUnknown(raw);
+        using (var file = new System.IO.FileStream(dest, System.IO.FileMode.CreateNew, System.IO.FileAccess.Write)) {
+          byte[] bytes = new byte[65536];
+          while (expected <= 0 || file.Length < expected) {
+            Marshal.WriteInt32(count, 0);
+            int request = expected > 0 ? (int)Math.Min(expected - file.Length, bytes.Length) : bytes.Length;
+            stream.Read(bytes, request, count);
+            int n = Marshal.ReadInt32(count);
+            if (n == 0) break;
+            file.Write(bytes, 0, n);
+          }
+          if (expected > 0 && file.Length != expected) throw new System.IO.IOException("Incomplete USB transfer");
+        }
+      } finally {
+        if (stream != null) Marshal.ReleaseComObject(stream);
+        if (raw != IntPtr.Zero) Marshal.Release(raw);
+        Marshal.FreeCoTaskMem(count);
+        Marshal.ReleaseComObject(item);
+      }
+    }
     public static int DeleteSilent(string parsingName) {
       Guid iid = new Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe");
       IShellItem item;
@@ -126,20 +171,27 @@ namespace SU {
       fo.RenameItem(item, newName, IntPtr.Zero);
       return fo.PerformOperations();
     }
-    public static int CopySilent(string srcPath, string destFolderPath, string destName) {
-      Guid iid = new Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe");
+    public static void Upload(string srcPath, object folder, string path, string destName) {
+      Guid iid = typeof(IShellItem).GUID;
       IShellItem src;
-      int hr = SHCreateItemFromParsingName(srcPath, IntPtr.Zero, ref iid, out src);
-      if (hr != 0) return hr;
-      IShellItem dst;
-      hr = SHCreateItemFromParsingName(destFolderPath, IntPtr.Zero, ref iid, out dst);
-      if (hr != 0) return hr;
-      Guid clsid = new Guid("3ad05575-8857-4850-9277-11b85bdb8e09");
-      object obj = Activator.CreateInstance(Type.GetTypeFromCLSID(clsid));
-      IFileOperation fo = (IFileOperation)obj;
-      fo.SetOperationFlags(0x4 | 0x10 | 0x200 | 0x400);
-      fo.CopyItem(src, dst, destName, IntPtr.Zero);
-      return fo.PerformOperations();
+      Marshal.ThrowExceptionForHR(SHCreateItemFromParsingName(srcPath, IntPtr.Zero, ref iid, out src));
+      IShellItem dst = null;
+      IFileOperation fo = null;
+      try {
+        dst = ShellItem(folder, path);
+        fo = (IFileOperation)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("3ad05575-8857-4850-9277-11b85bdb8e09")));
+        // FOF_NO_UI | FOFX_EARLYFAILURE: report errors to the manager instead of creating dialogs.
+        Marshal.ThrowExceptionForHR(fo.SetOperationFlags(0x614 | 0x100000));
+        Marshal.ThrowExceptionForHR(fo.CopyItem(src, dst, destName, IntPtr.Zero));
+        Marshal.ThrowExceptionForHR(fo.PerformOperations());
+        int aborted;
+        Marshal.ThrowExceptionForHR(fo.GetAnyOperationsAborted(out aborted));
+        if (aborted != 0) throw new System.IO.IOException("USB upload cancelled");
+      } finally {
+        if (fo != null) Marshal.ReleaseComObject(fo);
+        if (dst != null) Marshal.ReleaseComObject(dst);
+        Marshal.ReleaseComObject(src);
+      }
     }
   }
 }
@@ -172,7 +224,20 @@ function Get-Items($folder) {
   try { return @($folder.Items()) } catch { return @() }
 }
 function Get-NameOf($item) {
-  try { return [string]$item.Name } catch { return "" }
+  try {
+    if (-not $item.IsFolder) {
+      $actual = [string]$item.ExtendedProperty('System.FileName')
+      if ($actual) { return $actual }
+    }
+  } catch {}
+  try { return [string]$item.Name } catch { return '' }
+}
+function Get-SizeOf($item) {
+  try {
+    $size = $item.ExtendedProperty('System.Size')
+    if ($null -ne $size) { return [long]$size }
+  } catch {}
+  try { return [long]$item.Size } catch { return 0 }
 }
 function Test-RootFolder($folder) {
   for ($t = 0; $t -lt 4; $t++) {
@@ -208,7 +273,7 @@ function Find-StorageRoot($folder, [string]$prefix, [int]$depth) {
 function Find-Root {
   if ($null -ne $script:rootFolder) { return }
   $lastSeen = @()
-  for ($attempt = 0; $attempt -lt 16; $attempt++) {
+  for ($attempt = 0; $attempt -lt 3; $attempt++) {
     $pc = $null
     try { $pc = $script:sh.NameSpace(17) } catch {}
     $items = @()
@@ -219,6 +284,7 @@ function Find-Root {
       $tp = ""; try { $tp = [string]$it.Type } catch {}
       $pth = ""; try { $pth = [string]$it.Path } catch {}
       $seen += ($nm + " [" + $tp + "]")
+      if ($script:devFilter -eq "" -and $attempt -eq 0 -and $nm -notlike "*Switch*") { continue }
       if ($script:devFilter -ne "" -and ($nm -notlike ("*" + $script:devFilter + "*"))) { continue }
       if ($pth -match "^[A-Za-z]:\\") { continue }
       $f = $null; try { $f = $it.GetFolder } catch {}
@@ -232,7 +298,7 @@ function Find-Root {
   throw ("No MTP device found. Make sure the Switch is unlocked and MTP is running. This PC items: " + ($lastSeen -join "; "))
 }
 function Get-SubFolder($folder, [string]$name, [string]$rel) {
-  for ($t = 0; $t -lt 30; $t++) {
+  for ($t = 0; $t -lt 4; $t++) {
     foreach ($c in (Get-Items $folder)) {
       if ((Get-NameOf $c) -eq $name) {
         $isDir = $false; try { $isDir = [bool]$c.IsFolder } catch {}
@@ -266,7 +332,7 @@ function Get-ItemByPath([string]$rel) {
   $parts = Split-PathParts $rel
   $folder = Get-Folder $parts[0]
   $leaf = $parts[1]
-  for ($t = 0; $t -lt 30; $t++) {
+  for ($t = 0; $t -lt 2; $t++) {
     foreach ($c in (Get-Items $folder)) {
       if ((Get-NameOf $c) -eq $leaf) { return $c }
     }
@@ -300,15 +366,6 @@ function Silent-Kill($item, [string]$oldName) {
   try { $null = Silent-DeleteItem $item } catch {}
   return $true
 }
-function Silent-CopyItem([string]$local, $folder, [string]$leaf) {
-  try {
-    $dst = ""
-    try { $dst = [string]$folder.Path } catch {}
-    if ($dst -eq "") { return $false }
-    $hr = [SU.FileOps]::CopySilent($local, $dst, $leaf)
-    return ($hr -eq 0)
-  } catch { return $false }
-}
 function Do-List([string]$rel) {
   $folder = Get-Folder $rel
   $out = @()
@@ -317,44 +374,14 @@ function Do-List([string]$rel) {
     if ($nm -eq "") { continue }
     $isDir = $false; try { $isDir = [bool]$c.IsFolder } catch {}
     $sz = 0
-    if (-not $isDir) { try { $sz = [int64]$c.Size } catch {} }
+    if (-not $isDir) { $sz = Get-SizeOf $c }
     $out += @{ name = $nm; dir = $isDir; size = $sz }
   }
   return $out
 }
 function Do-Get([string]$rel, [string]$local) {
   $item = Get-ItemByPath $rel
-  $destDir = Split-Path -Parent $local
-  if (Test-Path -LiteralPath $local) { Remove-Item -LiteralPath $local -Force }
-  $iname = Get-NameOf $item
-  # Copy into a brand-new empty per-transfer folder. Shell CopyHere shows the
-  # Windows "Copy and Replace" confirmation whenever the destination filename
-  # already exists (a leftover icon.img/hero.img in %TEMP% from another reader
-  # or AV/indexer holding it open), even with FOF_NOCONFIRMATION on some builds.
-  $workDir = Join-Path $destDir ("switchu_mtp_get_" + [guid]::NewGuid().ToString("N"))
-  New-Item -ItemType Directory -Force -Path $workDir | Out-Null
-  try {
-    $orig = Join-Path $workDir $iname
-    $dest = $script:sh.NameSpace($workDir)
-    $dest.CopyHere($item, 0x614)
-    $done = $false
-    for ($t = 0; $t -lt 600 -and -not $done; $t++) {
-      if (Test-Path -LiteralPath $orig) {
-        $s1 = -1; try { $s1 = (Get-Item -LiteralPath $orig).Length } catch {}
-        Start-Sleep -Milliseconds 120
-        $s2 = -1; try { $s2 = (Get-Item -LiteralPath $orig).Length } catch {}
-        if ($s1 -ge 0 -and $s1 -eq $s2) {
-          try {
-            Move-Item -LiteralPath $orig -Destination $local -Force
-            $done = $true; break
-          } catch {}
-        }
-      } else { Start-Sleep -Milliseconds 150 }
-    }
-    if (-not (Test-Path -LiteralPath $local)) { throw ("Copy from MTP failed for " + $iname) }
-  } finally {
-    Remove-Item -Recurse -Force -LiteralPath $workDir -ErrorAction SilentlyContinue
-  }
+  [SU.FileOps]::ReadStream($item, $item.Path, $local, (Get-SizeOf $item))
 }
 function Do-Put([string]$rel, [string]$local) {
   $parts = Split-PathParts $rel
@@ -373,15 +400,15 @@ function Do-Put([string]$rel, [string]$local) {
   try {
     # 1) Copy to a brand-new temporary filename: destination never exists, so
     #    Windows can never show a "copy and replace" confirmation dialog.
-    $folder.CopyHere($stagedTmp, 0x614)
+    [SU.FileOps]::Upload($stagedTmp, $folder.Self, $folder.Self.Path, $tmpName)
     $uploaded = $false; $lastSz = -1
     for ($t = 0; $t -lt 600 -and -not $uploaded; $t++) {
       Start-Sleep -Milliseconds 150
       if ($t -gt 0 -and ($t % 15) -eq 0) { try { $folder = Get-Folder $parts[0] } catch {} }
       foreach ($c in (Get-Items $folder)) {
         if ((Get-NameOf $c) -eq $tmpName) {
-          $lastSz = -1; try { $lastSz = [int64]$c.Size } catch {}
-          if ($lastSz -eq $expected -or ($lastSz -eq 0 -and $t -ge 12)) { $uploaded = $true; break }
+          $lastSz = Get-SizeOf $c
+          if ($lastSz -eq $expected) { $uploaded = $true; break }
         }
       }
     }
@@ -427,15 +454,15 @@ function Do-Put([string]$rel, [string]$local) {
       foreach ($c in (Get-Items $frCheck)) {
         if ((Get-NameOf $c) -eq $leaf) { throw ("目标文件仍然存在，已取消覆盖以避免弹窗: " + $leaf) }
       }
-      $folder.CopyHere($stagedFinal, 0x614)
+      [SU.FileOps]::Upload($stagedFinal, $folder.Self, $folder.Self.Path, $leaf)
       $ok = $false
       for ($t = 0; $t -lt 400 -and -not $ok; $t++) {
         Start-Sleep -Milliseconds 150
         if ($t -gt 0 -and ($t % 15) -eq 0) { try { $folder = Get-Folder $parts[0] } catch {} }
         foreach ($c in (Get-Items $folder)) {
           if ((Get-NameOf $c) -eq $leaf) {
-            $lastSz = -1; try { $lastSz = [int64]$c.Size } catch {}
-            if ($lastSz -eq $expected -or ($lastSz -eq 0 -and $t -ge 12)) { $ok = $true; break }
+            $lastSz = Get-SizeOf $c
+            if ($lastSz -eq $expected) { $ok = $true; break }
           }
         }
       }
@@ -586,56 +613,49 @@ class Mtp:
         self.errbuf = []
         self.seq = 0
         self.lock = threading.Lock()
-        self.start_lock = threading.Lock()
         self._start()
 
     def _start(self):
-        with self.start_lock:
-            script = ensure_worker_script()
-            enc = base64.b64encode(self.dev.encode("utf-8")).decode("ascii")
-            flags = 0x08000000 if os.name == "nt" else 0
-            self.proc = subprocess.Popen(
-                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-DevB64", enc],
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                creationflags=flags)
-            self.qq = queue.Queue()
-            self.errbuf = []
-            proc = self.proc
+        script = ensure_worker_script()
+        enc = base64.b64encode(self.dev.encode("utf-8")).decode("ascii")
+        flags = 0x08000000 if os.name == "nt" else 0
+        self.proc = subprocess.Popen(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-DevB64", enc],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            creationflags=flags)
+        self.qq = queue.Queue()
+        self.errbuf = []
+        proc = self.proc
 
-            def rd():
-                try:
-                    for ln in iter(proc.stdout.readline, b""):
-                        self.qq.put(ln.decode("utf-8", "replace").strip())
-                except Exception:
-                    pass
-                self.qq.put(None)
-
-            def rde():
-                try:
-                    self.errbuf.append(proc.stderr.read().decode("utf-8", "replace"))
-                except Exception:
-                    pass
-
-            threading.Thread(target=rd, daemon=True).start()
-            threading.Thread(target=rde, daemon=True).start()
-            self.seq = 0
-            self.alive = True
+        def rd():
             try:
-                self._call("ping", timeout=40)
-            except Exception as e:
-                self.alive = False
-                self.last_err = str(e)
-                raise
+                for ln in iter(proc.stdout.readline, b""):
+                    self.qq.put(ln.decode("utf-8", "replace").strip())
+            except Exception:
+                pass
+            self.qq.put(None)
+
+        def rde():
+            try:
+                self.errbuf.append(proc.stderr.read().decode("utf-8", "replace"))
+            except Exception:
+                pass
+
+        threading.Thread(target=rd, daemon=True).start()
+        threading.Thread(target=rde, daemon=True).start()
+        self.seq = 0
+        self.alive = True
+        try:
+            self._call("ping", timeout=20)
+        except Exception as e:
+            self.close()
+            self.last_err = str(e)
+            raise
 
     def _ensure(self):
-        if self.alive and self.proc is not None and self.proc.poll() is None:
-            return True
-        try:
-            self._start()
-            return True
-        except Exception as e:
-            self.last_err = str(e)
-            return False
+        # Only a user reconnect can start a new session. Queued thumbnail jobs
+        # must never revive a disconnected bridge or replay an uncertain write.
+        return self.alive and self.proc is not None and self.proc.poll() is None
 
     def close(self):
         self.alive = False
@@ -664,15 +684,14 @@ class Mtp:
             except Exception as ex:
                 self.alive = False
                 raise RuntimeError("MTP 写入失败: " + str(ex))
-            deadline = time.time() + timeout
+            deadline = time.monotonic() + timeout
             while True:
-                left = deadline - time.time()
-                if left <= 0:
-                    raise RuntimeError("MTP 操作超时（%ds）：%s" % (timeout, action))
                 try:
-                    ln = self.qq.get(timeout=left)
+                    ln = self.qq.get(timeout=max(0, deadline - time.monotonic()))
                 except queue.Empty:
-                    raise RuntimeError("MTP 操作超时（%ds）：%s" % (timeout, action))
+                    self.close()
+                    self.last_err = "USB 操作超时，请检查连接并重新连接主机（%s）" % action
+                    raise TimeoutError(self.last_err) from None
                 if ln is None:
                     self.alive = False
                     time.sleep(0.1)
@@ -728,7 +747,7 @@ class Mtp:
         if not self._ensure():
             return None
         try:
-            d = self._call("list", p, timeout=120)
+            d = self._call("list", p, timeout=20)
             if d is None:
                 return []
             if isinstance(d, dict):
@@ -746,7 +765,7 @@ class Mtp:
             fd, tmp = tempfile.mkstemp(prefix="sumtp_")
             os.close(fd)
             os.remove(tmp)
-            self._call("get", p, tmp, timeout=180)
+            self._call("get", p, tmp, timeout=20)
             with open(tmp, "rb") as f:
                 return f.read()
         except Exception as e:
@@ -767,7 +786,7 @@ class Mtp:
         with open(tmp, "wb") as f:
             f.write(data)
         try:
-            self._call("put", p, tmp, timeout=240)
+            self._call("put", p, tmp, timeout=90)
         except Exception as e:
             self.last_err = str(e)
             raise
@@ -2454,6 +2473,8 @@ class App(tk.Tk):
                 settings_data = m.read("config/SwitchU/settings.json")
                 folders_data = m.read("config/SwitchU/folders.json")
                 sizes = parse_layout_sizes(lay)
+                if isinstance(m, Mtp) and not m._ensure():
+                    raise IOError(m.last_err or "USB 连接已中断，请重新连接主机")
                 page_order = parse_page_order(lay, settings_data, folders_data)
             except Exception as e:
                 try:
@@ -2503,7 +2524,7 @@ class App(tk.Tk):
                     self.err("已连接，但没有读取到游戏列表")
                 else:
                     self.msg("已连接 " + mode + "，%d 个游戏，正在扫描已修改图片..." % len(apps))
-                self.scan_existing_async()
+                self.scan_existing_async(self.layout_snapshot)
                 self.start_layout_watch()
             self.after(0, done)
 
@@ -2547,6 +2568,15 @@ class App(tk.Tk):
                                 bytes(settings_data or b""),
                                 bytes(folders_data or b""))
 
+    def _usb_lost(self, m):
+        if self.m is not m:
+            return
+        self.scan_gen += 1
+        self.thumb_pending.clear()
+        self.stop_backend()
+        self.prog_idle()
+        self.err("USB 连接已中断，请在连接设置中重新连接主机")
+
     def start_layout_watch(self):
         m = self.m
         if m is None:
@@ -2557,16 +2587,25 @@ class App(tk.Tk):
         def work():
             while gen == self.layout_watch_gen and m is self.m:
                 time.sleep(4.0)
-                if self.optimizing:
-                    continue
                 if gen != self.layout_watch_gen or m is not self.m:
                     return
+                if isinstance(m, Mtp):
+                    if not m._ensure():
+                        self.after(0, self._usb_lost, m)
+                        return
+                    if self.thumb_pending or self.art_writes or m.lock.locked():
+                        continue
+                if self.optimizing:
+                    continue
                 try:
                     lay = m.read("config/SwitchU/layout.json")
                     setd = m.read("config/SwitchU/settings.json")
                     fold = m.read("config/SwitchU/folders.json")
                 except Exception:
                     continue
+                if isinstance(m, Mtp) and not m._ensure():
+                    self.after(0, self._usb_lost, m)
+                    return
                 snap = (bytes(lay or b""), bytes(setd or b""), bytes(fold or b""))
                 if snap == getattr(self, "layout_snapshot", None):
                     continue
@@ -2586,7 +2625,7 @@ class App(tk.Tk):
                 self.after(0, apply)
         threading.Thread(target=work, daemon=True).start()
 
-    def scan_existing_async(self):
+    def scan_existing_async(self, snapshot=None):
         m = self.m
         if m is None:
             return
@@ -2595,9 +2634,12 @@ class App(tk.Tk):
         self.prog_busy("正在扫描已修改图片...")
 
         def work():
-            lay = m.read("config/SwitchU/layout.json")
-            setd = m.read("config/SwitchU/settings.json")
-            fold = m.read("config/SwitchU/folders.json")
+            if snapshot is not None:
+                lay, setd, fold = snapshot
+            else:
+                lay = m.read("config/SwitchU/layout.json")
+                setd = m.read("config/SwitchU/settings.json")
+                fold = m.read("config/SwitchU/folders.json")
             try:
                 order = parse_page_order(lay, setd, fold)
             except Exception:
@@ -2684,6 +2726,9 @@ class App(tk.Tk):
                 # a slot on every iteration; scan itself keeps running (no pause).
                 time.sleep(0.012)
                 if g != self.scan_gen or m is not self.m:
+                    return
+                if isinstance(m, Mtp) and not m._ensure():
+                    self.after(0, self._usb_lost, m)
                     return
                 ks = self.existing_kinds(t, m, sizes)
                 done[0] += 1

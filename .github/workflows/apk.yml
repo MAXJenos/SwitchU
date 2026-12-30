@@ -62,6 +62,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -X utf8 tests/manager_preview_test.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -X utf8 tests/manager_mtp_test.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -m PyInstaller --onefile --windowed --noupx --name SwitchU-PC-Manager pc-tool/SwitchU-PC-Manager.py
       - uses: actions/upload-artifact@v4
         with:
