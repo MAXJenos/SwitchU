@@ -625,7 +625,7 @@ public class Bridge {
                         try (InputStream in = c.getInputStream()) {
                             new java.io.DataInputStream(in).readFully(body);
                         }
-                        ftp.stor(dest, CompactPng.pack(body));
+                        ftp.stor(dest, CompactPng.forUpload(body));
                     } else ftp.stor(dest, c.getInputStream());
                     c.disconnect();
                     return writeMeta(tid, title, kind, fk, gid, gname, cid, query);
@@ -679,7 +679,7 @@ public class Bridge {
             java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
             out.compress(Bitmap.CompressFormat.PNG, 100, bos);
             out.recycle(); src.recycle();
-            byte[] png = CompactPng.pack(bos.toByteArray());
+            byte[] png = CompactPng.forUpload(bos.toByteArray());
             String dir = "config/SwitchU/customize";
             String metaRaw = null;
             try { metaRaw = new String(ftp.retr(dir + "/wallpaper.json"), StandardCharsets.UTF_8); } catch (Throwable ignored) {}
@@ -711,7 +711,7 @@ public class Bridge {
             if (fk == null) return "ERR:unknown kind";
             byte[] data = Base64.decode(b64, Base64.DEFAULT);
             if (data.length == 0) return "ERR:图片为空";
-            ftp.stor(BASE + tid + "/" + fk[0], CompactPng.pack(data));
+            ftp.stor(BASE + tid + "/" + fk[0], CompactPng.forUpload(data));
             return writeMeta(tid, title, kind, fk, "", "", "", query);
         } catch (Throwable e) {
             try { if (ftp != null) { ftp.close(); } } catch (Throwable ignored) {}

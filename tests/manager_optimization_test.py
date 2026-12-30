@@ -56,3 +56,27 @@ try:fn(m,lambda *a:None,lambda:True);assert False
 except IOError:assert all(m.files[p]==b for p,b in sample.items())
 m=Fake();m.files[hero+'.su-bak']=m.files.pop(hero);fn(m,lambda *a:None,lambda:True);assert hero in m.files
 print('FTP, MTP, pixels, metadata, cache, cancellation and rollback OK')
+
+# Even level-9 deflate leaves room when the original uses no row prediction.
+from PIL import PngImagePlugin
+for mode in ('L','LA','RGB','RGBA'):
+    w,h=307,133
+    source=Image.frombytes(mode,(w,h),bytes((x*(c+1)+y*(c+3))%256
+        for y in range(h) for x in range(w) for c in range(len(mode))))
+    buf=io.BytesIO(); info=PngImagePlugin.PngInfo(); info.add_text('source','SwitchU')
+    source.save(buf,'PNG',pnginfo=info,icc_profile=b'profile')
+    prefix=buf.getvalue()[:buf.getvalue().index(b'IDAT')-4]
+    pixels=source.tobytes(); stride=w*len(mode)
+    unfiltered=b''.join(b'\x00'+pixels[i:i+stride] for i in range(0,len(pixels),stride))
+    old=prefix+lib['_png_idat'](zlib.compress(unfiltered,9))+buf.getvalue()[-12:]
+    for thorough in (False,True):
+        new=lib['compact_png'](old,thorough=thorough)
+        decoded=Image.open(io.BytesIO(new))
+        assert new.startswith(prefix) and len(new)<len(old)
+        assert decoded.mode==mode and decoded.tobytes()==pixels
+        # Manual optimization may improve a quick upload, then must be stable.
+        final=lib['compact_png'](new)
+        assert len(final)<=len(new) and lib['compact_png'](final)==final
+        if thorough: assert final==new
+    assert lib['compact_png'](old[:-2])==old[:-2]
+print('Lossless row filtering, metadata and repeat optimization OK')

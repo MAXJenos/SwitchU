@@ -16,7 +16,13 @@ public class CompactPngTest {
         ImageIO.write(img, "png", buf);
         byte[] raw = buf.toByteArray(), packed = CompactPng.pack(raw);
         BufferedImage out = ImageIO.read(new ByteArrayInputStream(packed));
-        assert packed.length <= raw.length;
+        assert packed.length < raw.length / 2;
+        assert CompactPng.pack(packed) == packed;
+        byte[] quick = CompactPng.forUpload(raw);
+        BufferedImage uploaded = ImageIO.read(new ByteArrayInputStream(quick));
+        assert quick.length < raw.length && Arrays.equals(img.getRGB(0,0,w,h,null,0,w),
+            uploaded.getRGB(0,0,w,h,null,0,w));
+        assert CompactPng.pack(quick).length <= quick.length;
         assert Arrays.equals(img.getRGB(0,0,w,h,null,0,w),out.getRGB(0,0,w,h,null,0,w));
         System.out.println("ARGB matched: "+raw.length+" to "+packed.length);
         byte[] truncated = Arrays.copyOf(raw, raw.length-5);

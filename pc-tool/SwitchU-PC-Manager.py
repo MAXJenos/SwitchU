@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
-from PIL import Image, ImageTk
+from PIL import Image, ImageTk, PngImagePlugin
 
 HERE = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
 CFG = os.path.join(HERE, "config.json")
@@ -1524,8 +1524,41 @@ def optimize_existing(m, progress, connected):
     return ('优化完成' if done==len(files) and connected() else '已停止')+' · 已检查 %d 个文件\n'%done+summary()
 
 
-def compact_png(data):
-    """Repack the same filtered PNG bytes. Keep all other chunks verbatim."""
+def _png_idat(packed):
+    chunk = b'IDAT' + packed
+    return struct.pack('>I', len(packed)) + chunk + struct.pack('>I', zlib.crc32(chunk))
+
+
+def _refilter_png(data, raw, packed, thorough):
+    # Only direct, 8-bit samples. Never convert palettes, interlacing or 16-bit data.
+    w, h, depth, color, cm, fm, interlace = struct.unpack_from('>IIBBBBB', data, 16)
+    channels = {0: 1, 2: 3, 4: 2, 6: 4}.get(color)
+    if (not channels or depth != 8 or cm or fm or interlace or not 0 < w <= 16384
+            or not 0 < h <= 16384 or (1 + w * channels) * h != len(raw)):
+        return packed
+    # Decode only the bounded raster, without processing embedded metadata.
+    with Image.open(io.BytesIO(data[:33] + _png_idat(packed) + data[-12:])) as im:
+        im.load()
+        # Only transplant IDAT payloads. Keep the original profile, tRNS and text.
+        im.info.clear()
+        chunks = PngImagePlugin.getchunks(im, optimize=True, compress_type=zlib.Z_FILTERED)
+        if chunks[0][:2] != (b'IHDR', data[16:29]):
+            return packed
+        filtered = b''.join(part for kind, part, _ in chunks if kind == b'IDAT')
+        candidate = filtered
+        if thorough:
+            rows = zlib.decompress(filtered)
+            if rows != raw:
+                candidate = min(filtered, zlib.compress(rows, 9), key=len)
+        if len(candidate) < len(packed):
+            with Image.open(io.BytesIO(data[:33] + _png_idat(candidate) + data[-12:])) as check:
+                if check.mode == im.mode and check.size == im.size and check.tobytes() == im.tobytes():
+                    return candidate
+    return packed
+
+
+def compact_png(data, *, thorough=True):
+    """Choose the smallest lossless PNG encoding, preserving all non-image chunks."""
     if not data.startswith(b'\x89PNG\r\n\x1a\n') or len(data) > 12 << 20:
         return data
     first = end = None
@@ -1539,24 +1572,26 @@ def compact_png(data):
                 return data
             if zlib.crc32(data[i+4:after-4]) != struct.unpack_from('>I', data, after-4)[0]:
                 return data
+            if kind == b'IEND' and after != len(data):
+                return data
             if kind == b'IDAT':
                 if end is not None and i != end:
                     return data
                 first, end = first or i, after
                 parts.append(data[i+8:after-4])
             i = after
-        if not parts or i != len(data) or kind != b'IEND':
+        if (not parts or i != len(data) or kind != b'IEND' or n
+                or data[8:16] != struct.pack('>I4s', 13, b'IHDR')):
             return data
         decoder = zlib.decompressobj()
         raw = decoder.decompress(b''.join(parts), 36 << 20)
         if not decoder.eof or decoder.unused_data:
             return data
-        packed = zlib.compress(raw, 9)
+        packed = _refilter_png(data, raw, zlib.compress(raw, 9), thorough)
         if len(packed) + 12 >= end - first:
             return data
-        chunk = b'IDAT' + packed
-        return data[:first] + struct.pack('>I',len(packed)) + chunk + struct.pack('>I',zlib.crc32(chunk)) + data[end:]
-    except (struct.error, zlib.error, MemoryError):
+        return data[:first] + _png_idat(packed) + data[end:]
+    except (struct.error, zlib.error, MemoryError, OSError, ValueError, SyntaxError, IndexError):
         return data
 
 
@@ -1586,7 +1621,7 @@ def apply_art(m, tid, title, kind, url=None, raw=None, gid=0, gname="", cid=0, q
         except Exception:
             pass
         for key, tw, th in slots:
-            buf = io.BytesIO(); cover_crop(tw, th).save(buf, "PNG"); png = compact_png(buf.getvalue())
+            buf = io.BytesIO(); cover_crop(tw, th).save(buf, "PNG"); png = compact_png(buf.getvalue(), thorough=False)
             for suffix in (".png", ".orig.png"):
                 path = "%s/%s%s" % (base_dir, key, suffix)
                 try:
@@ -1616,7 +1651,7 @@ def apply_art(m, tid, title, kind, url=None, raw=None, gid=0, gname="", cid=0, q
         raise Exception("下载失败")
     d = "config/SwitchU/steamgriddb/" + tid
     dest = FILES[kind]
-    data = compact_png(data)
+    data = compact_png(data, thorough=False)
     try:
         m.write(d + "/" + dest, data)
     except Exception:
