@@ -25,6 +25,7 @@ void IconGrid::setup(std::vector<std::shared_ptr<GlossyIcon>> icons,
                      float padX, float padY)
 {
     m_allIcons = std::move(icons);
+    m_lastFocusIndex = -1;
     reconfigureLayout(cols, rows, cellW, cellH, padX, padY);
 }
 
@@ -136,7 +137,6 @@ void IconGrid::dragLineToTouchDelta(float touchDeltaX) {
     const float offset = std::clamp(m_lineDragStartOffset - touchDeltaX / spacing,
                                     0.f, maxIdx);
     m_lineScrollOffset.setImmediate(offset);
-    m_lineLayoutCacheCount = -1;
 }
 
 int IconGrid::nearestFocusableToLineOffset() const {
@@ -380,6 +380,7 @@ nxui::Rect IconGrid::gridSpanRect(int globalIndex, int columns, int rows) const 
 }
 
 void IconGrid::layoutLine() {
+    m_lineLayoutCacheCount = -1;
     nxui::Widget* prevFocused = m_focus.current();
     clearChildren();
 
@@ -420,23 +421,17 @@ void IconGrid::layoutLine() {
 
     std::vector<nxui::Widget*> fItems;
     fItems.reserve(m_allIcons.size());
+    int previousFocusable = -1;
+    int nextFocusable = 0;
     for (size_t i = 0; i < m_allIcons.size(); ++i) {
         auto& icon = m_allIcons[i];
         clearEdgePagingActions(*icon);
-        int left = -1;
-        for (int j = (int)i - 1; j >= 0; --j) {
-            if (m_allIcons[(size_t)j] && m_allIcons[(size_t)j]->isFocusable()) {
-                left = j;
-                break;
-            }
-        }
-        int right = -1;
-        for (int j = (int)i + 1; j < (int)m_allIcons.size(); ++j) {
-            if (m_allIcons[(size_t)j] && m_allIcons[(size_t)j]->isFocusable()) {
-                right = j;
-                break;
-            }
-        }
+        const int left = previousFocusable;
+        if (icon->isFocusable()) previousFocusable = static_cast<int>(i);
+        nextFocusable = std::max(nextFocusable, static_cast<int>(i) + 1);
+        while (nextFocusable < static_cast<int>(m_allIcons.size())
+               && !m_allIcons[nextFocusable]->isFocusable()) ++nextFocusable;
+        const int right = nextFocusable < static_cast<int>(m_allIcons.size()) ? nextFocusable : -1;
         // Dead-end at the strip ends (self) unless infinite wrap is on.
         // nullptr would fall through to spatial nav and yank focus into chrome.
         nxui::Widget* leftW = left >= 0 ? m_allIcons[(size_t)left].get()
@@ -513,10 +508,13 @@ int IconGrid::focusedGlobalIndex() const {
     auto* cur = m_focus.current();
     if (!cur)
         return -1;
-    for (int i = 0; i < (int)m_allIcons.size(); ++i) {
-        if (m_allIcons[i].get() == cur)
-            return i;
-    }
+    // Verify pointer identity on every hit so swaps and model rebuilds are safe.
+    const int count = static_cast<int>(m_allIcons.size());
+    for (const int i : {m_lastFocusIndex, m_lastFocusIndex + 1, m_lastFocusIndex - 1})
+        if (i >= 0 && i < count && m_allIcons[i].get() == cur)
+            return m_lastFocusIndex = i;
+    for (int i = 0; i < count; ++i)
+        if (m_allIcons[i].get() == cur) return m_lastFocusIndex = i;
     return -1;
 }
 
@@ -714,7 +712,9 @@ std::vector<GlossyIcon*> IconGrid::pageIcons() const {
 
 int IconGrid::hitTest(float screenX, float screenY) const {
     if (m_layoutMode == AppLayoutMode::DynamicLine) {
-        for (int i = 0; i < (int)m_allIcons.size(); ++i) {
+        const int center = static_cast<int>(m_lineScrollOffset.value());
+        const int end = std::min(center + 7, static_cast<int>(m_allIcons.size()));
+        for (int i = std::max(0, center - 6); i < end; ++i) {
             nxui::Rect r = dynamicIconRect(i);
             if (r.contains(screenX, screenY))
                 return i;
@@ -937,9 +937,20 @@ void IconGrid::onUpdate(float dt) {
             || std::abs(m_lineLayoutCacheRect.height - m_rect.height) > 0.0001f;
 
         if (layoutDirty) {
-            for (int i = 0; i < (int)m_allIcons.size(); ++i) {
+            const int count = static_cast<int>(m_allIcons.size());
+            const int center = static_cast<int>(offsetNow);
+            const int old = static_cast<int>(m_lineLayoutCacheOffset);
+            const bool rebuild = m_lineLayoutCacheCount != count || std::abs(old - center) > 1
+                || m_lineLayoutCacheRect.x != m_rect.x || m_lineLayoutCacheRect.y != m_rect.y
+                || m_lineLayoutCacheRect.width != m_rect.width || m_lineLayoutCacheRect.height != m_rect.height;
+            // Keep a two-tile margin beyond the render window. On jumps or
+            // reflow also relocate all previous offscreen hit rectangles.
+            const int first = rebuild ? 0 : std::max(0, center - 7);
+            const int end = rebuild ? count : std::min(count, center + 8);
+            for (int i = first; i < end; ++i)
                 m_allIcons[i]->setRect(dynamicIconRect(i));
-            }
+            if (cur >= 0 && (cur < first || cur >= end))
+                m_allIcons[cur]->setRect(dynamicIconRect(cur));
             m_lineLayoutCacheCount = (int)m_allIcons.size();
             m_lineLayoutCacheOffset = offsetNow;
             m_lineLayoutCacheRect = m_rect;
@@ -1001,24 +1012,22 @@ void IconGrid::renderDynamicLine(nxui::Renderer& ren) {
     clip.height = std::max(m_rect.bottom(), layoutH);
     ren.pushClipRect(clip);
 
-    // The focused index is a linear scan over every icon. Reading it inside the
-    // loop made the whole pass quadratic in the installed title count for a
-    // value that cannot change while the loop runs.
     const int focusedIndex = focusedGlobalIndex();
-
+    const int count = static_cast<int>(m_allIcons.size());
+    const float offset = m_lineScrollOffset.value();
+    const int start = std::max(0, static_cast<int>(std::ceil(offset - 4.5f)));
+    const int end = std::min(count, static_cast<int>(std::floor(offset + 4.5f)) + 1);
     auto& candidates = m_lineRenderScratch;
     candidates.clear();
-    candidates.reserve(m_allIcons.size());
-
-    for (int i = 0; i < (int)m_allIcons.size(); ++i) {
-        float s = 1.f;
-        float a = 1.f;
-        float absD = 0.f;
+    candidates.reserve(11);
+    auto collect = [&](int i) {
+        float s, a, absD;
         const nxui::Rect r = dynamicIconRect(i, &s, &a, &absD);
-        if (absD > 4.5f && i != focusedIndex) continue;
-        const float d = r.center().x - m_rect.center().x;
-        candidates.push_back({i, absD, d, s, a, r});
-    }
+        candidates.push_back({i, absD, r.center().x - m_rect.center().x, s, a, r});
+    };
+    if (focusedIndex >= 0 && focusedIndex < start) collect(focusedIndex);
+    for (int i = start; i < end; ++i) collect(i);
+    if (focusedIndex >= end && focusedIndex >= 0) collect(focusedIndex);
 
     std::sort(candidates.begin(), candidates.end(), [](const auto& lhs, const auto& rhs) {
         return lhs.absD > rhs.absD;

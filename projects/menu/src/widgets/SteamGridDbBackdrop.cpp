@@ -144,6 +144,7 @@ void SteamGridDbBackdrop::releaseGpuArtwork() {
     m_decodedCache.clear();
     m_missingArtworkTitleIds.clear();
     m_preloadTitles.clear();
+    m_strip = {};
     for (auto& set : m_sets) {
         set.hero = nxui::Texture{};
         set.logo = nxui::Texture{};
@@ -160,13 +161,6 @@ void SteamGridDbBackdrop::releaseGpuArtwork() {
     m_heroExiting = false;
     m_gapTransition = false;
     m_heroExitT = 0.f;
-    m_heroExitSpeedScale = 1.f;
-    m_enterAfterExit = false;
-    m_pendingEnterSet = -1;
-    m_pendingEnterTitle = 0;
-    m_pendingEnterGapSec = 0.f;
-    m_postExitGapSec = 0.f;
-    m_enterDurScale = 1.f;
     m_snapNextCrossfade = false;
 }
 
@@ -360,6 +354,7 @@ void SteamGridDbBackdrop::settleForUnlock() {
     }
     m_heroExiting = false;
     m_heroExitT = 0.f;
+    m_strip = {};
     m_carouselActive = false;
     m_carouselFocusIndex = -1;
     for (auto& set : m_sets)
@@ -395,13 +390,6 @@ void SteamGridDbBackdrop::setHeroCarouselState(bool active, float offset,
             m_gapTransition = false;
             m_heroExiting = false;
             m_heroExitT = 0.f;
-            m_heroExitSpeedScale = 1.f;
-            m_enterAfterExit = false;
-            m_pendingEnterSet = -1;
-            m_pendingEnterTitle = 0;
-            m_pendingEnterGapSec = 0.f;
-            m_postExitGapSec = 0.f;
-            m_enterDurScale = 1.f;
             m_showPreviousDuringCrossfade = false;
             m_currentDisplayedStale = false;
             m_holdDisplayedHero = false;
@@ -425,6 +413,8 @@ void SteamGridDbBackdrop::setHeroCarouselState(bool active, float offset,
             return;
         }
         m_carouselOffset = offset;
+        if (m_strip.joining && (focusIndex != m_strip.target || m_clock - m_strip.since >= 0.15f))
+            m_strip.joining = false;
         if (focusIndex != m_carouselFocusIndex)
             m_carouselFocusIndex = focusIndex;
         // During a focus change the previous request can still be current.
@@ -436,19 +426,13 @@ void SteamGridDbBackdrop::setHeroCarouselState(bool active, float offset,
     }
     if (!m_carouselActive)
         return;
+    m_strip = {};
     m_carouselActive = false;
     m_carouselFocusIndex = -1;
     for (auto& set : m_sets)
         set.carouselSlot = -1000000000;
     m_heroExiting = false;
     m_heroExitT = 0.f;
-    m_heroExitSpeedScale = 1.f;
-    m_enterAfterExit = false;
-    m_pendingEnterSet = -1;
-    m_pendingEnterTitle = 0;
-    m_pendingEnterGapSec = 0.f;
-    m_postExitGapSec = 0.f;
-    m_enterDurScale = 1.f;
     m_showPreviousDuringCrossfade = false;
     m_currentDisplayedStale = false;
     m_holdDisplayedHero = false;
@@ -456,6 +440,10 @@ void SteamGridDbBackdrop::setHeroCarouselState(bool active, float offset,
     const auto& cur = m_sets[m_current];
     m_artworkOpacity.setImmediate(
         (m_requestedTitleId != 0 && (cur.hasHero || cur.hasLogo)) ? 1.f : 0.f);
+}
+
+float SteamGridDbBackdrop::carouselPosition(const ArtworkSet& set) const {
+    return m_strip.position(set.carouselSlot, &set == &m_sets[m_current], m_carouselOffset, m_clock);
 }
 
 bool SteamGridDbBackdrop::carouselHeroOnScreen() const {
@@ -466,7 +454,7 @@ bool SteamGridDbBackdrop::carouselHeroOnScreen() const {
             continue;
         if (!(set.hasHero && set.hero.valid()))
             continue;
-        const float dx = static_cast<float>(set.carouselSlot) - m_carouselOffset;
+        const float dx = carouselPosition(set);
         if (dx < 0.999f && dx > -0.999f)
             return true;
     }
@@ -484,10 +472,11 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
     // view toggles never leave a stale hero on screen.
     if (!m_enabled && heroTitleId != 0) return;
     const std::string requestedHeroPath = heroTitleId != 0 ? resolvedHeroPath(heroTitleId) : std::string();
-    if (!forceReload && m_requestedTitleId == heroTitleId
+    if (!forceReload && m_requestedLayout == m_layoutMode && m_requestedTitleId == heroTitleId
         && m_requestedLogoTitleId == logoTitleId
         && m_requestedHeroPath == requestedHeroPath)
         return;
+    m_requestedLayout = m_layoutMode;
     if (m_gapTransition) {
         // A newer focus request arrived mid-gap: settle on the already selected
         // next hero so the new request starts from a coherent state.
@@ -579,13 +568,8 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
         m_hadRequestClock = true;
         m_requestSpeed01 = std::clamp(1.f - interval / 0.45f, 0.f, 1.f);
     }
-    // Any new request supersedes a previously deferred post-exit entry.
-    m_enterAfterExit = false;
-    m_pendingEnterSet = -1;
-    m_pendingEnterTitle = 0;
-    m_pendingEnterGapSec = 0.f;
-    m_postExitGapSec = 0.f;
-    m_enterDurScale = 1.f;
+    if (forceReload) m_strip = {};
+    m_exitAlpha = 1.f;
 
     // A direct artwork-to-artwork change may crossfade from the current set.
     // Once focus has visited a title without artwork, the old set is stale and
@@ -607,14 +591,8 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
         ++m_requestGeneration;
         m_appliedGeneration = m_requestGeneration;
         if (m_carouselActive && !forceReload) {
-            // Keep the previous hero anchored at its carousel slot; it simply
-            // scrolls off as the cursor moves across a no-hero tile.
+            if (m_sets[m_current].hasHero) m_strip.pass(m_clock);
             m_heroExiting = false;
-            m_enterAfterExit = false;
-            m_pendingEnterSet = -1;
-            m_pendingEnterTitle = 0;
-            m_pendingEnterGapSec = 0.f;
-            m_postExitGapSec = 0.f;
             m_showPreviousDuringCrossfade = false;
             m_currentDisplayedStale = true;
             m_holdDisplayedHero = false;
@@ -650,8 +628,11 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
     }
 
     const bool paired = (logoTitleId == 0 || logoTitleId == heroTitleId);
-    const bool hasFiles = SteamGridDbManager::hasHeroAtPath(heroTitleId, requestedHeroPath)
-        || SteamGridDbManager::hasLogoFile(logoTitleId);
+    const bool hasHero = SteamGridDbManager::hasHeroAtPath(heroTitleId, requestedHeroPath);
+    if (m_carouselActive && !forceReload && !hasHero && m_sets[m_current].hasHero)
+        m_strip.pass(m_clock);
+    // Grid does not draw logos. A logo alone must not consume a full background slot.
+    const bool hasFiles = hasHero || (useFullHeroOpacity() && SteamGridDbManager::hasLogoFile(logoTitleId));
 
     if (forceReload) {
         m_waitForGpuBeforeUpload = true;
@@ -671,7 +652,7 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
     if (hasFiles || forceReload)
         std::erase(m_missingArtworkTitleIds, heroTitleId);
 
-    if (!forceReload && !hasFiles) {
+    if (!hasFiles && (!forceReload || !useFullHeroOpacity())) {
         if (m_pendingDecode && m_pendingDecode->state)
             m_pendingDecode->state->cancelled.store(true);
         m_readyArtwork.reset();
@@ -689,11 +670,6 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
         }
         if (m_carouselActive) {
             m_heroExiting = false;
-            m_enterAfterExit = false;
-            m_pendingEnterSet = -1;
-            m_pendingEnterTitle = 0;
-            m_pendingEnterGapSec = 0.f;
-            m_postExitGapSec = 0.f;
             m_showPreviousDuringCrossfade = false;
             m_currentDisplayedStale = true;
             m_holdDisplayedHero = false;
@@ -738,44 +714,10 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
             // from a no-hero game after the previous fade-out), restart the
             // transition animation when the title actually changed.
             if (i != m_current || titleChanged) {
-                if (m_carouselActive) {
-                    m_heroExiting = false;
+                if (!m_carouselActive && wasExitingHero && i == m_current)
+                    resumeHeroEnter(i, heroTitleId);
+                else
                     beginCrossfade(i, heroTitleId);
-                } else if (wasExitingHero) {
-                    if (i == m_current) {
-                        // Hero -> no-hero -> back while still exiting: reverse
-                        // the exit so the hero returns with the cursor instead
-                        // of popping in.
-                        resumeHeroEnter(i, heroTitleId);
-                    } else if (beginGapTransition(i, heroTitleId)) {
-                        // Slide effects: overlap the old hero's exit with the
-                        // new hero's entry, separated by a short blank strip
-                        // whose length follows cursor speed.
-                    } else {
-                        // A different cached hero requested while the previous
-                        // hero is still leaving a no-hero game: keep the old
-                        // hero exiting to blank instead of wiping it instantly,
-                        // then enter this hero after the exit completes.
-                        m_sets[static_cast<std::size_t>(i)].titleId = heroTitleId;
-                        m_sets[static_cast<std::size_t>(i)].logoTitleId = logoTitleId;
-                        m_pendingEnterSet = i;
-                        m_pendingEnterTitle = heroTitleId;
-                        m_enterAfterExit = true;
-                        m_showPreviousDuringCrossfade = false;
-                        m_currentDisplayedStale = true;
-                        const float speed = m_requestSpeed01;
-                        m_pendingEnterGapSec = 0.20f + (0.02f - 0.20f) * speed;
-                        m_enterDurScale = 0.95f + (0.42f - 0.95f) * speed;
-                        m_heroExitSpeedScale = std::max(
-                            m_heroExitSpeedScale, 1.5f + (5.0f - 1.5f) * speed);
-                        DebugLog::log("[steamgriddb-ui] defer hero entry until exit done title=%016llX speed=%.2f gap=%.0fms",
-                                      static_cast<unsigned long long>(heroTitleId),
-                                      speed, m_pendingEnterGapSec * 1000.f);
-                    }
-                } else {
-                    m_heroExiting = false;
-                    beginCrossfade(i, heroTitleId);
-                }
             } else {
                 m_heroExiting = false;
                 if (m_carouselActive)
@@ -818,9 +760,6 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
         }
     }
 
-    // Keep an in-progress exit running: a cache-miss hero requested during a
-    // no-hero pass waits (via beginCrossfade defer) until the old hero has
-    // fully exited to blank.
     if (forceReload) m_heroExiting = false;
     m_requestedTitleId = heroTitleId;
     m_requestedLogoTitleId = logoTitleId;
@@ -846,6 +785,8 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
     m_uploadStage = 0;
     if (!promotedPending && m_pendingDecode && m_pendingDecode->state)
         m_pendingDecode->state->cancelled.store(true);
+    if (!m_pendingDecode && m_threadPool)
+        startPendingDecode(heroTitleId, logoTitleId, m_portraitBackdrop, false, requestedHeroPath);
     DebugLog::log("[steamgriddb-ui] cache miss title=%016llX logo=%016llX%s",
                   static_cast<unsigned long long>(heroTitleId),
                   static_cast<unsigned long long>(logoTitleId),
@@ -1093,11 +1034,10 @@ bool SteamGridDbBackdrop::startHeroExitAnimation() {
     }
     m_heroExiting = true;
     m_heroExitT = 0.f;
-    m_heroExitSpeedScale = 1.f;
     m_heroExitEffect = effect;
     resolveEffectSlide(effect, m_heroExitSlideX, m_heroExitSlideY);
     const bool slide = (m_heroExitSlideX != 0.f || m_heroExitSlideY != 0.f);
-    m_heroExitDur = slide ? 0.85f : (effect == 9 ? 0.95f : 0.90f);
+    m_heroExitDur = slide ? 0.46f : (effect == 9 ? 0.56f : 0.48f);
     m_artworkOpacity.setImmediate(1.f);
     m_fade.setImmediate(1.f);
     return true;
@@ -1106,7 +1046,7 @@ bool SteamGridDbBackdrop::startHeroExitAnimation() {
 bool SteamGridDbBackdrop::beginGapTransition(int newSet, std::uint64_t titleId) {
     if (m_carouselActive)
         return false;
-    if (!useFullHeroOpacity() || !m_heroExiting
+    if (!m_heroExiting
         || newSet < 0 || newSet >= static_cast<int>(m_sets.size())
         || newSet == m_current)
         return false;
@@ -1115,18 +1055,17 @@ bool SteamGridDbBackdrop::beginGapTransition(int newSet, std::uint64_t titleId) 
     if (sx == 0.f && sy == 0.f)
         resolveEffectSlide(m_heroSwitchEffect, sx, sy);
     if (sx == 0.f && sy == 0.f)
-        return false; // fade/zoom effects keep the timed gap path
+        return false; // fade/zoom overlap in beginCrossfade
     const float raw = m_heroExitDur > 0.001f
         ? std::clamp(m_heroExitT / m_heroExitDur, 0.f, 1.f) : 1.f;
     const float a0 = nxui::Easing::inOutCubic(raw);
     const float speed = std::clamp(m_requestSpeed01, 0.f, 1.f);
     // Cursor speed scales the physical strip gap and total duration: fast
     // flick -> very short blank strip; pausing on no-hero -> wider strip.
-    const float gap = 0.35f + (0.04f - 0.35f) * speed;
+    const float gap = 0.10f - 0.06f * speed;
     const float startU = std::clamp(a0, 0.f, 1.f);
     const float endU = 1.f + gap;
-    const float durScale = 0.95f + (0.42f - 0.95f) * speed;
-    const float dur = std::max(0.06f, 0.85f * (endU - startU) * durScale);
+    const float dur = std::max(0.07f, (0.23f - 0.09f * speed) * (endU - startU));
     if (m_pendingDecode && m_pendingDecode->state)
         m_pendingDecode->state->cancelled.store(true);
     m_pendingDecode.reset();
@@ -1145,41 +1084,14 @@ bool SteamGridDbBackdrop::beginGapTransition(int newSet, std::uint64_t titleId) 
     m_gapSlideY = sy;
     m_gapTransition = true;
     m_heroExiting = false;
-    m_heroExitSpeedScale = 1.f;
-    m_enterAfterExit = false;
-    m_pendingEnterSet = -1;
-    m_pendingEnterTitle = 0;
-    m_pendingEnterGapSec = 0.f;
-    m_postExitGapSec = 0.f;
     m_showPreviousDuringCrossfade = false;
     m_currentDisplayedStale = true;
     m_holdDisplayedHero = false;
     m_fade.setImmediate(1.f);
     m_artworkOpacity.setImmediate(1.f);
-    m_enterDurScale = 1.f;
     DebugLog::log("[steamgriddb-ui] gap transition title=%016llX speed=%.2f gapWidth=%.2f dur=%.0fms",
                   static_cast<unsigned long long>(titleId), speed, gap, dur * 1000.f);
     return true;
-}
-
-void SteamGridDbBackdrop::startDeferredEnter() {
-    const int ps = m_pendingEnterSet;
-    const std::uint64_t pt = m_pendingEnterTitle;
-    m_enterAfterExit = false;
-    m_pendingEnterSet = -1;
-    m_pendingEnterTitle = 0;
-    m_pendingEnterGapSec = 0.f;
-    m_postExitGapSec = 0.f;
-    if (ps >= 0 && ps < static_cast<int>(m_sets.size())
-        && m_sets[static_cast<std::size_t>(ps)].titleId == pt
-        && (m_sets[static_cast<std::size_t>(ps)].hasHero
-            || m_sets[static_cast<std::size_t>(ps)].hasLogo)) {
-        m_currentDisplayedStale = true;
-        m_showPreviousDuringCrossfade = false;
-        beginCrossfade(ps, pt);
-        DebugLog::log("[steamgriddb-ui] enter deferred hero after blank title=%016llX",
-                      static_cast<unsigned long long>(pt));
-    }
 }
 
 void SteamGridDbBackdrop::resumeHeroEnter(int setIndex, std::uint64_t titleId) {
@@ -1200,6 +1112,7 @@ void SteamGridDbBackdrop::resumeHeroEnter(int setIndex, std::uint64_t titleId) {
         && m_sets[m_current].titleId != 0
         && m_sets[setIndex].heroPath != m_sets[m_current].heroPath;
     m_activeSwitchEffect = viewSwitch ? m_heroViewSwitchEffect : m_heroSwitchEffect;
+    resolveEffectSlide(m_activeSwitchEffect, m_slideX, m_slideY);
     m_sets[setIndex].titleId = titleId;
     m_sets[setIndex].logoTitleId = m_requestedLogoTitleId;
     m_current = setIndex;
@@ -1214,7 +1127,7 @@ void SteamGridDbBackdrop::resumeHeroEnter(int setIndex, std::uint64_t titleId) {
     resolveEffectSlide(m_activeSwitchEffect, slideX, slideY);
     const bool slide = (slideX != 0.f || slideY != 0.f);
     const bool elastic = (m_activeSwitchEffect == 9);
-    const float dur = slide ? 0.85f : (elastic ? 0.95f : 0.90f);
+    const float dur = slide ? 0.30f : (elastic ? 0.55f : 0.42f);
 
     // Match the entry progress t0 to what the exit animation is currently
     // showing so the hero continues seamlessly from its on-screen position.
@@ -1248,7 +1161,7 @@ void SteamGridDbBackdrop::resumeHeroEnter(int setIndex, std::uint64_t titleId) {
     m_fade.setImmediate(t0);
     m_fade.set(1.f, dur * (1.f - t0),
                elastic ? nxui::Easing::linear
-                       : (slide ? nxui::Easing::inOutCubic : nxui::Easing::outCubic));
+                       : (slide && m_activeSwitchEffect != 7 ? nxui::Easing::inOutCubic : nxui::Easing::outCubic));
 }
 
 float SteamGridDbBackdrop::displayedHeroOpacity() const {
@@ -1259,6 +1172,7 @@ float SteamGridDbBackdrop::displayedHeroOpacity() const {
         return 0.f;
     if (m_carouselActive)
         return carouselHeroOnScreen() ? art : 0.f;
+    if (m_gapTransition) return art;
     if (m_heroExiting) {
         const float t = m_heroExitDur > 0.001f
             ? std::clamp(m_heroExitT / m_heroExitDur, 0.f, 1.f)
@@ -1289,7 +1203,7 @@ float SteamGridDbBackdrop::displayedHeroLuminance() const {
     if (m_carouselActive) {
         const auto& cur = m_sets[m_current];
         if (cur.carouselSlot != -1000000000 && cur.hasHero && cur.hero.valid()) {
-            const float dx = static_cast<float>(cur.carouselSlot) - m_carouselOffset;
+            const float dx = carouselPosition(cur);
             if (dx < 0.999f && dx > -0.999f)
                 return cur.heroLuminance;
         }
@@ -1297,7 +1211,7 @@ float SteamGridDbBackdrop::displayedHeroLuminance() const {
             if (!(set.hasHero && set.hero.valid())
                 || set.carouselSlot == -1000000000)
                 continue;
-            const float dx = static_cast<float>(set.carouselSlot) - m_carouselOffset;
+            const float dx = carouselPosition(set);
             if (dx < 0.999f && dx > -0.999f)
                 return set.heroLuminance;
         }
@@ -1378,16 +1292,15 @@ void SteamGridDbBackdrop::beginCrossfade(int nextSet, std::uint64_t titleId) {
         if (nextSet < 0 || nextSet >= static_cast<int>(m_sets.size()))
             return;
         m_heroExiting = false;
-        m_enterAfterExit = false;
-        m_pendingEnterSet = -1;
-        m_pendingEnterTitle = 0;
-        m_pendingEnterGapSec = 0.f;
-        m_postExitGapSec = 0.f;
-        m_enterDurScale = 1.f;
         m_showPreviousDuringCrossfade = false;
         auto& target = m_sets[static_cast<std::size_t>(nextSet)];
         target.titleId = titleId;
         target.logoTitleId = m_requestedLogoTitleId;
+        if (target.hasHero)
+            m_strip.arrive(m_sets[m_current].carouselSlot, m_carouselFocusIndex,
+                           m_carouselOffset, m_clock, m_requestSpeed01);
+        else
+            m_strip = {};
         target.carouselSlot = m_carouselFocusIndex;
         m_current = nextSet;
         m_currentDisplayedStale = false;
@@ -1399,31 +1312,20 @@ void SteamGridDbBackdrop::beginCrossfade(int nextSet, std::uint64_t titleId) {
                       m_carouselFocusIndex, nextSet);
         return;
     }
-    if (m_heroExiting) {
-        if (beginGapTransition(nextSet, titleId))
-            return;
-        // Old hero is still leaving (no-hero pass): park the new hero in its
-        // already-uploaded set and enter only after the exit reaches blank.
-        m_sets[nextSet].titleId = titleId;
-        m_sets[nextSet].logoTitleId = m_requestedLogoTitleId;
-        m_pendingEnterSet = nextSet;
-        m_pendingEnterTitle = titleId;
-        m_enterAfterExit = true;
-        m_showPreviousDuringCrossfade = false;
-        m_currentDisplayedStale = true;
-        const float speed = m_requestSpeed01;
-        m_pendingEnterGapSec = 0.20f + (0.02f - 0.20f) * speed;
-        m_enterDurScale = 0.95f + (0.42f - 0.95f) * speed;
-        m_heroExitSpeedScale = std::max(
-            m_heroExitSpeedScale, 1.5f + (5.0f - 1.5f) * speed);
-        DebugLog::log("[steamgriddb-ui] defer crossfade until exit done title=%016llX speed=%.2f gap=%.0fms",
-                      static_cast<unsigned long long>(titleId),
-                      speed, m_pendingEnterGapSec * 1000.f);
-        return;
+    const bool crossing = m_heroExiting;
+    if (crossing && beginGapTransition(nextSet, titleId)) return;
+    if (crossing) {
+        // For fade / zoom, start the new image at once and continue fading
+        // the remaining portion of the outgoing image without flashing it.
+        const float t = std::clamp(m_heroExitT / m_heroExitDur, 0.f, 1.f);
+        m_exitAlpha = 1.f - (m_heroExitEffect == 0 ? nxui::Easing::inOutCubic(t)
+                                                    : nxui::Easing::outCubic(t));
+        m_showPreviousDuringCrossfade = nextSet != m_current && m_exitAlpha > 0.002f;
+    } else {
+        m_exitAlpha = 1.f;
     }
     m_heroExiting = false;
-    const float enterScale = std::clamp(m_enterDurScale, 0.25f, 1.5f);
-    m_enterDurScale = 1.f;
+    const float enterScale = crossing ? 0.42f : 1.f;
     if (m_snapNextCrossfade) {
         m_snapNextCrossfade = false;
         m_showPreviousDuringCrossfade = false;
@@ -1442,6 +1344,7 @@ void SteamGridDbBackdrop::beginCrossfade(int nextSet, std::uint64_t titleId) {
         && m_sets[m_current].titleId != 0
         && m_sets[nextSet].heroPath != m_sets[m_current].heroPath;
     m_activeSwitchEffect = viewSwitch ? m_heroViewSwitchEffect : m_heroSwitchEffect;
+    resolveEffectSlide(m_activeSwitchEffect, m_slideX, m_slideY);
     m_sets[nextSet].titleId = titleId;
     m_sets[nextSet].logoTitleId = m_requestedLogoTitleId;
     m_current = nextSet;
@@ -1456,11 +1359,13 @@ void SteamGridDbBackdrop::beginCrossfade(int nextSet, std::uint64_t titleId) {
     }
     const bool slide = (m_activeSwitchEffect >= 3 && m_activeSwitchEffect <= 7);
     const bool elastic = (m_activeSwitchEffect == 9);
-    const float dur = (slide ? 0.85f : (elastic ? 0.95f : 0.90f)) * enterScale;
+    const bool linked = !viewSwitch && m_activeSwitchEffect == 7;
+    const float dur = linked ? 0.34f - 0.12f * m_requestSpeed01
+                             : (slide ? 0.85f : (elastic ? 0.95f : 0.90f)) * enterScale;
     m_fade.setImmediate(0.f);
     m_fade.set(1.f, dur,
                elastic ? nxui::Easing::linear
-                       : (slide ? nxui::Easing::inOutCubic : nxui::Easing::outCubic));
+                       : (slide && m_activeSwitchEffect != 7 ? nxui::Easing::inOutCubic : nxui::Easing::outCubic));
     m_artworkOpacity.set(1.f, 0.30f * enterScale, nxui::Easing::outCubic);
 }
 
@@ -1556,8 +1461,10 @@ void SteamGridDbBackdrop::drawCarouselSet(nxui::Renderer& renderer,
     screen.x += screenBase.width * dxFrac;
     renderer.pushClipRect(screenBase);
     if (set.hasHero && set.hero.valid()) {
+        renderer.pushClipRect(screen);
         renderer.drawTexture(&set.hero, fillRect(set.hero, screen, 0.5f, 0.5f),
                              nxui::Color::white().withAlpha(alpha));
+        renderer.popClipRect();
         renderer.drawGradientRect(
             screen,
             nxui::Color(0.f, 0.f, 0.f, 0.04f * alpha),
@@ -1592,31 +1499,16 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
         m_heroExiting = false;
         m_fade.setImmediate(1.f);
         m_artworkOpacity.setImmediate(1.f);
-        m_enterDurScale = 1.f;
     }
     if (!m_carouselActive && m_heroExiting) {
-        m_heroExitT += std::min(std::max(dt, 0.f), 0.05f) * m_heroExitSpeedScale;
+        m_heroExitT += std::min(std::max(dt, 0.f), 0.05f);
         if (m_heroExitT >= m_heroExitDur) {
             m_heroExiting = false;
-            m_heroExitSpeedScale = 1.f;
             m_showPreviousDuringCrossfade = false;
             m_currentDisplayedStale = true;
             m_artworkOpacity.setImmediate(0.f);
             m_fade.setImmediate(1.f);
-            if (m_enterAfterExit) {
-                m_postExitGapSec = std::max(0.f, m_pendingEnterGapSec);
-                m_pendingEnterGapSec = 0.f;
-                if (m_postExitGapSec <= 0.001f)
-                    startDeferredEnter();
-            }
         }
-    }
-    if (!m_carouselActive && !m_heroExiting && m_enterAfterExit && m_postExitGapSec > 0.f) {
-        // Short blank gap between the old hero leaving and the next hero
-        // entering; width is speed-scaled above.
-        m_postExitGapSec -= std::min(std::max(dt, 0.f), 0.05f);
-        if (m_postExitGapSec <= 0.f)
-            startDeferredEnter();
     }
     if (m_preloadGapSec > 0.f)
         m_preloadGapSec = std::max(0.f, m_preloadGapSec - dt);
@@ -1736,6 +1628,10 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
             return;
         }
 
+        // Give a logo-only tile a short pass-through window without replacing
+        // the outgoing hero buffer. If the user stops, its logo still appears.
+        if (m_carouselActive && m_strip.blank && decoded.hero.rgba.empty()
+            && m_uploadStage == 0 && m_clock - m_strip.since < 0.18f) return;
         auto& target = m_sets[1 - m_current];
         if (m_uploadStage == 0) {
             if (m_waitForGpuBeforeUpload) {
@@ -1763,6 +1659,14 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
                                               decoded.hero.width, decoded.hero.height);
             target.heroLuminance = target.hasHero ? decoded.heroLuminance : -1.f;
             decoded.hero.rgba.clear();
+            // Publish the card immediately, while keeping the one-upload budget.
+            if (target.hasHero && m_carouselActive && !decoded.logo.rgba.empty()) {
+                beginCrossfade(1 - m_current, decoded.titleId);
+                target.logoTitleId = 0; // incomplete pairs cannot hit the GPU cache
+                decoded.logoOnly = true;
+                return;
+            }
+            if (decoded.logo.rgba.empty()) ++m_uploadStage;
         } else if (m_uploadStage == 1) {
             target.hasLogo = !decoded.logo.rgba.empty()
                 && target.logo.loadFromPixels(m_gpu, m_renderer, decoded.logo.rgba.data(),
@@ -1867,7 +1771,7 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
             const auto& set = m_sets[static_cast<std::size_t>(idx)];
             if (set.carouselSlot == -1000000000)
                 return;
-            const float dx = static_cast<float>(set.carouselSlot) - m_carouselOffset;
+            const float dx = carouselPosition(set);
             drawCarouselSet(renderer, set, dx, art);
         };
         // Draw the previous segment first so the newly focused segment wins
@@ -1880,7 +1784,7 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
         const float q = m_gapTotalDur > 0.001f
             ? std::clamp(m_gapElapsed / m_gapTotalDur, 0.f, 1.f) : 1.f;
         const float u = m_gapStartU
-            + (m_gapEndU - m_gapStartU) * nxui::Easing::inOutCubic(q);
+            + (m_gapEndU - m_gapStartU) * nxui::Easing::outCubic(q);
         const float a = std::clamp(u, 0.f, 1.f);
         const float b = 1.f + m_gapWidth - u;
         const float art = std::clamp(m_artworkOpacity.value(), 0.f, 1.f) * opacity();
@@ -1895,8 +1799,17 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
             screen.x += screenBase.width * dxFrac;
             screen.y += screenBase.height * dyFrac;
             renderer.pushClipRect(screenBase);
+            renderer.pushClipRect(screen);
             renderer.drawTexture(&set.hero, fillRect(set.hero, screen, 0.5f, 0.5f),
                                  nxui::Color::white().withAlpha(alpha));
+            if (!useFullHeroOpacity()) {
+                renderer.drawGradientRect(screenBase, m_gridMaskTop.withAlpha(m_gridHeroMaskOpacity * alpha),
+                                          m_gridMaskBottom.withAlpha(m_gridHeroMaskOpacity * alpha));
+                renderer.popClipRect();
+                renderer.popClipRect();
+                return;
+            }
+            renderer.popClipRect();
             // Per-hero scrim over its own moving card only — the blank strip
             // between the two heroes stays uncovered/bright wallpaper.
             renderer.drawGradientRect(
@@ -1962,25 +1875,8 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
                                * opacity();
     const auto& previous = m_sets[1 - m_current];
     const auto& current = m_sets[m_current];
-    // Resolve slide direction. +dx = cursor moved right -> content slides left.
-    float slideX = 0.f, slideY = 0.f;
-    switch (m_activeSwitchEffect) {
-        case 3: slideX = 1.f; break;   // slide left (old out left, new from right)
-        case 4: slideY = 1.f; break;   // slide up (old out up, new from bottom)
-        case 5: slideX = -1.f; break;  // slide right (old out right, new from left)
-        case 6: slideY = -1.f; break;  // slide down (old out down, new from top)
-        case 7: {
-            if (std::abs(m_switchDirX) >= std::abs(m_switchDirY)) {
-                if (m_switchDirX > 0.001f) slideX = 1.f;
-                else if (m_switchDirX < -0.001f) slideX = -1.f;
-                else slideX = 1.f;
-            } else {
-                slideY = (m_switchDirY > 0.f) ? 1.f : -1.f;
-            }
-            break;
-        }
-        default: break;
-    }
+    // A new request may change direction before the next texture arrives.
+    const float slideX = m_slideX, slideY = m_slideY;
     const bool sliding = (slideX != 0.f || slideY != 0.f);
     const float scrimA = std::clamp(displayedHeroOpacity(), 0.f, 1.f) * opacity();
     if (m_showPreviousDuringCrossfade) {
@@ -1988,7 +1884,7 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
             drawSet(renderer, previous, artworkOpacity, 1.f,
                     -slideX * t, -slideY * t, 0.f);
         } else {
-            drawSet(renderer, previous, (1.f - t) * artworkOpacity, 1.f,
+            drawSet(renderer, previous, m_exitAlpha * (1.f - t) * artworkOpacity, 1.f,
                     0.f, 0.f, 0.f);
         }
     }

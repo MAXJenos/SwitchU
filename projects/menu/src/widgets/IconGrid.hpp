@@ -168,6 +168,7 @@ private:
 
     // Inputs the carousel layout was last computed against. Used to skip the
     // full-library rect rebuild while the line is at rest.
+    mutable int m_lastFocusIndex = -1;
     int m_lineLayoutCacheCount = -1;
     float m_lineLayoutCacheOffset = 0.f;
     nxui::Rect m_lineLayoutCacheRect{};

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/AppLayoutMode.hpp"
+#include "HeroMotion.hpp"
 #include "steamgriddb/SteamGridDbManager.hpp"
 
 #include <nxui/core/Animation.hpp>
@@ -194,7 +195,7 @@ private:
     // continue the transition from the current exit frame along the cursor
     // direction instead of popping the hero back on screen.
     void resumeHeroEnter(int setIndex, std::uint64_t titleId);
-    void startDeferredEnter();
+    float carouselPosition(const ArtworkSet& set) const;
     bool beginGapTransition(int newSet, std::uint64_t titleId);
     void resolveEffectSlide(int effect, float& slideX, float& slideY) const;
     bool isPreloadTarget(const DecodedArtwork& artwork) const;
@@ -236,6 +237,7 @@ private:
     std::uint64_t m_oppositeWarmCheckedGen = ~std::uint64_t{0};
     bool m_oppositeWarmCheckedPortrait = false;
     bool m_preloadPaused = false;
+    AppLayoutMode m_requestedLayout = AppLayoutMode::Grid;
     AppLayoutMode m_layoutMode = AppLayoutMode::Grid;
     bool m_portraitBackdrop = false;
     // Band the logo is centred in while single-row mode is active. The app
@@ -248,21 +250,13 @@ private:
     // the outgoing frame of the next transition.
     bool m_currentDisplayedStale = false;
     bool m_heroExiting = false;
-    // A different hero requested while the previous hero is still exiting:
-    // let the exit finish to blank, then enter the pending hero.
-    bool m_enterAfterExit = false;
-    int m_pendingEnterSet = -1;
-    std::uint64_t m_pendingEnterTitle = 0;
-    // Cursor-speed-linked handoff: a fast pass through a no-hero tile shortens
-    // the trailing exit, the blank gap and the next hero's enter duration.
+    switchu::hero::Strip m_strip;
+    float m_exitAlpha = 1.f;
+    // Fast navigation shortens the gap between two pictures.
     float m_clock = 0.f;
     float m_lastRequestClock = 0.f;
     bool m_hadRequestClock = false;
     float m_requestSpeed01 = 0.f;
-    float m_heroExitSpeedScale = 1.f;
-    float m_enterDurScale = 1.f;
-    float m_pendingEnterGapSec = 0.f;
-    float m_postExitGapSec = 0.f;
     // Spatial strip handoff across a no-hero tile (slide effects only):
     // old hero and new hero move together with a speed-scaled blank gap.
     bool m_gapTransition = false;
@@ -296,6 +290,7 @@ private:
     int m_heroSwitchEffect = 0;
     int m_heroViewSwitchEffect = 0;
     int m_activeSwitchEffect = 0;
+    float m_slideX = 0.f, m_slideY = 0.f;
     float m_switchDirX = 0.f;
     float m_switchDirY = 0.f;
     bool m_lockCaptured = false;

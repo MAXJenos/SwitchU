@@ -3,6 +3,7 @@
 #include "PinyinData.hpp"
 
 #include <cstring>
+#include <algorithm>
 
 namespace switchu::pinyin {
 namespace {
@@ -6100,6 +6101,94 @@ const char* associationsForChar(std::uint32_t firstCodepoint) {
             lo = mid + 1;
     }
     return nullptr;
+}
+
+// Search only word lists belonging to a valid first syllable. The generated
+// character table contains exclusively three-byte CJK characters. The rest of
+// each word is checked against all valid splits (including polyphonic readings).
+std::vector<Phrase> phrasesFor(const std::string& input) {
+    using View = std::string_view;
+    std::vector<Phrase> found;
+    if (input.size() < 2 || input.size() > 32) return found;
+    auto offer = [&](View word, int used) {
+        if (found.size() >= 8 && found.back().consumed >= used) return;
+        for (const auto& entry : found) if (entry.text == word) return;
+        auto it = found.begin();
+        while (it != found.end() && it->consumed >= used) ++it;
+        found.insert(it, {word, used});
+        if (found.size() > 8) found.pop_back();
+    };
+    // HOME vocabulary and common shorthand absent from the per-character top 24.
+    static constexpr struct { View key, word; } common[] = {
+        {"youxi","游戏"},{"youxiji","游戏机"},{"wenjianjia","文件夹"},
+        {"wenjian","文件"},{"zhongguo","中国"},{"zhongwen","中文"},
+        {"nihao","你好"},{"shijie","世界"},{"shezhi","设置"},{"zhuti","主题"},
+        {"bizhi","壁纸"},{"suoping","锁屏"},{"tupian","图片"},{"toutu","头图"},
+        {"shoucang","收藏"},{"xihuan","喜欢"},{"zuijin","最近"},{"wode","我的"},
+        {"dongzuo","动作"},{"maoxian","冒险"},{"xiuxian","休闲"},{"jingsu","竞速"},
+        {"shenqi","神奇"},{"rentiantang","任天堂"},{"maliao","马力欧"},
+        {"maliao","马里奥"},{"saierda","塞尔达"},
+        {"baokemeng","宝可梦"},{"dongsen","动森"},{"shuangren","双人"},
+        {"danren","单人"},{"duoren","多人"},{"tongguan","通关"},
+        {"mima","密码"},{"wangluo","网络"},{"shuru","输入"},{"pinyin","拼音"},
+        {"yx","游戏"},{"wjj","文件夹"},{"sz","设置"},{"sc","收藏"},
+        {"zw","中文"},{"nh","你好"},{"zg","中国"},{"zt","主题"},{"bz","壁纸"}
+    };
+    for (const auto& entry : common) {
+        const auto n = entry.key.size();
+        if (input == entry.key || (n > 3 && input.starts_with(entry.key)))
+            offer(entry.word, static_cast<int>(n));
+    }
+    if (input.size() < 3) return found;
+    const int size = static_cast<int>(input.size());
+    // Memoize the small number of syllable lookups shared by many words.
+    struct Split { View chars; int end; };
+    struct Options { Split items[6]; int count = -1; } options[32];
+    auto splits = [&](int offset) -> const Options& {
+        auto& out = options[offset];
+        if (out.count >= 0) return out;
+        out.count = 0;
+        for (int n = std::min(6, size - offset); n > 0; --n) {
+            if (n == 1 && (input[offset] == 'n' || input[offset] == 'm')) continue;
+            if (const auto* chars = candidatesFor(input.substr(offset, n)))
+                out.items[out.count++] = {chars, offset + n};
+        }
+        return out;
+    };
+    auto match = [&](auto&& self, View rest, int offset) -> int {
+        if (rest.empty()) return offset;
+        if (offset >= size || rest.size() < 3) return 0;
+        const auto& group = splits(offset);
+        for (int i = 0; i < group.count; ++i) {
+            const auto& part = group.items[i];
+            if (part.chars.find(rest.substr(0, 3)) == View::npos) continue;
+            if (int n = self(self, rest.substr(3), part.end)) return n;
+        }
+        return 0;
+    };
+    if (candidatesFor(input)) return found;
+    const auto& first = splits(0);
+    for (int j = 0; j < first.count; ++j) {
+        const auto& part = first.items[j];
+        if (part.end == size || splits(part.end).count == 0) continue;
+        for (View chars = part.chars; chars.size() >= 3; chars.remove_prefix(3)) {
+            const auto cp = ((chars[0] & 15u) << 12) | ((chars[1] & 63u) << 6) | (chars[2] & 63u);
+            const char* list = associationsForChar(cp);
+            if (!list) continue;
+            View words(list);
+            while (!words.empty()) {
+                const auto len = words.find('\n');
+                const auto word = words.substr(0, len);
+                if (word.size() >= 6 && word.size() <= 12) {
+                    const int n = match(match, word.substr(3), part.end);
+                    if (n) offer(word, n);
+                }
+                if (len == View::npos) break;
+                words.remove_prefix(len + 1);
+            }
+        }
+    }
+    return found;
 }
 
 } // namespace switchu::pinyin

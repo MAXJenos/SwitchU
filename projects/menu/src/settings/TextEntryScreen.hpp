@@ -6,6 +6,7 @@
 #include <nxui/core/Input.hpp>
 #include <nxui/Theme.hpp>
 
+#include "PinyinData.hpp"
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -147,7 +148,7 @@ private:
     void clearPinyinInput();
     void toggleChineseMode();
     bool showingPinyinCandidates() const {
-        return !m_pinyinInput.empty() && !m_candidates.empty();
+        return !m_pinyinInput.empty() && (!m_candidates.empty() || !m_phrases.empty());
     }
     bool showingAssociations() const {
         return m_pinyinInput.empty() && !m_associations.empty();
@@ -159,6 +160,7 @@ private:
     std::string candidateText(int index) const;
     bool commitPinyinCandidate(int index);
     bool commitFirstPinyinCandidate();
+    bool finishComposition();
     void openAllCandidates();
     void closeAllCandidates();
     void moveAllCandidateSelection(int dx, int dy);
@@ -236,7 +238,9 @@ private:
     // Pinyin IME composition state for Chinese input.
     std::string m_pinyinInput;
     int m_pinyinMatchLen = 0;
-    std::vector<std::uint32_t> m_candidates;
+    std::string_view m_candidates;
+    std::vector<switchu::pinyin::Phrase> m_phrases;
+    float m_fieldScroll = 0.f;
     std::vector<std::string> m_associations;
     int m_candidatePage = 0;
     bool m_allCandidatesOpen = false;
