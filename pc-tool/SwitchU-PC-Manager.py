@@ -688,6 +688,15 @@ class Mtp:
                     raise RuntimeError(str(o.get("err") or "MTP 操作失败"))
                 return o.get("data")
 
+    def ls_recursive(self, p):
+        # The Shell MTP bridge only lists one directory at a time. Signal the
+        # incremental scanner, which can update rows while scanning continues.
+        return None
+
+    def read_thumb(self, p, size=160):
+        # MTP has no THUMB command. The preview worker downsamples locally.
+        return self.read(p)
+
     def move_art(self,src,dst):
         if os.path.dirname(src)!=os.path.dirname(dst): raise ValueError(dst)
         self._call('renameArt',src,os.path.basename(dst),timeout=60)
@@ -955,7 +964,7 @@ class Ftp:
                     msg = str(e)
                     if msg.startswith("500") or msg.startswith("502") or msg.startswith("504"):
                         self.thumb_ok = False
-                    elif msg.startswith("550"):
+                    elif msg.startswith("550") and "thumb failed" not in msg.lower():
                         return None
                     else:
                         self.last_err = msg
@@ -1937,7 +1946,6 @@ class App(tk.Tk):
         self.app_gen = 0
         self.art_gen = 0
         self.search_gen = 0
-        self.strip_gen = 0
         self.scan_gen = 0
         self.scan_paused = False
         self.page_info = {}
@@ -1956,13 +1964,15 @@ class App(tk.Tk):
         self.art_labels = {}
         self.art_frames = {}
         self.thumb_photos = {}
-        self.thumb_pending = set()
+        self.thumb_pending = {}
+        self.thumb_serial = 0
+        self.use_disk_thumbs = True
+        self.strip_labels = {}
         self.row_thumb_labels = {}
         self.row_frames = {}
         self.row_name_labels = {}
-        self.keep = {}
         self.thumbq = queue.Queue()
-        self.thumb_workq = queue.Queue()
+        self.thumb_workq = queue.PriorityQueue()
         for _ in range(3):
             threading.Thread(target=self._thumb_worker, daemon=True).start()
         self.prog_token = 0
@@ -2424,7 +2434,6 @@ class App(tk.Tk):
         self.app_gen += 1
         self.art_gen += 1
         self.search_gen += 1
-        self.strip_gen += 1
         self.scan_gen += 1
 
         def work():
@@ -2477,8 +2486,8 @@ class App(tk.Tk):
                 self.fetching = set()
                 self.cands_cache = {}
                 self.thumb_photos = {}
-                self.thumb_pending = set()
-                self.keep = {}
+                self.thumb_pending.clear()
+                self.use_disk_thumbs = True
                 self.matchlist = []
                 self.matchbox["values"] = []
                 for w in self.gridf.winfo_children():
@@ -2514,6 +2523,10 @@ class App(tk.Tk):
         if not self.m:
             self.msg("请先连接 Switch")
             return
+        # Explicit refresh must also pick up artwork replaced by another client.
+        self.thumb_pending.clear()
+        self.thumb_photos.clear()
+        self.use_disk_thumbs = False
         self.scan_existing_async()
 
     def _apply_layout_order(self, order, layout_data, settings_data, folders_data):
@@ -2591,6 +2604,9 @@ class App(tk.Tk):
                 order = None
             sizes = parse_layout_sizes(lay)
             rec = m.ls_recursive("config/SwitchU/steamgriddb")
+            # Some FTP servers accept LIST -R but return only the top level.
+            if rec and not any('/' in str(e.get('name', '')).replace('\\', '/').strip('/') for e in rec):
+                rec = None
             if rec is not None:
                 entries = {}
                 for e in rec:
@@ -2622,6 +2638,7 @@ class App(tk.Tk):
                     self.sizes = sizes
                     self.existing = existing_fast
                     self.fill_rows()
+                    self.show_current()
                     self.update_badge()
                     self.msg("已连接：%d 个游戏，%d 个有已修改图片" % (len(self.apps), found_fast))
                     self.prog_done("扫描完成：%d 个游戏有已修改图片" % found_fast)
@@ -2653,6 +2670,8 @@ class App(tk.Tk):
                 self.sizes = sizes
                 self.existing = {t: [] for t in tids}
                 self.fill_rows()
+                self.show_current()
+                self.update_badge()
                 if tids:
                     self.prog_det(0, len(tids), "扫描已修改图片 0/%d" % len(tids))
                 else:
@@ -2678,6 +2697,7 @@ class App(tk.Tk):
                     self.update_row(t)
                     if t == self.sel:
                         self.show_current()
+                        self.update_badge()
                     self.prog_det(d, max(1, len(tids)), "扫描已修改图片 %d/%d" % (d, len(tids)))
                 self.after(0, apply)
 
@@ -2856,8 +2876,9 @@ class App(tk.Tk):
                 tl = tk.Label(cell, bg=CARD, fg=MUTED, font=("Segoe UI", 7), text="…")
                 tl.pack(expand=True, fill="both")
                 self.row_thumb_labels.setdefault((tid, k), []).append(tl)
-                ph = self.thumb_photos.get((tid, k))
-                if ph:
+                cached = self.thumb_photos.get((tid, k))
+                if cached:
+                    ph = cached[0]
                     tl.config(image=ph, text="", width=ph.width(), height=ph.height())
                 else:
                     self.queue_thumb(tid, k)
@@ -2911,55 +2932,78 @@ class App(tk.Tk):
                 except Exception:
                     pass
 
-    def queue_thumb(self, tid, k):
+    def queue_thumb(self, tid, k, selected=False):
         key = (tid, k)
-        if key in self.thumb_photos or key in self.thumb_pending:
-            return
         m = self.m
-        if m is None:
+        if m is None or key in self.thumb_photos:
             return
-        fn = self.dest_file(tid, k)
-        if not fn:
+        ticket = self.thumb_pending.get(key)
+        if ticket is None:
+            ticket = self.thumb_pending[key] = threading.Lock()
+        elif not selected or ticket.locked():
             return
-        self.thumb_pending.add(key)
-        self.thumb_workq.put((m, tid, k, fn))
+        # Promote a selected game ahead of queued rows. Only one worker can
+        # claim its ticket, even when both the list and detail strip need it.
+        self.thumb_serial += 1
+        self.thumb_workq.put((0 if selected else 1, self.thumb_serial, m, key,
+                             ticket, self.dest_file(tid, k), self.use_disk_thumbs))
 
     def _thumb_worker(self):
         while True:
-            item = self.thumb_workq.get()
-            if not item:
+            _, _, m, key, ticket, fn, use_disk = self.thumb_workq.get()
+            if m is not self.m or self.thumb_pending.get(key) is not ticket or not ticket.acquire(False):
                 continue
-            m, tid, k, fn = item
-            key = (tid, k)
+            tid, k = key
+            p = local_thumb_path(tid, k, fn)
+            im = None
+            if use_disk and os.path.isfile(p):
+                try:
+                    with Image.open(p) as cached:
+                        cached.thumbnail(STRIP_THUMB, Image.Resampling.LANCZOS)
+                        im = cached.convert('RGBA')
+                except (OSError, ValueError, Image.DecompressionBombError):
+                    pass
             try:
-                if m is not self.m:
-                    continue
-                p = local_thumb_path(tid, k, fn)
-                im = None
-                if os.path.isfile(p):
-                    try:
-                        im = Image.open(p).convert("RGBA")
-                    except Exception:
-                        im = None
                 if im is None:
-                    # Server-side JPEG thumbnail (tiny); full fallback for old FW.
-                    b = m.read_thumb("config/SwitchU/steamgriddb/%s/%s" % (tid, fn), 160)
-                    if not b:
-                        continue
-                    im = Image.open(io.BytesIO(b)).convert("RGBA")
-                    im.thumbnail(LIST_THUMB, Image.BILINEAR)
+                    data = m.read_thumb('config/SwitchU/steamgriddb/%s/%s' % (tid, fn), 200)
+                    if not data:
+                        raise OSError('No preview')
+                    with Image.open(io.BytesIO(data)) as source:
+                        source.thumbnail(STRIP_THUMB, Image.Resampling.LANCZOS)
+                        im = source.convert('RGBA')
                     try:
                         os.makedirs(THUMB_DIR, exist_ok=True)
-                        im.save(p)
-                    except Exception:
-                        pass
-                im2 = im.copy()
-                im2.thumbnail(LIST_THUMB, Image.BILINEAR)
-                self.thumbq.put(("row", key, im2))
+                        if self.thumb_pending.get(key) is ticket and m is self.m:
+                            im.save(p)
+                    except OSError:
+                        pass  # Read-only install folder: still display the preview.
+                small = im.copy()
+                small.thumbnail(LIST_THUMB, Image.Resampling.LANCZOS)
+                self.thumbq.put(('preview', m, key, ticket, small, im))
             except Exception:
-                pass
-            finally:
-                self.thumb_pending.discard(key)
+                self.thumbq.put(('preview', m, key, ticket, None, None))
+
+    @staticmethod
+    def _display_preview(label, photo):
+        label.image = photo
+        if photo is None:
+            label.configure(image='', text='读取失败')
+        else:
+            label.configure(image=photo, text='', width=photo.width(), height=photo.height())
+
+    def _finish_preview(self, m, key, ticket, small, im):
+        if m is not self.m or self.thumb_pending.get(key) is not ticket:
+            return
+        del self.thumb_pending[key]
+        photo = ImageTk.PhotoImage(small) if small is not None else None
+        if photo is not None:
+            self.thumb_photos[key] = (photo, im)
+        for label in self.row_thumb_labels.get(key, []):
+            if label.winfo_exists():
+                self._display_preview(label, photo)
+        label = self.strip_labels.get(key)
+        if label is not None and label.winfo_exists():
+            self._display_preview(label, ImageTk.PhotoImage(im) if im is not None else None)
 
     def select_tid(self, tid):
         if self.theme_mode:
@@ -2981,7 +3025,6 @@ class App(tk.Tk):
         gen = self.app_gen
         self.search_gen += 1
         self.art_gen += 1
-        self.strip_gen += 1
         same_art = (self.art_tid == tid and self.gid)
         if not same_art:
             self.art_tid = None
@@ -3036,18 +3079,17 @@ class App(tk.Tk):
 
     # ---- current artwork strip (always the 6 SwitchU categories) ----
     def show_current(self):
+        self.strip_labels.clear()
         for w in self.curframe.winfo_children():
             w.destroy()
         tid = self.sel
         if not tid:
             return
         ks = set(self.existing.get(tid, []))
-        m = self.m
         tk.Label(self.curframe, text="当前已修改  %d/6" % len(ks), bg=BG, fg=MUTED,
                  font=("Microsoft YaHei UI", 9, "bold")).pack(anchor="w")
         row = tk.Frame(self.curframe, bg=BG)
         row.pack(fill="x", pady=(2, 0))
-        slots = {}
         for k in KIND_ORDER:
             modified = k in ks
             fr = tk.Frame(row, bg=CARD, highlightbackground=(ACC if modified else LINE), highlightthickness=1)
@@ -3062,46 +3104,13 @@ class App(tk.Tk):
                            font=("Microsoft YaHei UI", 8, "bold" if modified else "normal"))
             cap.pack(padx=3, pady=(1, 3))
             if modified:
-                slots[k] = lb
-        if m is None or not slots:
-            return
-        self.strip_gen += 1
-        gen = self.strip_gen
-
-        def work():
-            for k, lb in slots.items():
-                if gen != self.strip_gen or m is not self.m:
-                    return
-                try:
-                    fn = self.dest_file(tid, k)
-                    if not fn:
-                        continue
-                    p = local_thumb_path(tid, k, fn)
-                    im = None
-                    if os.path.isfile(p):
-                        try:
-                            im = Image.open(p).convert("RGBA")
-                        except Exception:
-                            im = None
-                    if im is None:
-                        b = m.read_thumb("config/SwitchU/steamgriddb/%s/%s" % (tid, fn), 200)
-                        if not b:
-                            continue
-                        im = Image.open(io.BytesIO(b)).convert("RGBA")
-                        small = im.copy()
-                        small.thumbnail(LIST_THUMB, Image.BILINEAR)
-                        try:
-                            os.makedirs(THUMB_DIR, exist_ok=True)
-                            small.save(p)
-                        except Exception:
-                            pass
-                        self.thumbq.put(("rowset", (tid, k), small))
-                    big = im.copy()
-                    big.thumbnail(STRIP_THUMB, Image.BILINEAR)
-                    self.thumbq.put(("cur", (tid, k), lb, big))
-                except Exception:
-                    pass
-        threading.Thread(target=work, daemon=True).start()
+                key = (tid, k)
+                self.strip_labels[key] = lb
+                cached = self.thumb_photos.get(key)
+                if cached:
+                    self._display_preview(lb, ImageTk.PhotoImage(cached[1]))
+                else:
+                    self.queue_thumb(tid, k, selected=True)
 
     def pump_thumbs(self):
         try:
@@ -3161,30 +3170,8 @@ class App(tk.Tk):
                         self.grid_done = min(self.grid_total, self.grid_done + 1)
                     if self._dmca_retimer is None:
                         self._dmca_retimer = self.after(350, self._refilter_dmca)
-                elif kind == "cur":
-                    _, key, lb, im = item
-                    if not lb.winfo_exists():
-                        continue
-                    ph = ImageTk.PhotoImage(im)
-                    self.keep[key] = ph
-                    lb.config(image=ph, text="", width=ph.width(), height=ph.height())
-                elif kind == "row":
-                    _, key, im = item
-                    if key in self.thumb_photos:
-                        continue
-                    ph = ImageTk.PhotoImage(im)
-                    self.thumb_photos[key] = ph
-                    for lb in list(self.row_thumb_labels.get(key, [])):
-                        if lb.winfo_exists():
-                            lb.config(image=ph, text="", width=ph.width(), height=ph.height())
-                elif kind == "rowset":
-                    _, key, im = item
-                    ph = ImageTk.PhotoImage(im)
-                    self.thumb_photos[key] = ph
-                    self.thumb_pending.discard(key)
-                    for lb in list(self.row_thumb_labels.get(key, [])):
-                        if lb.winfo_exists():
-                            lb.config(image=ph, text="", width=ph.width(), height=ph.height())
+                elif kind == "preview":
+                    self._finish_preview(*item[1:])
         except queue.Empty:
             pass
         except Exception:
@@ -3586,7 +3573,7 @@ class App(tk.Tk):
     def invalidate_thumb(self, tid, kind):
         key = (tid, kind)
         self.thumb_photos.pop(key, None)
-        self.thumb_pending.discard(key)
+        self.thumb_pending.pop(key, None)
         try:
             fn = self.dest_file(tid, kind)
             os.remove(local_thumb_path(tid, kind, fn))
