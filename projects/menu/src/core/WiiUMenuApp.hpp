@@ -434,6 +434,9 @@ private:
     // Drop a title from the local HOME model immediately after uninstall so the
     // tile does not linger until the daemon catalog rebuild finishes.
     void forgetUninstalledTitle(std::uint64_t titleId);
+    // Full uninstall: delete the removed title's downloaded artwork and scan
+    // for artwork folders belonging to other already-uninstalled titles.
+    void pruneUninstalledArtwork(std::uint64_t removedTitleId);
     // "Clear Data" (keep icon) makes the title icon-only/non-launchable like
     // NS reports after content deletion. Keep that local truth ahead of stale
     // catalog refreshes and re-apply it to reused icons on view switches.

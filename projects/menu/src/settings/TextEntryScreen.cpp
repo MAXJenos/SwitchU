@@ -1,5 +1,6 @@
 #include "TextEntryScreen.hpp"
 
+#include "PinyinData.hpp"
 #include "core/DebugLog.hpp"
 
 #include <nxui/core/I18n.hpp>
@@ -371,10 +372,11 @@ void TextEntryScreen::buildLayout() {
                                    letter("!", "!"), letter("€", "€"), letter("_", "_")},
     };
 
-    // qlaunch-style bottom row: Shift + #+= + wide Space (no language/globe key).
+    // qlaunch-style bottom row: Shift + #+= + Chinese mode + wide Space.
     // Right rail: Backspace + tall OK (Return omitted — unused on single-line fields).
     const std::vector<Key> actionRow = {
-        action(Action::Shift, 1), action(Action::Page, 1), action(Action::Space, 9),
+        action(Action::Shift, 1), action(Action::Page, 1),
+        action(Action::Chinese, 1), action(Action::Space, 8),
     };
     m_letters.push_back(actionRow);
     m_symbols.push_back(actionRow);
@@ -407,6 +409,10 @@ void TextEntryScreen::show(const Request& request) {
     m_shift = false;
     m_shiftLock = false;
     m_passwordRevealed = false;
+    m_chineseMode = false;
+    m_pinyinInput.clear();
+    m_candidates.clear();
+    m_candidatePage = 0;
     m_focusField = false;
     m_caret = textLength();
     m_selAnchor = -1;
@@ -449,6 +455,8 @@ void TextEntryScreen::hide(bool accepted) {
                   accepted, m_active, m_animatingOut);
     if (!m_active || m_animatingOut)
         return;
+    if (accepted && !m_pinyinInput.empty())
+        commitFirstPinyinCandidate();
     m_accepted = accepted;
     m_animatingOut = true;
     m_backspaceHeld = false;
@@ -488,18 +496,35 @@ void TextEntryScreen::setupActions() {
         shiftKey.span = 1;
         pressKey(shiftKey);
     });
-    addAction(static_cast<std::uint64_t>(nxui::Button::L), [this]() {
+    auto pageCandidates = [this](int dir) -> bool {
+        if (!m_chineseMode || m_pinyinInput.empty() || m_focusField)
+            return false;
+        const int pages = (candidateCount() + kColumns - 1) / kColumns;
+        if (pages > 1) {
+            m_candidatePage = (m_candidatePage + dir + pages) % pages;
+            if (m_navigateSfxCb) m_navigateSfxCb();
+            announceSelection();
+        } else if (m_keySfxCb) {
+            m_keySfxCb();
+        }
+        return true;
+    };
+    addAction(static_cast<std::uint64_t>(nxui::Button::L), [this, pageCandidates]() {
         if (m_focusField) {
             moveCaret(-1, true);
             return;
         }
+        if (pageCandidates(-1))
+            return;
         togglePage();
     });
-    addAction(static_cast<std::uint64_t>(nxui::Button::R), [this]() {
+    addAction(static_cast<std::uint64_t>(nxui::Button::R), [this, pageCandidates]() {
         if (m_focusField) {
             moveCaret(+1, true);
             return;
         }
+        if (pageCandidates(+1))
+            return;
         togglePage();
     });
     addAction(static_cast<std::uint64_t>(nxui::Button::Plus), [this]() { hide(true); });
@@ -638,6 +663,7 @@ nxui::Rect TextEntryScreen::cancelChipRect() const {
 }
 
 void TextEntryScreen::togglePage() {
+    clearPinyinInput();
     m_page = m_page == 0 ? 1 : 0;
     const auto& all = rows();
     if (m_railFocus) {
@@ -774,6 +800,12 @@ void TextEntryScreen::pressSelected() {
         pressAction(m_rail[static_cast<std::size_t>(m_railIndex)].action);
         return;
     }
+    if (m_chineseMode && !m_pinyinInput.empty() && m_row == 0) {
+        const int index = m_candidatePage * kColumns + m_column;
+        if (index < candidateCount())
+            commitPinyinCandidate(index);
+        return;
+    }
     const auto& all = rows();
     if (m_row < 0 || m_row >= static_cast<int>(all.size()))
         return;
@@ -807,7 +839,14 @@ void TextEntryScreen::pressKey(const Key& key) {
         case Action::Page:
             togglePage();
             return;
+        case Action::Chinese:
+            toggleChineseMode();
+            return;
         case Action::Space:
+            if (m_chineseMode && !m_pinyinInput.empty()) {
+                commitFirstPinyinCandidate();
+                return;
+            }
             appendText(" ");
             return;
         case Action::Backspace:
@@ -827,9 +866,117 @@ void TextEntryScreen::pressKey(const Key& key) {
         case Action::None:
             break;
     }
+    if (m_chineseMode && m_page == 0 && key.lower.size() == 1
+        && key.lower[0] >= 'a' && key.lower[0] <= 'z') {
+        appendPinyinLetter(key.lower[0]);
+        return;
+    }
+    if (m_chineseMode && !m_pinyinInput.empty()) {
+        if (!commitFirstPinyinCandidate())
+            return;
+    }
     appendText(m_shift ? key.upper : key.lower);
     if (m_shift && !m_shiftLock)
         m_shift = false;
+}
+
+void TextEntryScreen::appendPinyinLetter(char ch) {
+    if (ch >= 'A' && ch <= 'Z')
+        ch = static_cast<char>(ch - 'A' + 'a');
+    if (ch < 'a' || ch > 'z')
+        return;
+    if (m_pinyinInput.size() >= 16)
+        return;
+    m_pinyinInput.push_back(ch);
+    m_candidatePage = 0;
+    refreshPinyinCandidates();
+    if (m_keySfxCb) m_keySfxCb();
+}
+
+void TextEntryScreen::refreshPinyinCandidates() {
+    m_candidates.clear();
+    const char* chars = switchu::pinyin::candidatesFor(m_pinyinInput);
+    if (chars) {
+        const unsigned char* p = reinterpret_cast<const unsigned char*>(chars);
+        while (*p) {
+            std::uint32_t cp = 0;
+            int width = 1;
+            if ((*p & 0x80u) == 0) {
+                cp = *p;
+            } else if ((*p & 0xE0u) == 0xC0u && p[1]) {
+                cp = ((*p & 0x1Fu) << 6) | (p[1] & 0x3Fu);
+                width = 2;
+            } else if ((*p & 0xF0u) == 0xE0u && p[1] && p[2]) {
+                cp = ((*p & 0x0Fu) << 12) | ((p[1] & 0x3Fu) << 6) | (p[2] & 0x3Fu);
+                width = 3;
+            } else if ((*p & 0xF8u) == 0xF0u && p[1] && p[2] && p[3]) {
+                cp = ((*p & 0x07u) << 18) | ((p[1] & 0x3Fu) << 12)
+                    | ((p[2] & 0x3Fu) << 6) | (p[3] & 0x3Fu);
+                width = 4;
+            } else {
+                ++p;
+                continue;
+            }
+            m_candidates.push_back(cp);
+            p += width;
+        }
+    }
+    const int pages = (candidateCount() + kColumns - 1) / kColumns;
+    m_candidatePage = std::clamp(m_candidatePage, 0, std::max(0, pages - 1));
+}
+
+void TextEntryScreen::clearPinyinInput() {
+    m_pinyinInput.clear();
+    m_candidates.clear();
+    m_candidatePage = 0;
+}
+
+void TextEntryScreen::toggleChineseMode() {
+    if (m_request.password)
+        return;
+    m_chineseMode = !m_chineseMode;
+    clearPinyinInput();
+    m_shift = false;
+    m_shiftLock = false;
+    if (m_chineseMode)
+        m_page = 0;
+    const auto& all = rows();
+    if (m_railFocus) {
+        setRailFocus(m_railIndex);
+    } else if (!all.empty()) {
+        m_row = std::clamp(m_row, 0, static_cast<int>(all.size()) - 1);
+        m_column = std::clamp(m_column, 0,
+            static_cast<int>(all[static_cast<std::size_t>(m_row)].size()) - 1);
+    }
+    if (m_keySfxCb) m_keySfxCb();
+    announceSelection();
+}
+
+std::string TextEntryScreen::candidateText(int index) const {
+    if (index < 0 || index >= candidateCount())
+        return {};
+    return utf8FromCodepoint(m_candidates[static_cast<std::size_t>(index)]);
+}
+
+bool TextEntryScreen::commitPinyinCandidate(int index) {
+    if (index < 0 || index >= candidateCount())
+        return false;
+    if (textLength() >= std::max(1, m_request.maxLength)) {
+        if (m_accessibilityCb)
+            m_accessibilityCb(nxui::I18n::instance().tr("text_entry.full",
+                                                        "Maximum length reached"));
+        return false;
+    }
+    const std::string text = candidateText(index);
+    appendText(text);
+    clearPinyinInput();
+    return true;
+}
+
+bool TextEntryScreen::commitFirstPinyinCandidate() {
+    if (candidateCount() <= 0)
+        return false;
+    return commitPinyinCandidate(0);
 }
 
 void TextEntryScreen::appendText(const std::string& utf8) {
@@ -855,6 +1002,14 @@ void TextEntryScreen::appendText(const std::string& utf8) {
 void TextEntryScreen::backspace() {
     if (!m_active || m_animatingOut)
         return;
+    if (!m_pinyinInput.empty()) {
+        m_pinyinInput.pop_back();
+        m_candidatePage = 0;
+        refreshPinyinCandidates();
+        m_caretTime = 0.f;
+        if (m_keySfxCb) m_keySfxCb();
+        return;
+    }
     if (hasSelection()) {
         deleteSelection();
         if (m_keySfxCb) m_keySfxCb();
@@ -871,6 +1026,7 @@ void TextEntryScreen::backspace() {
 }
 
 void TextEntryScreen::clearText() {
+    clearPinyinInput();
     if (m_text.empty())
         return;
     m_text.clear();
@@ -1111,6 +1267,9 @@ std::string TextEntryScreen::keyLabel(Action action) const {
                                : i18n.tr("text_entry.shift", "Shift");
         case Action::Page:      return m_page == 0 ? i18n.tr("text_entry.symbols", "#+=")
                                                    : i18n.tr("text_entry.letters", "abc");
+        case Action::Chinese:   return m_chineseMode
+            ? i18n.tr("text_entry.english_mode", "EN")
+            : i18n.tr("text_entry.chinese_mode", "中");
         case Action::Space:     return i18n.tr("text_entry.space", "Space");
         case Action::Backspace: return i18n.tr("text_entry.erase", "Erase");
         case Action::Return:    return i18n.tr("text_entry.return", "Return");
@@ -1156,6 +1315,12 @@ void TextEntryScreen::announceSelection() {
     const auto& keys = all[static_cast<std::size_t>(m_row)];
     if (m_column < 0 || m_column >= static_cast<int>(keys.size()))
         return;
+    if (m_chineseMode && !m_pinyinInput.empty() && m_row == 0) {
+        const int index = m_candidatePage * kColumns + m_column;
+        if (index < candidateCount())
+            m_accessibilityCb(candidateText(index));
+        return;
+    }
     m_accessibilityCb(keyLabel(keys[static_cast<std::size_t>(m_column)]));
 }
 
@@ -1300,8 +1465,15 @@ void TextEntryScreen::handleTouch(nxui::Input& input) {
             if (row < static_cast<int>(all.size())) {
                 const auto& keys = all[static_cast<std::size_t>(row)];
                 if (column < static_cast<int>(keys.size())
-                    && keyRect(row, column).contains(input.touchX(), input.touchY()))
-                    pressKey(keys[static_cast<std::size_t>(column)]);
+                    && keyRect(row, column).contains(input.touchX(), input.touchY())) {
+                    if (m_chineseMode && !m_pinyinInput.empty() && row == 0) {
+                        const int index = m_candidatePage * kColumns + column;
+                        if (index < candidateCount())
+                            commitPinyinCandidate(index);
+                    } else {
+                        pressKey(keys[static_cast<std::size_t>(column)]);
+                    }
+                }
             }
         }
     }
@@ -1444,11 +1616,14 @@ void TextEntryScreen::onContentRender(nxui::Renderer& ren) {
     }
 
     const std::string shown = displayText();
+    const std::string composing = (!m_pinyinInput.empty()
+        && (!m_request.password || m_passwordRevealed)) ? m_pinyinInput : std::string();
+    const std::string shownAll = shown + composing;
     const float fieldScale = m_fullLayout ? 0.92f : 0.84f;
     const float textX = field.x + 16.f;
     const float reserve = fieldTrailingReserve();
     const float clipW = std::max(8.f, field.width - reserve);
-    const nxui::Vec2 measuredFull = m_font->measure(shown.empty() ? "Ay" : shown);
+    const nxui::Vec2 measuredFull = m_font->measure(shownAll.empty() ? "Ay" : shownAll);
     const float textY = field.y + (field.height - measuredFull.y * fieldScale) * 0.5f;
 
     ren.pushClipRect({field.x + 4.f, field.y, clipW - 4.f, field.height});
@@ -1462,8 +1637,15 @@ void TextEntryScreen::onContentRender(nxui::Renderer& ren) {
         ren.drawText(shown, {textX, textY}, m_font,
                      m_theme->textPrimary.withAlpha(alpha), fieldScale);
     }
+    if (!composing.empty()) {
+        const float compX = textX + m_font->measure(shown).x * fieldScale;
+        ren.drawText(composing, {compX, textY}, m_font,
+                     m_theme->cursorNormal.withAlpha(alpha), fieldScale);
+    }
     if (std::fmod(m_caretTime, 1.0f) < 0.55f) {
-        const float caretX = textX + m_font->measure(displayPrefix(m_caret)).x * fieldScale + 1.f;
+        const float caretX = composing.empty()
+            ? textX + m_font->measure(displayPrefix(m_caret)).x * fieldScale + 1.f
+            : textX + m_font->measure(shownAll).x * fieldScale + 1.f;
         ren.drawRect({caretX, field.y + 12.f, 2.f, field.height - 24.f},
                      m_theme->cursorNormal.withAlpha(0.92f * alpha));
     }
@@ -1476,9 +1658,18 @@ void TextEntryScreen::onContentRender(nxui::Renderer& ren) {
             const Key& key = keys[static_cast<std::size_t>(column)];
             const bool selected = !m_focusField && !m_railFocus
                 && row == m_row && column == m_column;
+            if (m_chineseMode && !m_pinyinInput.empty() && row == 0) {
+                const int index = m_candidatePage * kColumns + column;
+                const bool hasCandidate = index < candidateCount();
+                drawKeyFace(ren, keyRect(row, column), Action::None,
+                            hasCandidate ? candidateText(index) : std::string(),
+                            selected, false, hasCandidate, alpha, m.keyRadius);
+                continue;
+            }
             const bool shiftLit = (m_shift || m_shiftLock) && key.action == Action::Shift;
+            const bool chineseLit = key.action == Action::Chinese && m_chineseMode;
             drawKeyFace(ren, keyRect(row, column), key.action, keyLabel(key),
-                        selected, shiftLit, true, alpha, m.keyRadius);
+                        selected, shiftLit || chineseLit, true, alpha, m.keyRadius);
         }
     }
     for (int i = 0; i < static_cast<int>(m_rail.size()); ++i) {

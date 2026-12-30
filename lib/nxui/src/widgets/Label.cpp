@@ -63,15 +63,26 @@ std::vector<std::string> Label::wrappedLines(float maxWidth) const {
         if (word.empty()) return;
 
         std::string chunk;
-        for (char ch : word) {
+        // Split on UTF-8 code points (not bytes): Chinese folder names have no
+        // spaces and must never be cut mid-character when wrapped.
+        for (std::size_t i = 0; i < word.size();) {
+            const unsigned char lead = static_cast<unsigned char>(word[i]);
+            std::size_t charBytes = 1;
+            if ((lead & 0xE0u) == 0xC0u) charBytes = 2;
+            else if ((lead & 0xF0u) == 0xE0u) charBytes = 3;
+            else if ((lead & 0xF8u) == 0xF0u) charBytes = 4;
+            if (i + charBytes > word.size())
+                charBytes = 1;
+            const std::string ch = word.substr(i, charBytes);
             std::string test = chunk;
-            test.push_back(ch);
+            test += ch;
             float w = m_font->measure(test).x * m_textScale;
             if (!chunk.empty() && w > width) {
                 lines.push_back(chunk);
                 chunk.clear();
             }
-            chunk.push_back(ch);
+            chunk += ch;
+            i += charBytes;
         }
         if (!chunk.empty())
             lines.push_back(chunk);

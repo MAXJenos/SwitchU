@@ -49,22 +49,24 @@ std::string FolderStore::normalizedName(std::string name) {
         name.erase(name.begin());
     while (!name.empty() && std::isspace(static_cast<unsigned char>(name.back())))
         name.pop_back();
-    if (name.size() > 48) {
-        std::size_t cursor = 0;
-        std::size_t safeEnd = 0;
-        while (cursor < name.size() && cursor < 48) {
-            const unsigned char lead = static_cast<unsigned char>(name[cursor]);
-            std::size_t width = 1;
-            if ((lead & 0xE0u) == 0xC0u) width = 2;
-            else if ((lead & 0xF0u) == 0xE0u) width = 3;
-            else if ((lead & 0xF8u) == 0xF0u) width = 4;
-            if (cursor + width > name.size() || cursor + width > 48)
-                break;
-            safeEnd = cursor + width;
-            cursor += width;
-        }
-        name.resize(safeEnd);
+    // Limit by Unicode code points (48), not bytes: Chinese names are 3 bytes
+    // per character and used to be cut off after only 16 characters.
+    constexpr std::size_t kMaxNameCodepoints = 48;
+    std::size_t cursor = 0;
+    std::size_t codepoints = 0;
+    while (cursor < name.size() && codepoints < kMaxNameCodepoints) {
+        const unsigned char lead = static_cast<unsigned char>(name[cursor]);
+        std::size_t width = 1;
+        if ((lead & 0xE0u) == 0xC0u) width = 2;
+        else if ((lead & 0xF0u) == 0xE0u) width = 3;
+        else if ((lead & 0xF8u) == 0xF0u) width = 4;
+        if (cursor + width > name.size())
+            break;
+        cursor += width;
+        ++codepoints;
     }
+    if (cursor < name.size())
+        name.resize(cursor);
     return name;
 }
 

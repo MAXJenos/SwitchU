@@ -7550,6 +7550,38 @@ void WiiUMenuApp::forgetUninstalledTitle(std::uint64_t titleId) {
                   static_cast<unsigned long long>(titleId));
 }
 
+void WiiUMenuApp::pruneUninstalledArtwork(std::uint64_t removedTitleId) {
+    // Explicitly clear the just-removed title first; then scan the artwork
+    // cache for every other directory whose title is no longer installed.
+    if (removedTitleId != 0) {
+        SteamGridDbManager::clearArtwork(
+            removedTitleId, SteamGridDbManager::ArtworkKind::None);
+    }
+    std::vector<std::uint64_t> keep;
+    keep.reserve(m_allApps.size() + m_folderStore.all().size()
+                 + m_widgetStore.all().size() + m_clearedDataTitleIds.size());
+    for (const auto& app : m_allApps) {
+        if (app.isApplication() && app.titleId != 0
+            && app.titleId != removedTitleId
+            && m_pendingUninstalledIds.count(app.titleId) == 0) {
+            keep.push_back(app.titleId);
+        }
+    }
+    // Folder/widget artwork uses synthetic title ids and must stay.
+    for (const auto& folder : m_folderStore.all())
+        keep.push_back(folderTitleId(folder.id));
+    for (const auto& widget : m_widgetStore.all())
+        keep.push_back(switchu::widgets::widgetTitleId(widget.id));
+    // Icon-only titles after "delete data, keep icon" keep their artwork.
+    for (std::uint64_t id : m_clearedDataTitleIds)
+        keep.push_back(id);
+
+    const int removedFolders = SteamGridDbManager::clearUnusedArtwork(keep);
+    SteamGridDbManager::invalidateArtworkPresence();
+    DebugLog::log("[software-delete] artwork cleanup removed=%016llX scannedDirs=%d",
+                  static_cast<unsigned long long>(removedTitleId), removedFolders);
+}
+
 void WiiUMenuApp::startSoftwareDeletion(uint64_t titleId, const std::string& title,
                                         bool closeGameOptionsOnSuccess, bool keepIcon) {
     if (m_softwareDeleteFuture.valid()
@@ -7680,8 +7712,13 @@ void WiiUMenuApp::syncSoftwareDeletion() {
             // Optimistic local drop — daemon catalog rebuild is async and an early
             // refresh can still see the old applist. forgetUninstalledTitle keeps
             // the id filtered until the daemon catches up.
-            if (deletedId != 0)
+            if (deletedId != 0) {
                 forgetUninstalledTitle(deletedId);
+                // Full uninstall: remove this title's downloaded artwork and
+                // purge leftover art folders for any other uninstalled titles.
+                // The keep-icon branch above deliberately leaves artwork alone.
+                pruneUninstalledArtwork(deletedId);
+            }
             m_refreshQueued = true;
             // Give the daemon a beat to finish the record-event rebuild; the local
             // grid is already updated. AppRecordsChanged will refresh again too.

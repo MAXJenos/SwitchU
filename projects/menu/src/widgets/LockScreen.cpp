@@ -1076,28 +1076,31 @@ void LockScreen::render(nxui::Renderer& ren) {
             drawCentered(ren, m_suspendedTitle, 300.f, m_font, inkSoft, 1.0f, dx, dy, zoom);
         }
 
-        const nxui::Rect btn = at(resumeButtonRect(0.f));
-        ren.drawRoundedRect(btn, ink.withAlpha(fade * 0.22f), 12.f * zoom);
-        ren.drawRoundedRectOutline(btn, inkSoft, 12.f * zoom, 1.5f);
-        const nxui::Vec2 rsz = m_font->measure(m_resumeText);
-        ren.drawText(m_resumeText,
-                     {btn.x + (btn.width - rsz.x * zoom) * 0.5f,
-                      btn.y + (btn.height - rsz.y * zoom) * 0.5f},
-                     m_font, ink, zoom);
-        if (m_styles.hint.visible && !m_unlockText.empty()) {
-            const float hScale = std::clamp(m_styles.hint.scale, 0.5f, 2.f);
-            const nxui::Vec2 hsz = small->measure(m_unlockText);
-            const float hx = m_styles.hint.x >= 0.f
-                ? g_lockW * std::clamp(m_styles.hint.x, 0.f, 100.f) * 0.01f
-                : g_lockW * 0.5f;
-            const float hy = m_styles.hint.y >= 0.f
-                ? g_lockH * std::clamp(m_styles.hint.y, 0.f, 100.f) * 0.01f
-                : unlockHintY() + hsz.y * 0.5f;
-            const nxui::Vec2 hc = mapLockPt(hx, hy, dx, dy, zoom);
-            const float hzs = hScale * zoom;
-            ren.drawText(m_unlockText,
-                         {hc.x - hsz.x * hzs * 0.5f, hc.y - hsz.y * hzs * 0.5f},
-                         small, hintSoft, hzs);
+        // Suspended-game key hint uses the exact same customizable lock hint
+        // element (style/position/scale/colour/visibility) as the idle screen.
+        // The old fixed rounded resume button ignored those settings.
+        if (m_styles.hint.visible && m_font) {
+            std::string hintText = m_resumeText;
+            if (!hintText.empty() && !m_unlockText.empty())
+                hintText += "  ·  " + m_unlockText;
+            if (!hintText.empty()) {
+                const float kEnterScale = 1.05f;
+                const float hScale = std::clamp(m_styles.hint.scale, 0.5f, 2.f)
+                    * kEnterScale;
+                const nxui::Vec2 sz = m_font->measure(hintText);
+                const float autoY = resumeBtnY() + kResumeBtnH * 0.5f;
+                const float hx = m_styles.hint.x >= 0.f
+                    ? g_lockW * std::clamp(m_styles.hint.x, 0.f, 100.f) * 0.01f
+                    : g_lockW * 0.5f;
+                const float hy = m_styles.hint.y >= 0.f
+                    ? g_lockH * std::clamp(m_styles.hint.y, 0.f, 100.f) * 0.01f
+                    : autoY;
+                const nxui::Vec2 hc = mapLockPt(hx, hy, dx, dy, zoom);
+                const float hzs = hScale * zoom;
+                ren.drawText(hintText,
+                             {hc.x - sz.x * hzs * 0.5f, hc.y - sz.y * hzs * 0.5f},
+                             m_font, hintSoft, hzs);
+            }
         }
     } else {
         // No suspended tile: vertically center on the canvas (348 was landscape-only).

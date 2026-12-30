@@ -77,7 +77,7 @@ protected:
     void onContentRender(nxui::Renderer& ren) override;
 
 private:
-    enum class Action { None, Shift, Page, Space, Backspace, Return, Accept, Cancel };
+    enum class Action { None, Shift, Page, Chinese, Space, Backspace, Return, Accept, Cancel };
     struct Key {
         std::string lower;
         std::string upper;
@@ -140,6 +140,14 @@ private:
     void pressKey(const Key& key);
     void pressAction(Action action);
     void appendText(const std::string& utf8);
+    void appendPinyinLetter(char ch);
+    void refreshPinyinCandidates();
+    void clearPinyinInput();
+    void toggleChineseMode();
+    int candidateCount() const { return static_cast<int>(m_candidates.size()); }
+    std::string candidateText(int index) const;
+    bool commitPinyinCandidate(int index);
+    bool commitFirstPinyinCandidate();
     void backspace();
     void clearText();
     void deleteSelection();
@@ -184,6 +192,7 @@ private:
     bool m_shift = false;
     bool m_shiftLock = false;
     bool m_passwordRevealed = false;
+    bool m_chineseMode = false;
     bool m_focusField = false;
     int m_caret = 0;          // codepoint index into m_text
     int m_selAnchor = -1;     // -1 = no selection; else codepoint anchor
@@ -207,6 +216,10 @@ private:
     bool m_backspaceHeld = false;
     float m_backspaceHoldTime = 0.f;
     float m_backspaceRepeatLeft = 0.f;
+    // Pinyin IME composition state for Chinese input.
+    std::string m_pinyinInput;
+    std::vector<std::uint32_t> m_candidates;
+    int m_candidatePage = 0;
 
     std::vector<std::vector<Key>> m_letters;
     std::vector<std::vector<Key>> m_symbols;
