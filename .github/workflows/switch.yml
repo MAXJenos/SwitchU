@@ -95,8 +95,8 @@ jobs:
       - name: Test lossless cache read and write
         run: g++ -std=c++20 -O2 -Iprojects/menu/src tests/artwork_pixels_test.cpp -o /tmp/check_pixels && /tmp/check_pixels
 
-      - name: Test existing artwork optimization and recovery
-        run: g++ -std=c++20 -O2 -Iprojects/menu/src tests/optimize_test.cpp projects/menu/src/steamgriddb/OptimizeArtwork.cpp -lz -o /tmp/check_opt && /tmp/check_opt
+      - name: Verify manager transfers, interruptions and failed SD writes
+        run: g++ -std=c++20 -O2 -Iprojects/menu/src tests/optimize_test.cpp -lz -o /tmp/check_opt && /tmp/check_opt
 
       - name: Build SwitchU
         run: xmake -vD --root
@@ -153,6 +153,7 @@ jobs:
           mkdir -p verified
           cp dist/sysmodule/release/switch/SwitchU/bin/menu/main verified/main
           cp dist/sysmodule/release/switch/SwitchU-Manager/SwitchU-Manager.nro verified/
+          cp dist/sysmodule/release/atmosphere/contents/0100000000001000/exefs.nsp verified/
           (cd dist/sysmodule/release && find atmosphere switch -type f -print0 | sort -z | xargs -0 sha256sum) > verified/files.sha256
       - uses: actions/upload-artifact@v4
         with:

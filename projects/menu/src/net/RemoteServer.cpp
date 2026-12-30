@@ -1,5 +1,5 @@
 #include "net/RemoteServer.hpp"
-#include "steamgriddb/OptimizeArtwork.hpp"
+#include "net/ArtworkTransfer.hpp"
 #include "net/SocketRuntime.hpp"
 #include <switch.h>
 #include <arpa/inet.h>
@@ -355,9 +355,28 @@ void ftpSession(int c){
                 while(!arg.empty() && arg[0]==' ') arg.erase(0, 1);
             }
             std::string full=ftpSd(arg,cwd);
-            if (switchu::optimize::job.busy && (cmd=="STOR" || cmd=="DELE" || cmd=="RMD")) {
-                if (pasv>=0) { close(pasv); pasv=-1; }
-                ftpReply(c,"450 Artwork optimization active"); continue;
+            if(cmd=="SUFILE"){ ftpReply(c,"200 SUFILE 1"); continue; }
+            if(cmd=="SUHEAD"){
+                if(!transfer::allowed(full) || !transfer::recover(full)) ftpReply(c,"550 Check artwork or backup");
+                else ftpReply(c,transfer::prefix(full));
+                continue;
+            }
+            if(cmd=="SUPUT"){
+                transfer::Ticket ticket;
+                if(pasv<0){ ftpReply(c,"425 Use PASV first"); continue; }
+                if(!ticket.parse(arg)){close(pasv);pasv=-1;ftpReply(c,"550 Invalid transfer");continue;}
+                ftpReply(c,"150 Opening data connection");
+                int d=ftpAcceptData(pasv); close(pasv); pasv=-1;
+                bool ok=false;
+                if(d>=0){
+                    ftpSetTimeout(d,30);
+                    try { ok=transfer::receive(ticket,[d](char* data,size_t size)->ssize_t{
+                        return g_ftpRunning.load() ? recv(d,data,size,0) : -1;
+                    }); } catch(...) { ok=false; }
+                    close(d);
+                }
+                // Pixel-equivalent writes do not need a full desktop reload.
+                ftpReply(c,ok?"226 Verified":"426 Transfer rejected");continue;
             }
             if(cmd=="USER"||cmd=="ACCT"||cmd=="TYPE"||cmd=="OPTS"||cmd=="NOOP"){ ftpReply(c,"200 OK"); }
             else if(cmd=="PASS"){ ftpReply(c,"230 Login successful"); }
@@ -434,7 +453,7 @@ void ftpSession(int c){
                 ftpReply(c,"150 Opening data connection"); int d=ftpAcceptData(pasv); close(pasv); pasv=-1;
                 bool ok=false;
                 if(d>=0){ ftpSetTimeout(d, 120); std::ofstream f(full,std::ios::binary|std::ios::trunc); ssize_t n; while((n=recv(d,buf,sizeof(buf),0))>0) f.write(buf,n); ok=f.good(); f.close(); close(d); }
-                if (!full.ends_with("/optimize.request")) requestReload();
+                requestReload();
                 ftpReply(c,ok?"226 Transfer complete":"426 Transfer aborted");
             }
             else if(cmd=="DELE"){ std::error_code ec; if(full.empty()||!std::filesystem::remove(full,ec)) ftpReply(c,"550 Delete failed"); else { requestReload(); ftpReply(c,"250 Deleted"); } }

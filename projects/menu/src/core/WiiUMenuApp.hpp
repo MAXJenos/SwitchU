@@ -1083,8 +1083,6 @@ private:
     switchu::remote::RemotePoll m_remotePoll;
     std::future<void> m_remotePollFuture;
     int m_remotePollTick = 0;
-    bool m_optimizeDialog = false;
-    float m_optimizeTick = 0.f;
     nxui::ThreadPool m_threadPool{2};
     SidebarManager  m_sidebar;
     switchu::siderail::State m_sideRail = switchu::siderail::makeDefaultState();

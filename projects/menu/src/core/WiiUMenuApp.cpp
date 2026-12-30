@@ -1,5 +1,4 @@
 #include "WiiUMenuApp.hpp"
-#include "steamgriddb/OptimizeArtwork.hpp"
 #include "widgets/HeroMotion.hpp"
 #include "UiMetrics.hpp"
 #include "icons/IconPackManager.hpp"
@@ -1643,7 +1642,6 @@ void WiiUMenuApp::onDestroy() {
         m_recentWidgetAssetDecode->cancelled.store(true);
     if (m_gameArtworkDecode)
         m_gameArtworkDecode->cancelled.store(true);
-    switchu::optimize::job.stop = true;
     m_threadPool.shutdown();
 
     if (m_accessibilityFuture.valid()) {
@@ -11818,16 +11816,6 @@ void WiiUMenuApp::finalizeRefresh() {
 #endif
 
 void WiiUMenuApp::onUpdate(float dt) {
-    auto& optimizer = switchu::optimize::job;
-    if (!m_systemAsleep && m_optimizeDialog && m_dialog && (m_optimizeTick -= dt) <= 0.f) {
-        m_optimizeTick = .2f;
-        if (!optimizer.busy) {
-            m_optimizeDialog = false;
-            m_dialog->show("优化完成", optimizer.summary(), {{"确定", [](){}, true}});
-        } else {
-            m_dialog->updateMessage("无损优化已有图片", optimizer.summary());
-        }
-    }
     // Keep the original polling cadence without doing SD I/O on a render
     // frame. Snapshot the focus here; workers must never touch live widgets.
     if (!m_systemAsleep && ++m_remotePollTick >= 90) {
@@ -11837,11 +11825,7 @@ void WiiUMenuApp::onUpdate(float dt) {
             std::uint64_t id = 0;
             if (auto* cur = focusManager().current(); cur && cur->tag() == "glossy_icon")
                 id = static_cast<GlossyIcon*>(cur)->titleId();
-            const bool connected = !m_lockViewActive && !m_steamGridDbApplyFuture.valid()
-                && (switchu::remote::ftpRunning() || switchu::usb::mtpConnected());
-            m_remotePollFuture = m_threadPool.submit([this, id, connected]() {
-                if (connected && !switchu::optimize::job.busy)
-                    switchu::optimize::job.poll(switchu::optimize::root);
+            m_remotePollFuture = m_threadPool.submit([this, id]() {
                 // A directory timestamp may not change on overwrite. USB can
                 // also replace artwork for a currently unfocused title.
                 const bool usbEdit = switchu::usb::consumeMtpArtworkChange();
@@ -11852,7 +11836,7 @@ void WiiUMenuApp::onUpdate(float dt) {
     }
     if (!m_systemAsleep && !m_leaveCapturePending && !m_leaveCaptureDeferred && !leaveSplashActive()
         && !(m_launchAnim && m_launchAnim->isPlaying()) && !(m_lockScreen && m_lockScreen->isUnlocking())
-        && !optimizer.busy && switchu::remote::consumeReload()) {
+        && switchu::remote::consumeReload()) {
         // External edits over FTP/MTP: drop cached file-presence first so the
         // rebuilt tiles and hero backdrop see the new artwork immediately.
         SteamGridDbManager::invalidateArtworkPresence();

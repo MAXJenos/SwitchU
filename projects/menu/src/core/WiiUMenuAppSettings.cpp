@@ -1,5 +1,4 @@
 #include "WiiUMenuApp.hpp"
-#include "steamgriddb/OptimizeArtwork.hpp"
 #include "usb/Mtp.hpp"
 #include "net/RemoteServer.hpp"
 #include "icons/IconPackInstaller.hpp"
@@ -7989,17 +7988,6 @@ void WiiUMenuApp::openConnectPcDialog() {
                 if (mtpOn) switchu::usb::mtpStop(); else switchu::usb::mtpStart();
                 openConnectPcDialog();
             }, true},
-            {"优化图片", [this]() {
-                if (switchu::optimize::job.begin()) {
-                    m_optimizeDialog = true;
-                    m_optimizeTick = 0.f;
-                    auto cancel = [this]() { m_optimizeDialog = false; switchu::optimize::job.stop = true; };
-                    m_dialog->show("无损优化已有图片", "正在扫描图片和缓存…\n请勿同时编辑图片或关闭电源", {{"停止",cancel,true}},0,cancel);
-                    m_threadPool.submit([](){ switchu::optimize::job.run(switchu::optimize::root); });
-                } else {
-                    m_dialog->show("正在优化", switchu::optimize::job.summary(), {{"关闭",[](){},true}});
-                }
-            }, false},
             {i18n.tr("button.close", "Close"), []() {}, true},
         }, 0, {});
     focusManager().setFocus(m_dialog.get());
