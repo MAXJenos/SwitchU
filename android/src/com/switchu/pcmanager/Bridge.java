@@ -81,6 +81,11 @@ public class Bridge {
                         }
                         break;
                     }
+                    case "optimize":
+                        if (!arg.matches("[0-9a-f]{16}")) throw new IOException("Invalid request");
+                        if (ftp == null) throw new IOException("FTP 未连接");
+                        ftp.stor("config/SwitchU/optimize.request", (arg + "\n").getBytes("US-ASCII"));
+                        result = "OK"; break;
                     case "api": result = httpGet(arg, extra); break;
                     case "connect": result = ftpConnect(arg, extra); break;
                     case "read": result = ftpReadBase64(arg); break;

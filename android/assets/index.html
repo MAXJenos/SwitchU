@@ -173,6 +173,13 @@ input, select, .btn {border-radius:12px;min-height:42px}
 @media (min-width:750px){#grid{grid-template-columns:repeat(auto-fill,minmax(178px,1fr))}.gameCard{flex-direction:row;align-items:center}.gTop,.gThumbs{flex:1}}
 body.writing button,body.writing #connChip,body.writing .chip,body.writing select {pointer-events:none;opacity:.58}
 body.writing .tile {pointer-events:none}
+#optimize {color:#9ef1da;border-color:#31534e;white-space:nowrap}
+#viewGames .toolbar button {flex-shrink:0;padding:0 10px}
+#viewGames .toolbar input {flex:1;width:0}
+body.optimizing #list {pointer-events:none}
+body.optimizing #statusBar {white-space:normal;line-height:1.6}
+body:has(#viewEditor.active) #brand {display:none}
+@media (max-width:380px){#appbar {padding:0 10px;gap:6px} #barTitle {font-size:15px} #connChip {padding:0 9px} #progText {max-width:98px;overflow:hidden;text-overflow:ellipsis}}
 </style>
 </head>
 <body>
@@ -191,6 +198,7 @@ body.writing .tile {pointer-events:none}
     <div id="library">游戏库<span id="count"></span><button class="btn small" onclick="openTheme()">壁纸与锁屏</button></div>
     <div class="toolbar">
       <input id="filter" placeholder="搜索游戏名称或 ID" oninput="scheduleRows()">
+      <button class="btn small" id="optimize" onclick="optimizeExisting()">优化图片</button>
       <button class="btn small" onclick="refreshTap()">刷新</button>
 
     </div>
@@ -275,7 +283,7 @@ function progDet(done,total,text){
   total=Math.max(1,total|0); done=Math.max(0,Math.min(done,total));
   const pct=Math.round(done*100/total);
   $("progLine").classList.remove("busy"); $("progFill").style.width=pct+"%";
-  $("progText").textContent=(text?text+" ":"")+pct+"%";
+  $("progText").textContent=(text && window.innerWidth>=400?text+" ":"")+pct+"%";
 }
 function progBusy(text){
   state.progToken++; state._progTok=state.progToken;
@@ -284,7 +292,7 @@ function progBusy(text){
 function progDone(text){
   state.progToken++; const tok=state.progToken; state._progTok=tok;
   $("progLine").classList.remove("busy"); $("progFill").style.width="100%";
-  $("progText").textContent=((text?text+" ":"")+"100%").slice(0,26);
+  $("progText").textContent=window.innerWidth<400 ? "100%" : ((text?text+" ":"")+"100%").slice(0,26);
   setTimeout(()=>{ if(state._progTok===tok) progIdle(); }, 1600);
 }
 function progIdle(){
@@ -465,6 +473,46 @@ function connect(){
       err("连接失败: "+(e.message||e)); progIdle(); try{ alert("连接失败: "+(e.message||e)); }catch(_){} }
     finally { state.connecting=false; }
   },30);
+}
+function parseOptimization(line,token){
+  const fields=line.trim().split(/\s+/);
+  if(!line.endsWith("\n") || fields.length!==7 || fields[0]!==token || !["run","done","stop"].includes(fields[1]))return null;
+  const counts=fields.slice(2).map(Number);
+  if(!counts.every(x=>Number.isSafeInteger(x)&&x>=0) || counts[0]>counts[1])return null;
+  return [fields[1],...counts];
+}
+async function optimizeExisting(){
+  if(!state.m){msg("请先连接新版 SwitchU");openSettings();return;}
+  if(state.writing || state.connecting)return;
+  if(!confirm("无损优化主机上已有的图片和缓存？无需重新下载。请保持新版 SwitchU 在桌面，期间不要编辑图片或关机。"))return;
+  const token=Array.from(crypto.getRandomValues(new Uint8Array(8)),x=>(x+256).toString(16).slice(1)).join("");
+  state.writing=true;document.body.classList.add("writing","optimizing");
+  const status="config/SwitchU/optimize.status";
+  let report="";
+  try{
+    msg("等待主机扫描已有图片…");progBusy("扫描中");
+    await readAsync("optimize",token);
+    let last="",expires=Date.now()+45000;
+    for(;;){
+      await new Promise(r=>setTimeout(r,1300));
+      if(!state.m)throw new Error("连接中断，请在主机上查看进度");
+      let line="";
+      try{line=atob(await readAsync("read",status));}catch(_){}
+      const values=parseOptimization(line,token);
+      if(values && line!==last){
+        last=line;expires=Date.now()+120000;
+        const [stage,done,total,changed,saved,errors]=values;
+        report="已压缩 "+changed+" 个 · 节省 "+(saved/1048576).toFixed(2)+" MiB"+(errors?" · 失败 "+errors:"");
+        if(stage!=="run"){
+          const title=stage==="stop"?"已停止":"优化完成";
+          msg(report);progDone(title);alert(title+" · 已检查 "+done+" 个文件\n"+report);return;
+        }
+        if(total){progDet(done,total,"优化");msg(done+"/"+total+" · "+report);}
+      }
+      if(Date.now()>expires)throw new Error(last?"进度未更新，请检查主机":"主机未响应，请更新 SwitchU 并保持在桌面");
+    }
+  }catch(e){err(e.message||e);progIdle();}
+  finally{state.writing=false;document.body.classList.remove("writing","optimizing");}
 }
 function refreshTap(){ if(!state.m){ msg("请先连接 Switch"); openSettings(); return; } scanExisting(); }
 function markDisconnected(showMsg){

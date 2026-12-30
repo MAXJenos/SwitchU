@@ -413,6 +413,12 @@ function Do-Put([string]$rel, [string]$local) {
       foreach ($c in (Get-Items $fr)) { if ((Get-NameOf $c) -eq $tmpName) { $ti = $c; break } }
       if ($null -eq $ti) { break }
       try { $ti.Name = $leaf } catch {}
+      if ($leaf -eq "optimize.request") {
+        Start-Sleep -Milliseconds 250
+        $pending = $false
+        foreach ($c in (Get-Items (Get-Folder $parts[0]))) { if ((Get-NameOf $c) -eq $tmpName) { $pending = $true; break } }
+        if (-not $pending) { $renamed = $true; break }
+      }
       Start-Sleep -Milliseconds 200
       $frx = $null; try { $frx = Get-Folder $parts[0] } catch { $frx = $folder }
       $doneRename = $false
@@ -428,6 +434,7 @@ function Do-Put([string]$rel, [string]$local) {
         if ((Get-NameOf $c) -eq $leaf) { throw ("目标文件仍然存在，已取消覆盖以避免弹窗: " + $leaf) }
       }
       $folder.CopyHere($stagedFinal, 0x614)
+      if ($leaf -eq "optimize.request") { Start-Sleep -Milliseconds 800; return }
       $ok = $false
       for ($t = 0; $t -lt 400 -and -not $ok; $t++) {
         Start-Sleep -Milliseconds 150
@@ -1338,6 +1345,45 @@ def parse_layout_sizes(data):
     return out
 
 
+def parse_optimization(raw, token):
+    if not raw or len(raw)>200 or not raw.endswith(b"\n"):
+        return None
+    fields = raw.decode("ascii", "replace").split()
+    if len(fields)!=7 or fields[0]!=token or fields[1] not in ("run", "done", "stop"):
+        return None
+    if not all(x.isdecimal() and len(x)<=16 for x in fields[2:]):
+        return None
+    done,total,changed,saved,errors = map(int,fields[2:])
+    if done>total:
+        return None
+    return fields[1],done,total,changed,saved,errors
+
+
+def optimize_existing(m, progress, connected):
+    token = os.urandom(8).hex()
+    base = "config/SwitchU/optimize."
+    m.write(base+"request", (token+"\n").encode("ascii"))
+    last = None
+    expires = time.monotonic()+45
+    while connected():
+        time.sleep(1.4)
+        raw = m.read(base+"status")
+        values = parse_optimization(raw, token)
+        if values and values != last:
+            last = values
+            expires = time.monotonic()+120
+            stage,done,total,changed,saved,errors = values
+            summary = "已压缩 %d 个文件，节省 %.2f MiB" % (changed,saved/1048576)
+            if errors:
+                summary += "，失败 %d 个" % errors
+            if stage != "run":
+                return ("已停止" if stage=="stop" else "优化完成")+" · 已检查 %d 个文件\n"%done + summary
+            progress(done,total,summary)
+        if time.monotonic()>expires:
+            raise TimeoutError("进度未更新，请检查主机" if last else "主机未响应，请更新 SwitchU 并保持在桌面")
+    raise ConnectionError("连接中断，请在主机上查看进度")
+
+
 def compact_png(data):
     """Repack the same filtered PNG bytes. Keep all other chunks verbatim."""
     if not data.startswith(b'\x89PNG\r\n\x1a\n') or len(data) > 12 << 20:
@@ -1696,6 +1742,8 @@ class App(tk.Tk):
             pass
         self.m = None
         self.connecting = False
+        self.optimizing = False
+        self.art_writes = 0
         self.apps = []
         self.existing = {}
         self.sizes = {}
@@ -1801,6 +1849,7 @@ class App(tk.Tk):
         self.countlbl = tk.Label(hdr, text="", bg=PANEL, fg=MUTED, font=("Microsoft YaHei UI", 9))
         self.countlbl.pack(side="left", padx=(8, 0))
         B(hdr, "刷新", self.rescan, small=True).pack(side="right")
+        B(hdr, "优化图片", self.optimize_images, small=True).pack(side="right", padx=8)
         self.filter = tk.Entry(left, bg=CARD, fg=TEXT, insertbackground=TEXT, relief="flat",
                                font=("Microsoft YaHei UI", 10), highlightthickness=1, highlightbackground=LINE, highlightcolor=ACC)
         self.filter.pack(fill="x", padx=14, pady=(0, 8), ipady=6)
@@ -2126,8 +2175,61 @@ class App(tk.Tk):
         except Exception:
             pass
 
+    def optimize_images(self):
+        m = self.m
+        if self.optimizing or self.connecting or self.art_writes:
+            self.msg("请等待当前操作完成")
+            return
+        if not m:
+            self.msg("请先连接新版 SwitchU")
+            self.open_settings()
+            return
+        if not messagebox.askyesno("无损优化已有图片", "扫描并压缩主机上的图片和缓存？无需重新下载。\n请保持新版 SwitchU 在桌面，期间不要编辑图片或关机。"):
+            return
+        self.optimizing = True
+        self.prog_busy("扫描中")
+        self.msg("等待主机扫描已有图片…")
+        dialog = tk.Toplevel(self)
+        dialog.title("无损优化已有图片")
+        dialog.configure(bg=PANEL)
+        dialog.transient(self)
+        dialog.resizable(False,False)
+        dialog.geometry("420x160+%d+%d"%(self.winfo_rootx()+self.winfo_width()//2-210,self.winfo_rooty()+self.winfo_height()//2-80))
+        info = tk.Label(dialog,text="等待主机扫描图片和缓存…",font=("Microsoft YaHei UI", 11),bg=PANEL,fg=TEXT)
+        info.pack(pady=(22,14))
+        bar = ttk.Progressbar(dialog, length=350,mode="indeterminate")
+        bar.pack(); bar.start(50)
+        tk.Label(dialog,text="请保持主机亮屏，优化期间请勿编辑图片",bg=PANEL,fg=MUTED).pack(pady=14)
+        dialog.protocol("WM_DELETE_WINDOW", lambda: dialog.bell())
+        dialog.grab_set()
+
+        def show(done,total,summary):
+            if total:
+                bar.stop(); bar.configure(mode="determinate",maximum=total,value=done)
+                self.prog_det(done,total,"优化")
+                info.config(text="%d / %d  ·  %s"%(done,total,summary))
+
+        def finish(result,failed):
+            self.optimizing = False
+            dialog.grab_release(); dialog.destroy()
+            if failed:
+                self.err(result); self.prog_idle()
+                messagebox.showerror("进度不可用",result)
+            else:
+                self.msg(result.splitlines()[-1]); self.prog_done("优化结束")
+                messagebox.showinfo("无损优化已有图片",result)
+
+        def work():
+            try:
+                result = optimize_existing(m,lambda *args:self.after(0,show,*args),lambda:m is self.m)
+            except Exception as e:
+                self.after(0,finish,str(e),True)
+            else:
+                self.after(0,finish,result,False)
+        threading.Thread(target=work,daemon=True).start()
+
     def connect(self):
-        if self.connecting:
+        if self.connecting or self.optimizing:
             return
         self.save_cfg()
         mode = self.mode.get()
@@ -2261,6 +2363,8 @@ class App(tk.Tk):
         def work():
             while gen == self.layout_watch_gen and m is self.m:
                 time.sleep(4.0)
+                if self.optimizing:
+                    continue
                 if gen != self.layout_watch_gen or m is not self.m:
                     return
                 try:
@@ -3309,6 +3413,7 @@ class App(tk.Tk):
             pass
 
     def apply_kind(self, target):
+        if self.optimizing: return
         is_global = target in THEME_FILES or target in ("wallpaper", "lockscreen")
         if not self.m or not self.selcand or (not self.sel and not is_global):
             self.msg("先连接并选择游戏和图片")
@@ -3328,6 +3433,7 @@ class App(tk.Tk):
         self.msg("正在应用为 " + lbl + "...")
         self.prog_busy("正在应用图片为 " + lbl + "...")
         # 已修改列表可能在应用后变化，先更新本地状态
+        self.art_writes += 1
         def work():
             try:
                 cid, url, thumb, w, h = cand
@@ -3340,6 +3446,9 @@ class App(tk.Tk):
                         self.prog_idle()
                 self.after(0, fail)
                 return
+
+            finally:
+                self.art_writes -= 1
 
             def ok():
                 if m is not self.m:
@@ -3362,6 +3471,7 @@ class App(tk.Tk):
         threading.Thread(target=work, daemon=True).start()
 
     def delete_icon(self):
+        if self.optimizing: return
         if not self.m:
             self.msg("请先连接 Switch")
             return
@@ -3380,6 +3490,7 @@ class App(tk.Tk):
         self.msg("正在删除「%s」..." % label)
         self.prog_busy("正在删除 " + label + "...")
 
+        self.art_writes += 1
         def work():
             try:
                 delete_artwork_category(m, tid, title, kind, cols, rows)
@@ -3390,6 +3501,9 @@ class App(tk.Tk):
                         self.prog_idle()
                 self.after(0, fail)
                 return
+
+            finally:
+                self.art_writes -= 1
 
             def ok():
                 if m is not self.m:
@@ -3411,6 +3525,7 @@ class App(tk.Tk):
         threading.Thread(target=work, daemon=True).start()
 
     def apply_local(self):
+        if self.optimizing: return
         if not self.m or not self.sel:
             self.msg("先连接并选择游戏")
             return
@@ -3436,6 +3551,7 @@ class App(tk.Tk):
 
         query = self.query.get().strip()
 
+        self.art_writes += 1
         def work():
             try:
                 apply_art(m, tid, title, target, raw=data, cols=cols, rows=rows, query=query)
@@ -3446,6 +3562,9 @@ class App(tk.Tk):
                         self.prog_idle()
                 self.after(0, fail)
                 return
+
+            finally:
+                self.art_writes -= 1
 
             def ok():
                 if m is not self.m:
