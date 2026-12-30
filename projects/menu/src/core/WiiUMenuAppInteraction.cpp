@@ -2217,7 +2217,16 @@ bool WiiUMenuApp::allowDpadFocusNavigation(nxui::Button button) {
     return true;
 }
 
+bool WiiUMenuApp::captureShortAPresses() const {
+    return m_lockViewActive && !m_systemAsleep && m_lockScreen && m_lockScreen->isActive()
+        && !m_lockScreen->isUnlocking() && !m_lockPreviewActive
+        && !(m_lockAuthOverlay && m_lockAuthOverlay->isActive())
+        && m_lockAuthFlow != LockAuthFlow::Unlock;
+}
+
 nxui::Widget* WiiUMenuApp::focusRoot() {
+    if (m_systemAsleep) return nullptr;
+    if (m_lockViewActive && m_lockScreen && m_lockScreen->isUnlocking()) return nullptr;
     if (m_leaveCaptureDeferred) return nullptr;
     if (m_leaveCapturePending) return nullptr;
     if (leaveSplashActive()) return nullptr;
@@ -2226,6 +2235,8 @@ nxui::Widget* WiiUMenuApp::focusRoot() {
     // Sign-in must beat Lock and Theme Shop so D-pad/A never leak behind the pad.
     if (m_lockAuthOverlay && m_lockAuthOverlay->isActive())
         return m_lockAuthOverlay.get();
+    if (m_lockViewActive && m_lockAuthFlow == LockAuthFlow::Unlock
+        && m_textEntry && m_textEntry->isActive()) return m_textEntry.get();
     if ((m_lockViewActive || m_lockPreviewActive) && m_lockScreen)
         return m_lockScreen.get();
     if (m_progressDialog && m_progressDialog->isActive()) return m_progressDialog.get();
@@ -2798,6 +2809,7 @@ void WiiUMenuApp::activateRailTitle(std::uint64_t titleId) {
                     m_widgetStore.recordLaunch(id, launchTitle,
                         static_cast<std::int64_t>(std::time(nullptr)));
                     m_widgetStore.save();
+                    finishLeaveWrite();
                     m_launcher.launchApplication(id, selectedUid);
                 }, {}, false);
         }, titleId);

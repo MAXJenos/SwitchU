@@ -89,6 +89,9 @@ jobs:
             xmake f --yes -p cross -m "${{ matrix.mode }}" -a aarch64 --toolchain=devkita64 -vD --root
           fi
 
+      - name: Check hero motion
+        run: g++ -std=c++20 -Iprojects/menu/src tests/hero_motion_test.cpp -o /tmp/hero_motion && /tmp/hero_motion
+
       - name: Build SwitchU
         run: xmake -vD --root
 

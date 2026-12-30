@@ -9,8 +9,17 @@ int main() {
             s.pass(0.f);
             const int from = 5, to = from + sign * 2;
             const float mid = from + sign;
-            assert(std::abs(s.position(from, true, mid, .15f)) <= .101f);
+            float prior = 0.f;
+            for (int frame = 1; frame <= 20; ++frame) {
+                const float d = std::abs(s.position(from, true, mid, frame / 60.f));
+                const float grid = switchu::hero::slideOut((frame / 60.f) / switchu::hero::slideSeconds);
+                assert(std::abs(grid - d) < .0001f);
+                assert(d > prior && d - prior < .11f);
+                prior = d;
+            }
+            const float before = s.position(from, true, mid, .15f);
             s.arrive(from, to, mid, .15f, speed);
+            assert(std::abs(s.position(from, false, mid, .15f) - before) < .001f);
             for (int i = 0; i <= 20; ++i) {
                 const float offset = mid + sign * i / 20.f;
                 const float time = .15f + i * .008f;
@@ -24,10 +33,13 @@ int main() {
             s.pass(1.f);
             assert(std::abs(s.position(to, true, mid, 1.45f)) >= .999f);
             s.arrive(to, from, mid, 1.45f, speed);
-            assert(!s.joining);
+            assert(s.joining);
+            assert(std::abs(s.position(from, true, mid, 1.45f)) > .999f);
+            assert(std::abs(s.position(from, true, from, 1.75f)) < .001f);
             s.pass(2.f);
+            const float back = s.position(from, true, mid, 2.1f);
             s.arrive(from, from, mid, 2.1f, speed);
-            assert(std::abs(s.position(from, true, mid, 2.1f)) <= .101f);
+            assert(std::abs(s.position(from, true, mid, 2.1f) - back) < .001f);
         }
     }
 }

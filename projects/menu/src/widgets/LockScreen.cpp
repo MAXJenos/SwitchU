@@ -12,22 +12,22 @@ namespace {
 float g_lockW = 1280.f;
 float g_lockH = 720.f;
 constexpr float kMargin = 56.f;
-constexpr float kInputGuard = 0.10f;
+constexpr float kInputGuard = 0.05f;
 constexpr int kTimeFontPt = 88;
 constexpr float kDateScale = 1.21f;
 constexpr float kDateSettleDelay = 1.05f;
 // Unlock durations — AnimatedFloat is driven by AnimationManager only
 // (do not also call .update here or motions run ~2×).
 constexpr float kCurtainEnterSec = 0.70f;
-constexpr float kCurtainUnlockSec = 0.78f;
+constexpr float kCurtainUnlockSec = 0.36f;
 constexpr float kDissolveEnterSec = 1.15f;
-constexpr float kDissolveExitSec = 1.15f;
+constexpr float kDissolveExitSec = 0.40f;
 constexpr float kZoomEnterSec = 0.78f;
-constexpr float kZoomExitSec = 0.78f;
+constexpr float kZoomExitSec = 0.36f;
 constexpr float kWipeEnterSec = 0.72f;
-constexpr float kWipeExitSec = 0.72f;
+constexpr float kWipeExitSec = 0.34f;
 constexpr float kEnterAnimDelay = 0.05f;  // hitch after hiding HOME / focusing Lock
-constexpr float kUnlockAnimDelay = 0.05f; // hitch after restoring HOME under Lock
+constexpr float kUnlockAnimDelay = 0.f;
 // Zoom scale endpoints (Out grows away / In shrinks in).
 constexpr float kZoomOutEnter = 1.48f;
 constexpr float kZoomInEnter = 0.52f;
@@ -468,7 +468,6 @@ void LockScreen::beginCurtainUnlock() {
         m_curtainHomeShown = true;
     }
 
-    // Brief delay so the HOME restore hitch doesn't eat the first frames.
     if (m_transition == Transition::Dissolve) {
         m_curtain.setImmediate(0.f);
         m_fade.set(0.f, kDissolveExitSec, nxui::Easing::inOutCubic, kUnlockAnimDelay);

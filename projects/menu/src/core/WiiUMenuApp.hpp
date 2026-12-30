@@ -119,6 +119,7 @@ public:
     bool presentInitialFrame(nxui::Renderer& ren) override;
     void onAfterPresent(nxui::Renderer& ren) override;
 
+    bool captureShortAPresses() const override;
     nxui::Widget* focusRoot() override;
     bool allowDpadFocusNavigation(nxui::Button button) override;
 
@@ -347,6 +348,8 @@ private:
     /// Hash of on-screen tile order / sizes / sort — resume misses when HOME moved.
     std::uint64_t leaveLayoutFingerprint() const;
     bool saveLeaveFrame(nxui::Renderer& ren);
+    void finishLeaveWrite();
+    std::future<void> m_leaveWrite;
     void restoreLeaveSession();
     void setLeaveMotionFrozen(bool frozen);
     void updateLeaveSplashHandoff(float dt);
@@ -1441,12 +1444,12 @@ private:
     bool m_leaveSplashPendingSidebarReload = false;
     // HOME suspend return: enough opaque cover for the 1.02× punch to settle,
     // then a longer dissolve so hitchy frames don't read as stepped alpha.
-    static constexpr float kLeaveSplashHoldDur = 0.14f;
-    static constexpr float kLeaveSplashFadeDur = 0.42f;
+    static constexpr float kLeaveSplashHoldDur = 0.045f;
+    static constexpr float kLeaveSplashFadeDur = 0.17f;
     // Close Software AppletReturn: first frames hitch while FS settles. Hold
     // opaque through that spike, then a longer fade so alpha isn't 3 giant steps.
-    static constexpr float kCloseReturnSplashHoldDur = 0.28f;
-    static constexpr float kCloseReturnSplashFadeDur = 0.45f;
+    static constexpr float kCloseReturnSplashHoldDur = 0.12f;
+    static constexpr float kCloseReturnSplashFadeDur = 0.24f;
     // After min hold, keep cover up until visible tiles + sidebar have art.
     static constexpr float kLeaveSplashIconWaitMaxSec = 0.90f;
     float leaveSplashHoldDur() const {

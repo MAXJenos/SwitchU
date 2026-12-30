@@ -138,9 +138,12 @@ bool saveToPath(const char* path, const LeaveFrameSession& session,
     header.gridFocusTitleId = session.gridFocusTitleId;
 
     const std::size_t bytes = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u;
-    std::vector<std::uint8_t> pixels(rgba, rgba + bytes);
-    if (frost)
+    std::vector<std::uint8_t> pixels;
+    if (frost) {
+        pixels.assign(rgba, rgba + bytes);
         frostRgbaInPlace(pixels.data(), width, height);
+        rgba = pixels.data();
+    }
     const std::string tmpPath = std::string(path) + ".tmp";
 
     {
@@ -148,7 +151,7 @@ bool saveToPath(const char* path, const LeaveFrameSession& session,
         if (!out)
             return false;
         out.write(reinterpret_cast<const char*>(&header), sizeof(header));
-        out.write(reinterpret_cast<const char*>(pixels.data()),
+        out.write(reinterpret_cast<const char*>(rgba),
                   static_cast<std::streamsize>(bytes));
         if (!out)
             return false;

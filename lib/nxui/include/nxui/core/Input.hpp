@@ -36,7 +36,7 @@ class Input {
 public:
     void initialize();
     void shutdown();
-    void update();
+    void update(bool captureShortA = false);
 
     // Flip-Grip / TATE: remap touch + directionals for the active layout.
     // Landscape/180 → FB space (nwindow). Portrait 90/270 → logical 720x1280
@@ -80,6 +80,8 @@ public:
     }
 
 private:
+    struct PadSample { uint64_t number = 0; uint32_t style = 0; };
+    PadSample m_lastA[9]{};
     uint64_t m_kDown = 0;
     uint64_t m_kUp   = 0;
     uint64_t m_kHeld = 0;

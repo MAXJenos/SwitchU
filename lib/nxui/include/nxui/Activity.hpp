@@ -66,6 +66,7 @@ public:
     /// The widget subtree used for focus navigation this frame.
     /// Override to redirect to an overlay when it is active.
     /// Return nullptr to block all input dispatch for this frame.
+    virtual bool captureShortAPresses() const { return false; }
     virtual Widget* focusRoot() { return m_rootBox.get(); }
 
     /// Gate spatial D-pad focus steps (not stick). Return false to swallow the

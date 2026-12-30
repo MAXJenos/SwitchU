@@ -347,9 +347,10 @@ void Application::run() {
                 continue;
             }
             prevTick = armGetSystemTick();
+            idleSeconds = 0.f;
         }
 
-        m_input.update();
+        m_input.update(m_activity && m_activity->captureShortAPresses());
         if (m_input.hasUserActivity()) {
             idleSeconds = 0.f;
         } else {

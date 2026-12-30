@@ -147,7 +147,7 @@ uint64_t mapSidewaysJoyCon(const HidNpadCommonState& state, bool left,
     return buttons | leftStickDirections(stick);
 }
 
-size_t readNpadState(HidNpadIdType id, uint32_t style, HidNpadCommonState& state) {
+size_t readNpadState(HidNpadIdType id, uint32_t style, HidNpadCommonState& state, size_t count) {
     // GameCube uses a sibling state (same button/stick lifo as FullKey plus
     // analog triggers). Prefer it when the pad is in Gc style so we do not
     // miss adapters that only advertise NpadGc.
@@ -164,12 +164,12 @@ size_t readNpadState(HidNpadIdType id, uint32_t style, HidNpadCommonState& state
         state.reserved = 0;
         return n;
     }
-    if (style & HidNpadStyleTag_NpadFullKey)  return hidGetNpadStatesFullKey(id, &state, 1);
-    if (style & HidNpadStyleTag_NpadHandheld) return hidGetNpadStatesHandheld(id, &state, 1);
-    if (style & HidNpadStyleTag_NpadJoyDual)  return hidGetNpadStatesJoyDual(id, &state, 1);
-    if (style & HidNpadStyleTag_NpadJoyLeft)  return hidGetNpadStatesJoyLeft(id, &state, 1);
-    if (style & HidNpadStyleTag_NpadJoyRight) return hidGetNpadStatesJoyRight(id, &state, 1);
-    if (style & HidNpadStyleTag_NpadSystemExt) return hidGetNpadStatesSystemExt(id, &state, 1);
+    if (style & HidNpadStyleTag_NpadFullKey)  return hidGetNpadStatesFullKey(id, &state, count);
+    if (style & HidNpadStyleTag_NpadHandheld) return hidGetNpadStatesHandheld(id, &state, count);
+    if (style & HidNpadStyleTag_NpadJoyDual)  return hidGetNpadStatesJoyDual(id, &state, count);
+    if (style & HidNpadStyleTag_NpadJoyLeft)  return hidGetNpadStatesJoyLeft(id, &state, count);
+    if (style & HidNpadStyleTag_NpadJoyRight) return hidGetNpadStatesJoyRight(id, &state, count);
+    if (style & HidNpadStyleTag_NpadSystemExt) return hidGetNpadStatesSystemExt(id, &state, count);
     return 0;
 }
 
@@ -240,7 +240,7 @@ void mapFramebufferToLogical(float& x, float& y, DisplayOrientation orientation)
 
 } // namespace
 
-void Input::update() {
+void Input::update(bool captureShortA) {
     // Every controller is read on its own (padUpdate merged them raw, which
     // left a sideways Joy-Con with turned-around buttons and stick).
     uint64_t held = 0;
@@ -249,14 +249,23 @@ void Input::update() {
         if (stick.x != 0 || stick.y != 0)
             out = stick;
     };
+    // Only the lock screen reads history. Never replay samples from before
+    // wake, a reconnect, another input mode, or a previous controller style.
+    uint64_t shortA = 0;
+    static_assert(sizeof(kNpadIds) / sizeof(kNpadIds[0]) == sizeof(m_lastA) / sizeof(m_lastA[0]));
+    size_t slot = 0;
     for (const HidNpadIdType id : kNpadIds) {
+        auto& last = m_lastA[slot++];
+        const auto previous = last;
+        last = {};
         const uint32_t style = hidGetNpadStyleSet(id);
-        if (style == 0)
-            continue;
-        HidNpadCommonState state{};
-        if (readNpadState(id, style, state) == 0
-            || !(state.attributes & HidNpadAttribute_IsConnected))
-            continue;
+        if (style == 0) continue;
+        HidNpadCommonState history[17];
+        auto& state = history[0];
+        const bool track = captureShortA && previous.style == style;
+        const size_t samples = readNpadState(id, style, state, track ? 17 : 1);
+        if (!samples || !(state.attributes & HidNpadAttribute_IsConnected)) continue;
+        if (captureShortA) last = {static_cast<uint64_t>(state.sampling_number), style};
 
         const bool single = !(style & (HidNpadStyleTag_NpadFullKey
                                        | HidNpadStyleTag_NpadHandheld
@@ -274,6 +283,24 @@ void Input::update() {
                 leftJoyCon = true;
             else if (rightOn && !leftOn)
                 rightJoyCon = true;
+        }
+        // HID returns newest first. A completed tap must have both its press
+        // and a preceding released sample. Ignore stale/duplicate history.
+        if (track && last.number > previous.number) {
+            auto aDown = [&](const HidNpadCommonState& sample) {
+                HidAnalogStickState unused{};
+                const auto buttons = (leftJoyCon || rightJoyCon)
+                    ? mapSidewaysJoyCon(sample, leftJoyCon, unused) : sample.buttons;
+                return (buttons & HidNpadButton_A) != 0;
+            };
+            for (size_t j = 0; j + 1 < samples; ++j) {
+                const auto& newer = history[j];
+                const auto& older = history[j + 1];
+                if (static_cast<uint64_t>(newer.sampling_number) <= previous.number
+                    || older.sampling_number >= newer.sampling_number
+                    || !(older.attributes & HidNpadAttribute_IsConnected)) break;
+                if (aDown(newer) && !aDown(older)) { shortA = HidNpadButton_A; break; }
+            }
         }
         if (leftJoyCon || rightJoyCon) {
             const uint32_t bit = id == HidNpadIdType_Handheld
@@ -296,7 +323,7 @@ void Input::update() {
     // owns the rotate; nwindow is identity) — skip CW remaps.
     if (!isPortraitOrientation(m_orientation))
         held = rotateDirectionBits(held, m_orientation);
-    m_kDown = held & ~m_kHeld;
+    m_kDown = (held & ~m_kHeld) | shortA;
     m_kUp   = m_kHeld & ~held;
     m_kHeld = held;
 

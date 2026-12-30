@@ -413,7 +413,7 @@ void SteamGridDbBackdrop::setHeroCarouselState(bool active, float offset,
             return;
         }
         m_carouselOffset = offset;
-        if (m_strip.joining && (focusIndex != m_strip.target || m_clock - m_strip.since >= 0.15f))
+        if (m_strip.joining && (focusIndex != m_strip.target || (m_clock - m_strip.since >= m_strip.duration && std::abs(offset - focusIndex) < 0.001f)))
             m_strip.joining = false;
         if (focusIndex != m_carouselFocusIndex)
             m_carouselFocusIndex = focusIndex;
@@ -1037,7 +1037,7 @@ bool SteamGridDbBackdrop::startHeroExitAnimation() {
     m_heroExitEffect = effect;
     resolveEffectSlide(effect, m_heroExitSlideX, m_heroExitSlideY);
     const bool slide = (m_heroExitSlideX != 0.f || m_heroExitSlideY != 0.f);
-    m_heroExitDur = slide ? 0.46f : (effect == 9 ? 0.56f : 0.48f);
+    m_heroExitDur = slide ? switchu::hero::slideSeconds : (effect == 9 ? 0.56f : 0.48f);
     m_artworkOpacity.setImmediate(1.f);
     m_fade.setImmediate(1.f);
     return true;
@@ -1058,14 +1058,14 @@ bool SteamGridDbBackdrop::beginGapTransition(int newSet, std::uint64_t titleId) 
         return false; // fade/zoom overlap in beginCrossfade
     const float raw = m_heroExitDur > 0.001f
         ? std::clamp(m_heroExitT / m_heroExitDur, 0.f, 1.f) : 1.f;
-    const float a0 = nxui::Easing::inOutCubic(raw);
+    const float a0 = switchu::hero::slideOut(raw);
     const float speed = std::clamp(m_requestSpeed01, 0.f, 1.f);
     // Cursor speed scales the physical strip gap and total duration: fast
     // flick -> very short blank strip; pausing on no-hero -> wider strip.
-    const float gap = 0.10f - 0.06f * speed;
+    const float gap = switchu::hero::gapWidth(speed);
     const float startU = std::clamp(a0, 0.f, 1.f);
     const float endU = 1.f + gap;
-    const float dur = std::max(0.07f, (0.23f - 0.09f * speed) * (endU - startU));
+    const float dur = switchu::hero::handoffDuration(speed, endU - startU);
     if (m_pendingDecode && m_pendingDecode->state)
         m_pendingDecode->state->cancelled.store(true);
     m_pendingDecode.reset();
@@ -1133,7 +1133,7 @@ void SteamGridDbBackdrop::resumeHeroEnter(int setIndex, std::uint64_t titleId) {
     // showing so the hero continues seamlessly from its on-screen position.
     float t0 = 0.f;
     if (slide) {
-        const float e = nxui::Easing::inOutCubic(raw);
+        const float e = switchu::hero::slideOut(raw);
         const bool reversed =
             (slideX != 0.f && exitSlideX == -slideX && exitSlideY == 0.f)
             || (slideY != 0.f && exitSlideY == -slideY && exitSlideX == 0.f);
@@ -1159,7 +1159,7 @@ void SteamGridDbBackdrop::resumeHeroEnter(int setIndex, std::uint64_t titleId) {
         return;
     }
     m_fade.setImmediate(t0);
-    m_fade.set(1.f, dur * (1.f - t0),
+    m_fade.set(1.f, slide ? switchu::hero::handoffDuration(m_requestSpeed01, 1.f - t0) : dur * (1.f - t0),
                elastic ? nxui::Easing::linear
                        : (slide && m_activeSwitchEffect != 7 ? nxui::Easing::inOutCubic : nxui::Easing::outCubic));
 }
@@ -1170,8 +1170,16 @@ float SteamGridDbBackdrop::displayedHeroOpacity() const {
     const float art = std::clamp(m_artworkOpacity.value(), 0.f, 1.f);
     if (art <= 0.002f)
         return 0.f;
-    if (m_carouselActive)
+    if (m_carouselActive) {
+        // Both layouts reveal the theme gradient first, then blend the same
+        // wallpaper back in. Only the uncovered region shows this layer.
+        if (m_strip.blank || m_strip.joining) {
+            const auto& cur = m_sets[m_current];
+            if (!cur.hasHero || !cur.hero.valid() || cur.carouselSlot < 0) return 0.f;
+            return art * std::clamp(1.f - std::abs(carouselPosition(cur)), 0.f, 1.f);
+        }
         return carouselHeroOnScreen() ? art : 0.f;
+    }
     if (m_gapTransition) return art;
     if (m_heroExiting) {
         const float t = m_heroExitDur > 0.001f
@@ -1180,7 +1188,9 @@ float SteamGridDbBackdrop::displayedHeroOpacity() const {
         const auto& curSet = m_sets[m_current];
         if (!(curSet.hasHero && curSet.hero.valid()))
             return 0.f;
-        return art * (1.f - nxui::Easing::outCubic(t));
+        if (m_heroExitSlideX != 0.f || m_heroExitSlideY != 0.f)
+            return art * (1.f - switchu::hero::slideOut(t));
+        return art * (1.f - (m_heroExitEffect == 0 ? nxui::Easing::inOutCubic(t) : nxui::Easing::outCubic(t)));
     }
     const auto& cur = m_sets[m_current];
     const auto& prev = m_sets[1 - m_current];
@@ -1409,14 +1419,12 @@ void SteamGridDbBackdrop::drawSet(nxui::Renderer& renderer,
 
     if (set.hasHero && set.hero.valid()) {
         const bool fullHero = useFullHeroOpacity();
-        // Grid: hero alpha = (1 - mask) lets the theme-colour gradient behind
-        // act as the mask. The custom wallpaper fades out separately via
-        // WaraWaraBackground's wallpaper fade, so no white mask overlay is
-        // painted over the wallpaper during transitions.
         const float heroAlpha = fullHero ? 1.f : (1.f - m_gridHeroMaskOpacity);
         renderer.pushClipRect(screenBase);
+        renderer.pushClipRect(screen);
         renderer.drawTexture(&set.hero, fillRect(set.hero, screen, 0.5f, 0.5f),
                              nxui::Color::white().withAlpha(alpha * heroAlpha));
+        renderer.popClipRect();
         renderer.popClipRect();
         if (fullHero) {
             // Soft bottom scrim so chrome stays legible over bright/dark heroes.
@@ -1631,7 +1639,7 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
         // Give a logo-only tile a short pass-through window without replacing
         // the outgoing hero buffer. If the user stops, its logo still appears.
         if (m_carouselActive && m_strip.blank && decoded.hero.rgba.empty()
-            && m_uploadStage == 0 && m_clock - m_strip.since < 0.18f) return;
+            && m_uploadStage == 0 && m_clock - m_strip.since < switchu::hero::slideSeconds) return;
         auto& target = m_sets[1 - m_current];
         if (m_uploadStage == 0) {
             if (m_waitForGpuBeforeUpload) {
@@ -1772,6 +1780,7 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
             if (set.carouselSlot == -1000000000)
                 return;
             const float dx = carouselPosition(set);
+            if (idx != m_current && m_strip.joining && m_strip.reversing) return;
             drawCarouselSet(renderer, set, dx, art);
         };
         // Draw the previous segment first so the newly focused segment wins
@@ -1784,7 +1793,7 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
         const float q = m_gapTotalDur > 0.001f
             ? std::clamp(m_gapElapsed / m_gapTotalDur, 0.f, 1.f) : 1.f;
         const float u = m_gapStartU
-            + (m_gapEndU - m_gapStartU) * nxui::Easing::outCubic(q);
+            + (m_gapEndU - m_gapStartU) * switchu::hero::ease(q);
         const float a = std::clamp(u, 0.f, 1.f);
         const float b = 1.f + m_gapWidth - u;
         const float art = std::clamp(m_artworkOpacity.value(), 0.f, 1.f) * opacity();
@@ -1843,7 +1852,7 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
         float scale = 1.f;
         float dxFrac = 0.f, dyFrac = 0.f;
         if (exitingSlide) {
-            const float e = nxui::Easing::inOutCubic(raw);
+            const float e = switchu::hero::slideOut(raw);
             // Old hero leaves opposite to cursor movement direction.
             dxFrac = -m_heroExitSlideX * e;
             dyFrac = -m_heroExitSlideY * e;
@@ -1866,7 +1875,7 @@ void SteamGridDbBackdrop::onRender(nxui::Renderer& renderer) {
         // Match wallpaper brightening: the full-hero dark scrim fades with the
         // same outCubic curve as displayedHeroOpacity() instead of covering the
         // wallpaper until the exit ends.
-        const float exitScrim = baseAlpha * (1.f - nxui::Easing::outCubic(raw));
+        const float exitScrim = displayedHeroOpacity() * opacity();
         drawSet(renderer, m_sets[m_current], alpha, scale, dxFrac, dyFrac, exitScrim);
         return;
     }

@@ -928,7 +928,15 @@ LeaveFrameSession WiiUMenuApp::captureLeaveSession() const {
     return session;
 }
 
+void WiiUMenuApp::finishLeaveWrite() {
+    if (!m_leaveWrite.valid()) return;
+    try { m_leaveWrite.get(); }
+    catch (...) { DebugLog::log("[leave] snapshot write failed"); }
+}
+
 bool WiiUMenuApp::saveLeaveFrame(nxui::Renderer& ren) {
+    finishLeaveWrite();
+    const bool launchingTitle = m_leaveCaptureFocusTitleId != 0 && m_leaveCaptureAfter;
     std::vector<std::uint8_t> rgba;
     int width = 0;
     int height = 0;
@@ -949,6 +957,17 @@ bool WiiUMenuApp::saveLeaveFrame(nxui::Renderer& ren) {
     // clears it when HOME is interactive again.
     if (!leaveSplashActive())
         endForcedCursorTeleport();
+    // Only title callbacks play a transition before yielding foreground.
+    // Overlap CPU blur and SD I/O with that animation, then join at handoff.
+    if (launchingTitle) {
+        m_leaveWrite = m_threadPool.submit([session, width, height, pixels = std::move(rgba)]() mutable {
+            LeaveFrameCache::frostRgbaInPlace(pixels.data(), width, height);
+            if (!LeaveFrameCache::saveToPath(LeaveFrameCache::kPath, session,
+                                             pixels.data(), width, height, false))
+                DebugLog::log("[leave] async cache write failed");
+        });
+        return true;
+    }
     if (!LeaveFrameCache::save(session, rgba.data(), width, height)) {
         DebugLog::log("[leave] cache write failed");
         return false;
@@ -1148,7 +1167,7 @@ bool WiiUMenuApp::leaveSplashVisibleIconsReady() const {
     }
     for (int i = begin; i < end; ++i) {
         const auto& icon = icons[static_cast<size_t>(i)];
-        if (!icon || icon->titleId() == 0)
+        if (!icon || icon->titleId() == 0 || icon->entryKind() != GridEntryKind::Application)
             continue;
         const bool hasArt =
             (icon->texture() && icon->texture()->valid())
@@ -1190,7 +1209,15 @@ void WiiUMenuApp::updateLeaveSplashHandoff(float dt) {
         // the dissolve/punch stays smooth.
         if (m_fastReturnRequested && !leaveSplashVisibleIconsReady()) {
             m_leaveSplashIconWaitSec += splashDt;
-            if (m_leaveSplashIconWaitSec < kLeaveSplashIconWaitMaxSec)
+            // A missing rail glyph or optional cover must not lock input for
+            // the entire timeout. Give real visible loads more time to finish.
+            const bool line = m_appLayoutMode == AppLayoutMode::DynamicLine;
+            const int page = !m_grid ? 0 : line ? std::max(0, m_grid->focusedGlobalIndex()) : m_grid->currentPage();
+            const int count = !m_grid || line ? 1 : std::max(1, m_grid->iconsPerPage());
+            const bool busy = m_deferredInitialAssetFrames > 0 || m_leaveSplashPendingSidebarReload
+                || (m_grid && m_iconStreamer.needsVisibleLoads(page, count));
+            const float timeout = busy ? (m_heavyAppExitReturn ? kLeaveSplashIconWaitMaxSec : .48f) : .10f;
+            if (m_leaveSplashIconWaitSec < timeout)
                 return;
             DebugLog::log("[leave] splash icon wait timeout (%.2fs) — fading anyway",
                           m_leaveSplashIconWaitSec);
@@ -8557,6 +8584,7 @@ void WiiUMenuApp::resumeSuspendedApplication(std::uint64_t titleId,
             m_widgetStore.recordLaunch(titleId, launchTitle,
                 static_cast<std::int64_t>(std::time(nullptr)));
             m_widgetStore.save();
+            finishLeaveWrite();
             m_launcher.resumeApplication();
         });
     };
@@ -8794,6 +8822,7 @@ void WiiUMenuApp::activateApplication(GlossyIcon* source, AppEntry* entry,
                     m_widgetStore.recordLaunch(id, launchTitle,
                         static_cast<std::int64_t>(std::time(nullptr)));
                     m_widgetStore.save();
+                    finishLeaveWrite();
                     m_launcher.launchApplication(id, selectedUid);
                 }, {}, posterTile);
         }, titleId);
@@ -10759,9 +10788,9 @@ void WiiUMenuApp::buildGrid() {
         m_leaveCaptureLockCursor = true;
         if (m_cursor)
             m_cursor->setVisible(false);
+        restoreFocusAfterLock();
         if (m_steamGridDbBackdrop)
             m_steamGridDbBackdrop->settleForUnlock();
-        restoreFocusAfterLock();
         snapCursorToFocus();
         // Reveal HOME's normal wallpaper/hero balance immediately under the
         // exit plane; the lock plane keeps drawing the full wallpaper itself.
@@ -10772,8 +10801,6 @@ void WiiUMenuApp::buildGrid() {
             if (m_background)
                 m_background->setWallpaperFade(homeFade);
         }
-        if (m_steamGridDbBackdrop)
-            m_steamGridDbBackdrop->settleForUnlock();
         // Folder cover warming stays in finishExitLockView (after the reveal
         // animation) so unlock stays responsive and never hitches the curtain.
     });
@@ -11806,7 +11833,9 @@ void WiiUMenuApp::onUpdate(float dt) {
             });
         }
     }
-    if (!m_systemAsleep && switchu::remote::consumeReload()) {
+    if (!m_systemAsleep && !m_leaveCapturePending && !m_leaveCaptureDeferred && !leaveSplashActive()
+        && !(m_launchAnim && m_launchAnim->isPlaying()) && !(m_lockScreen && m_lockScreen->isUnlocking())
+        && switchu::remote::consumeReload()) {
         // External edits over FTP/MTP: drop cached file-presence first so the
         // rebuilt tiles and hero backdrop see the new artwork immediately.
         SteamGridDbManager::invalidateArtworkPresence();
@@ -11958,6 +11987,12 @@ void WiiUMenuApp::enterLockView(bool instant) {
         m_steamGridDbPicker->hide();
 
     if (m_lockViewActive && m_lockScreen->isActive()) {
+        if (m_lockScreen->isUnlocking()) {
+            // A second power press during exit must put the lock back in place.
+            m_lockScreen->show(true);
+            m_leaveCaptureLockCursor = false;
+            endForcedCursorTeleport();
+        }
         m_lockScreen->rearmInput();
         m_lockScreen->refreshNow();
         sampleConsoleBatteryNow();
@@ -11978,7 +12013,7 @@ void WiiUMenuApp::enterLockView(bool instant) {
             focusManager().setFocus(m_lockScreen.get());
         if (m_cursor)
             m_cursor->setVisible(false);
-        m_lockFrameCaptureDelay = 1.0f;
+        m_lockFrameCaptureDelay = 3.0f; // Keep framebuffer readback off the wake path.
         m_lockFrameCapturePending = false;
         return;
     }
@@ -12473,8 +12508,12 @@ void WiiUMenuApp::finishExitLockView(bool resumeSuspended) {
     beginForcedCursorTeleport();
     m_leaveCaptureLockCursor = true;
     m_lockExitCursorHoldFrames = 3;
-    restoreFocusAfterLock();
-    snapCursorToFocus();
+    // Dispatch is suspended during the reveal, so normally the restored
+    // selection is already in place. Recover if a system overlay moved it.
+    if (!m_grid || !focusManager().current() || focusManager().current() != m_grid->focusManager().current()) {
+        restoreFocusAfterLock();
+        snapCursorToFocus();
+    }
     rearmHomeFolderCoversAfterLock();
     if (m_cursor) {
         if (auto* cur = focusManager().current())
@@ -13805,8 +13844,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     // hero is visible and back in naturally when moving to a no-hero area.
     if (m_background) {
         const bool gapTransition = m_steamGridDbBackdrop
-            && (m_steamGridDbBackdrop->isGapTransitionActive()
-                || m_steamGridDbBackdrop->isHeroCarouselActive())
+            && m_steamGridDbBackdrop->isGapTransitionActive()
             && !m_lockViewActive;
         if (gapTransition) {
             // The blank strip between hero segments is the no-hero wallpaper
@@ -14623,12 +14661,15 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         --m_refreshCooldownFrames;
     if (m_deferredRefreshFrames > 0)
         --m_deferredRefreshFrames;
-    if (m_refreshQueued && m_deferredRefreshFrames == 0 &&
+    const bool revealingHome = m_leaveCapturePending || m_leaveCaptureDeferred || leaveSplashActive()
+        || (m_launchAnim && m_launchAnim->isPlaying()) || m_lockExitCursorHoldFrames > 0 || m_wakePostSwapchainFrames > 0
+        || (m_lockViewActive && m_lockScreen && (m_lockScreen->isUnlocking() || m_lockIdleSleepSec < 0.6f));
+    if (!revealingHome && m_refreshQueued && m_deferredRefreshFrames == 0 &&
         !m_asyncRefreshPending && m_refreshCooldownFrames == 0) {
         DebugLog::log("[update] deferred refresh triggered, starting refreshAppList");
         refreshAppList();
     }
-    if (m_asyncRefreshPending && m_appLoader.isReady()) {
+    if (!revealingHome && m_asyncRefreshPending && m_appLoader.isReady()) {
         finalizeRefresh();
     }
 #endif

@@ -88,7 +88,7 @@ public:
     bool isArtworkBusy() const;
     // True during the spatial hero1 -> short-blank-gap -> hero2 handoff used
     // when crossing a no-hero tile with the cursor-linked slide effects.
-    bool isGapTransitionActive() const { return m_gapTransition; }
+    bool isGapTransitionActive() const { return m_gapTransition || (m_carouselActive && m_strip.joining && !m_strip.reversing && m_strip.start < .999f); }
     // Single-row spatial hero strip: each tile owns one full-screen hero
     // segment and the strip follows the carousel's smooth scroll offset.
     // No-hero tiles are natural blank gaps between hero segments.
