@@ -413,12 +413,6 @@ function Do-Put([string]$rel, [string]$local) {
       foreach ($c in (Get-Items $fr)) { if ((Get-NameOf $c) -eq $tmpName) { $ti = $c; break } }
       if ($null -eq $ti) { break }
       try { $ti.Name = $leaf } catch {}
-      if ($leaf -eq "optimize.request") {
-        Start-Sleep -Milliseconds 250
-        $pending = $false
-        foreach ($c in (Get-Items (Get-Folder $parts[0]))) { if ((Get-NameOf $c) -eq $tmpName) { $pending = $true; break } }
-        if (-not $pending) { $renamed = $true; break }
-      }
       Start-Sleep -Milliseconds 200
       $frx = $null; try { $frx = Get-Folder $parts[0] } catch { $frx = $folder }
       $doneRename = $false
@@ -434,7 +428,6 @@ function Do-Put([string]$rel, [string]$local) {
         if ((Get-NameOf $c) -eq $leaf) { throw ("目标文件仍然存在，已取消覆盖以避免弹窗: " + $leaf) }
       }
       $folder.CopyHere($stagedFinal, 0x614)
-      if ($leaf -eq "optimize.request") { Start-Sleep -Milliseconds 800; return }
       $ok = $false
       for ($t = 0; $t -lt 400 -and -not $ok; $t++) {
         Start-Sleep -Milliseconds 150
@@ -477,6 +470,32 @@ function Do-Delete([string]$rel) {
     Start-Sleep -Milliseconds 150
   }
 }
+function Rename-Art([string]$rel,[string]$leaf) {
+  $parts = Split-PathParts $rel
+  if ($leaf -notmatch '^[a-zA-Z0-9_-][a-zA-Z0-9._-]+$' -or $leaf.Contains('..')) { throw 'Invalid file name' }
+  $folder = Get-Folder $parts[0]
+  foreach ($item in (Get-Items $folder)) { if ((Get-NameOf $item) -eq $leaf) { throw 'File already exists' } }
+  $target = Get-ItemByPath $rel
+  if (-not (Silent-RenameItem $target $leaf)) { try { $target.Name = $leaf } catch {} }
+  for ($i=0; $i -lt 15; $i++) {
+    Start-Sleep -Milliseconds 180
+    $names = @(foreach ($entry in (Get-Items (Get-Folder $parts[0]))) { Get-NameOf $entry })
+    if (($names -contains $leaf) -and ($names -notcontains $parts[1])) { return }
+  }
+  throw 'USB rename unavailable. Use the built-in FTP service.'
+}
+function Remove-ArtBackup([string]$rel) {
+  if (!$rel.EndsWith('.su-bak')) { throw 'Invalid backup' }
+  $parts = Split-PathParts $rel
+  $target = Get-ItemByPath $rel
+  $null = Silent-DeleteItem $target
+  for ($i=0; $i -lt 15; $i++) {
+    Start-Sleep -Milliseconds 180
+    $names = @(foreach ($entry in (Get-Items (Get-Folder $parts[0]))) { Get-NameOf $entry })
+    if ($names -notcontains $parts[1]) { return }
+  }
+  throw 'USB backup retained. Check the device.'
+}
 function Do-Devices {
   $out = @()
   $pc = $script:sh.NameSpace(17)
@@ -505,6 +524,8 @@ while ($true) {
     switch ($action) {
       "ping" { $out = @{ pong = $true } }
       "reset" { $script:rootFolder = $null; $script:rootItem = $null; $script:rootBase = ""; $out = @{ ok = $true } }
+      "renameArt" { Rename-Art $path $local; $out = @{ ok = $true } }
+      "removeBackup" { Remove-ArtBackup $path; $out = @{ ok = $true } }
       "devices" { $out = Do-Devices }
       "list" { $out = Do-List $path }
       "get" { Do-Get $path $local; $out = @{ ok = $true } }
@@ -666,6 +687,27 @@ class Mtp:
                 if not o.get("ok"):
                     raise RuntimeError(str(o.get("err") or "MTP 操作失败"))
                 return o.get("data")
+
+    def move_art(self,src,dst):
+        if os.path.dirname(src)!=os.path.dirname(dst): raise ValueError(dst)
+        self._call('renameArt',src,os.path.basename(dst),timeout=60)
+
+    def replace_art(self,path,old,new):
+        # Stage the upload separately. Never use the normal overwrite path for originals.
+        tmp,backup=path+'.su-tmp',path+'.su-bak'
+        self.write(tmp,new)
+        if self.read(tmp)!=new or self.read(path)!=old:
+            raise IOError('USB 传输校验失败，已保留原图')
+        self.move_art(path,backup)
+        try:
+            self.move_art(tmp,path)
+        except Exception:
+            # The bridge refuses to rename onto an existing file, even after an uncertain reply.
+            self.move_art(backup,path)
+            raise
+        if self.read(path)!=new:
+            raise IOError('USB 写入未确认，已保留备份：'+backup)
+        self._call('removeBackup',backup,timeout=60)
 
     def devices(self):
         try:
@@ -847,6 +889,27 @@ class Ftp:
 
     def _p(self, p):
         return (self.root + "/" + p.lstrip("/")) if self.root else "/" + p.lstrip("/")
+
+    def verify_support(self):
+        with self.lock:
+            try:
+                if self.f.sendcmd('SUFILE')=='200 SUFILE 1': return
+            except ftplib.error_perm:
+                pass
+        raise IOError('请先更新 SwitchU，使用内置 FTP 连接后再优化')
+
+    def art_head(self,path):
+        with self.lock:
+            code,size,head=self.f.sendcmd('SUHEAD '+self._p(path)).split()
+            if code!='213': raise IOError('无法读取文件头')
+            return int(size),bytes.fromhex(head)
+
+    def replace_art(self,path,old,new):
+        command='SUPUT %d %d %d %d %s'%(len(old),zlib.crc32(old),len(new),zlib.crc32(new),self._p(path))
+        with self.lock:
+            # Never retry an ambiguous commit: re-scan and compare first.
+            if not self.f.storbinary(command,io.BytesIO(new),blocksize=65536).startswith('226'):
+                raise IOError('主机未确认写入，请重新连接')
 
     def ls_recursive(self, p):
         """Single-roundtrip recursive LIST (falls back to None on old servers)."""
@@ -1345,43 +1408,120 @@ def parse_layout_sizes(data):
     return out
 
 
-def parse_optimization(raw, token):
-    if not raw or len(raw)>200 or not raw.endswith(b"\n"):
-        return None
-    fields = raw.decode("ascii", "replace").split()
-    if len(fields)!=7 or fields[0]!=token or fields[1] not in ("run", "done", "stop"):
-        return None
-    if not all(x.isdecimal() and len(x)<=16 for x in fields[2:]):
-        return None
-    done,total,changed,saved,errors = map(int,fields[2:])
-    if done>total:
-        return None
-    return fields[1],done,total,changed,saved,errors
+_CACHE = struct.Struct('<IIIIQQQ')
+_PNG = b'\x89PNG\r\n\x1a\n'
+
+
+def compact_cache(data, old_size, new_size):
+    """Keep the cache stamp and dimensions. Drop only a constant 255 alpha plane."""
+    if len(data) < _CACHE.size:
+        return data
+    magic, version, w, h, source, stamp, count = _CACHE.unpack_from(data)
+    if (magic != 0x43415553 or version not in (1,2) or not 0 < w*h <= 3840*2160
+            or source != old_size or count != len(data)-40 or count != w*h*(5-version)):
+        return data
+    if version == 1 and data[43::4].count(255) == w*h:
+        result = bytearray(40+3*w*h)
+        _CACHE.pack_into(result,0,magic,2,w,h,new_size,stamp,3*w*h)
+        for channel in range(3):
+            result[40+channel::3] = data[40+channel::4]
+        return bytes(result)
+    if source == new_size:
+        return data
+    return data[:16]+struct.pack('<Q', new_size)+data[24:]
+
+
+def artwork_files(m, connected):
+    root = 'config/SwitchU/'
+    art = root+'steamgriddb/'
+    files = {}
+    def add(directory, entry, theme=False):
+        name = entry['name']
+        if entry['dir'] or '..' in name:
+            return
+        backup = name.endswith('.su-bak')
+        if backup:
+            name = name[:-7]
+        pattern = (r'(?:home|lock)_(?:land|port)(?:\.orig)?\.png' if theme else
+                   r'[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:png|img|img\.[A-Za-z0-9_.-]+\.rgba-cache)')
+        if not re.fullmatch(pattern,name):
+            return
+        path = directory+name
+        if path in files:
+            raise IOError('原文件和备份同时存在，请先核对 '+path)
+        files[path] = (int(entry.get('size') or 0),backup)
+    if isinstance(m, Ftp):
+        entries=m.ls_recursive(art.rstrip('/'))
+        if entries is None:
+            raise IOError('无法读取游戏图片目录')
+        for e in entries:
+            tid,_,name=e['name'].partition('/')
+            if re.fullmatch('[A-Fa-f0-9]{16}',tid):
+                add(art+tid+'/',dict(e,name=name))
+        themes=m.ls(root+'customize')
+    else:
+        roots=m.ls(root.rstrip('/'))
+        if roots is None:
+            raise IOError('无法读取 SwitchU 目录')
+        folders={e['name'] for e in roots if e['dir']}
+        titles=m.ls(art.rstrip('/')) if 'steamgriddb' in folders else []
+        if titles is None:
+            raise IOError('无法读取游戏图片目录')
+        for e in titles:
+            if not connected(): break
+            if e['dir'] and re.fullmatch('[a-fA-F0-9]{16}',e['name']):
+                directory=art+e['name']
+                entries=m.ls(directory)
+                if entries is None: raise IOError('无法读取 '+directory)
+                for item in entries: add(directory+'/',item)
+        themes=m.ls(root+'customize') if 'customize' in folders else []
+    if themes is None: raise IOError('无法读取壁纸目录')
+    for entry in themes: add(root+'customize/',entry,True)
+    return files
 
 
 def optimize_existing(m, progress, connected):
-    token = os.urandom(8).hex()
-    base = "config/SwitchU/optimize."
-    m.write(base+"request", (token+"\n").encode("ascii"))
-    last = None
-    expires = time.monotonic()+45
-    while connected():
-        time.sleep(1.4)
-        raw = m.read(base+"status")
-        values = parse_optimization(raw, token)
-        if values and values != last:
-            last = values
-            expires = time.monotonic()+120
-            stage,done,total,changed,saved,errors = values
-            summary = "已压缩 %d 个文件，节省 %.2f MiB" % (changed,saved/1048576)
-            if errors:
-                summary += "，失败 %d 个" % errors
-            if stage != "run":
-                return ("已停止" if stage=="stop" else "优化完成")+" · 已检查 %d 个文件\n"%done + summary
-            progress(done,total,summary)
-        if time.monotonic()>expires:
-            raise TimeoutError("进度未更新，请检查主机" if last else "主机未响应，请更新 SwitchU 并保持在桌面")
-    raise ConnectionError("连接中断，请在主机上查看进度")
+    ftp=isinstance(m,Ftp)
+    if ftp: m.verify_support()
+    files=artwork_files(m,connected)
+    stamps={}
+    saved=done=changed=0
+    def summary():
+        return '已压缩 %d 个，节省 %.2f MiB' % (changed,saved/1048576)
+    progress(0,len(files),summary())
+    for path in sorted(files,key=lambda p:p.endswith('.rgba-cache')):
+        if not connected(): break
+        size,backup=files[path]
+        cached=path.endswith('.rgba-cache')
+        if ftp:
+            size,header=m.art_head(path)
+        else:
+            if backup: m.move_art(path+'.su-bak',path)
+            header=None
+        limit=(16 if cached else 12)<<20
+        if not cached: stamps[path]=(size,size)
+        stamp=stamps.get(path.rpartition('.img.')[0]+'.img') if cached else None
+        eligible=0<size<=limit
+        if cached:
+            eligible=eligible and stamp and (header is None or
+                (header[:4]==b'SUAC' and (header[4:8]!=b'\x02\0\0\0' or stamp[0]!=stamp[1])))
+        else:
+            eligible=eligible and (header is None or header.startswith(_PNG))
+        if eligible:
+            raw=m.read(path)
+            if not raw or len(raw)!=size or (header is not None and not raw.startswith(header)):
+                raise IOError('文件已变动或读取中断，已停止：'+path)
+            result=compact_cache(raw,*stamp) if cached else compact_png(raw)
+            if result!=raw and len(result)<=size and connected():
+                m.replace_art(path,raw,result)
+                if not cached: stamps[path]=(size,len(result))
+                if len(result)<size:
+                    changed+=1
+                    saved+=size-len(result)
+            del raw,result
+        done+=1
+        progress(done,len(files),summary())
+    return ('优化完成' if done==len(files) and connected() else '已停止')+' · 已检查 %d 个文件\n'%done+summary()
 
 
 def compact_png(data):
@@ -1397,10 +1537,10 @@ def compact_png(data):
             after = i + n + 12
             if after > len(data) or kind == b'acTL':
                 return data
+            if zlib.crc32(data[i+4:after-4]) != struct.unpack_from('>I', data, after-4)[0]:
+                return data
             if kind == b'IDAT':
                 if end is not None and i != end:
-                    return data
-                if zlib.crc32(data[i+4:after-4]) != struct.unpack_from('>I', data, after-4)[0]:
                     return data
                 first, end = first or i, after
                 parts.append(data[i+8:after-4])
@@ -2184,23 +2324,29 @@ class App(tk.Tk):
             self.msg("请先连接新版 SwitchU")
             self.open_settings()
             return
-        if not messagebox.askyesno("无损优化已有图片", "扫描并压缩主机上的图片和缓存？无需重新下载。\n请保持新版 SwitchU 在桌面，期间不要编辑图片或关机。"):
+        if not messagebox.askyesno("无损优化已有图片", "由电脑读取并无损优化已有图片和缓存，确认后会将结果写回主机。\n请保持新版 SwitchU 在桌面，期间不要编辑图片或关机。"):
             return
         self.optimizing = True
         self.prog_busy("扫描中")
-        self.msg("等待主机扫描已有图片…")
+        self.msg("电脑正在扫描已有图片…")
         dialog = tk.Toplevel(self)
         dialog.title("无损优化已有图片")
         dialog.configure(bg=PANEL)
         dialog.transient(self)
         dialog.resizable(False,False)
-        dialog.geometry("420x160+%d+%d"%(self.winfo_rootx()+self.winfo_width()//2-210,self.winfo_rooty()+self.winfo_height()//2-80))
-        info = tk.Label(dialog,text="等待主机扫描图片和缓存…",font=("Microsoft YaHei UI", 11),bg=PANEL,fg=TEXT)
+        dialog.geometry("460x206+%d+%d"%(self.winfo_rootx()+self.winfo_width()//2-210,self.winfo_rooty()+self.winfo_height()//2-80))
+        info = tk.Label(dialog,text="电脑正在扫描图片和缓存…",font=("Microsoft YaHei UI", 11),bg=PANEL,fg=TEXT)
         info.pack(pady=(22,14))
         bar = ttk.Progressbar(dialog, length=350,mode="indeterminate")
         bar.pack(); bar.start(50)
         tk.Label(dialog,text="请保持主机亮屏，优化期间请勿编辑图片",bg=PANEL,fg=MUTED).pack(pady=14)
-        dialog.protocol("WM_DELETE_WINDOW", lambda: dialog.bell())
+        cancel = threading.Event()
+        def stop():
+            cancel.set()
+            stop_button.config(text="正在停止…",state="disabled")
+        stop_button = tk.Button(dialog,text="停止优化",command=stop,bg=CARD,fg=ACC,relief="flat",padx=16,pady=4)
+        stop_button.pack()
+        dialog.protocol("WM_DELETE_WINDOW", stop)
         dialog.grab_set()
 
         def show(done,total,summary):
@@ -2214,14 +2360,14 @@ class App(tk.Tk):
             dialog.grab_release(); dialog.destroy()
             if failed:
                 self.err(result); self.prog_idle()
-                messagebox.showerror("进度不可用",result)
+                messagebox.showerror("优化已中断",result)
             else:
                 self.msg(result.splitlines()[-1]); self.prog_done("优化结束")
                 messagebox.showinfo("无损优化已有图片",result)
 
         def work():
             try:
-                result = optimize_existing(m,lambda *args:self.after(0,show,*args),lambda:m is self.m)
+                result = optimize_existing(m,lambda *args:self.after(0,show,*args),lambda:m is self.m and not cancel.is_set())
             except Exception as e:
                 self.after(0,finish,str(e),True)
             else:

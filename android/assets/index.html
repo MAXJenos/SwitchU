@@ -177,6 +177,7 @@ body.writing .tile {pointer-events:none}
 #viewGames .toolbar button {flex-shrink:0;padding:0 10px}
 #viewGames .toolbar input {flex:1;width:0}
 body.optimizing #list {pointer-events:none}
+body.optimizing #optimize {pointer-events:auto;opacity:1;color:#ffc390;border-color:#a46c48}
 body.optimizing #statusBar {white-space:normal;line-height:1.6}
 body:has(#viewEditor.active) #brand {display:none}
 @media (max-width:380px){#appbar {padding:0 10px;gap:6px} #barTitle {font-size:15px} #connChip {padding:0 9px} #progText {max-width:98px;overflow:hidden;text-overflow:ellipsis}}
@@ -330,7 +331,8 @@ const reads=new Map(); let requestNumber=0;
 function readAsync(op,arg="",extra=""){
   return new Promise((resolve,reject)=>{
     const id="r"+(++requestNumber);
-    const timer=setTimeout(()=>{ reads.delete(id); reject(new Error("读取超时")); },op==="write"?480000:65000);
+    const timer=op==="optimize"?null:setTimeout(()=>{ reads.delete(id); reject(new Error("读取超时")); },op==="write"?480000:65000);
+    if(op==="optimize")state.optimizer=id;
     reads.set(id,value=>{clearTimeout(timer); try{resolve(jcall(value));}catch(e){reject(e);}});
     try{ SU.readAsync(id,op,String(arg),extra); }
     catch(e){clearTimeout(timer); reads.delete(id); reject(e);}
@@ -474,45 +476,24 @@ function connect(){
     finally { state.connecting=false; }
   },30);
 }
-function parseOptimization(line,token){
-  const fields=line.trim().split(/\s+/);
-  if(!line.endsWith("\n") || fields.length!==7 || fields[0]!==token || !["run","done","stop"].includes(fields[1]))return null;
-  const counts=fields.slice(2).map(Number);
-  if(!counts.every(x=>Number.isSafeInteger(x)&&x>=0) || counts[0]>counts[1])return null;
-  return [fields[1],...counts];
-}
+window.onOptimizeProgress=(token,done,total,changed,saved)=>{
+  if(token!==state.optimizer)return;
+  progDet(done,total,"优化");
+  msg(done+"/"+total+" · 已压缩 "+changed+" 个 · 节省 "+(saved/1048576).toFixed(2)+" MiB");
+};
 async function optimizeExisting(){
+  if(state.optimizer){SU.stopOptimization();$("optimize").textContent="停止中…";return;}
   if(!state.m){msg("请先连接新版 SwitchU");openSettings();return;}
   if(state.writing || state.connecting)return;
-  if(!confirm("无损优化主机上已有的图片和缓存？无需重新下载。请保持新版 SwitchU 在桌面，期间不要编辑图片或关机。"))return;
-  const token=Array.from(crypto.getRandomValues(new Uint8Array(8)),x=>(x+256).toString(16).slice(1)).join("");
-  state.writing=true;document.body.classList.add("writing","optimizing");
-  const status="config/SwitchU/optimize.status";
-  let report="";
+  if(!confirm("由手机逐个读取并无损优化已有图片与缓存，写回主机。请保持应用在前台和主机亮屏，期间不要编辑图片或关机。")) return;
+  state.writing=true; document.body.classList.add("writing","optimizing");
+  $("optimize").textContent="停止优化";
   try{
-    msg("等待主机扫描已有图片…");progBusy("扫描中");
-    await readAsync("optimize",token);
-    let last="",expires=Date.now()+45000;
-    for(;;){
-      await new Promise(r=>setTimeout(r,1300));
-      if(!state.m)throw new Error("连接中断，请在主机上查看进度");
-      let line="";
-      try{line=atob(await readAsync("read",status));}catch(_){}
-      const values=parseOptimization(line,token);
-      if(values && line!==last){
-        last=line;expires=Date.now()+120000;
-        const [stage,done,total,changed,saved,errors]=values;
-        report="已压缩 "+changed+" 个 · 节省 "+(saved/1048576).toFixed(2)+" MiB"+(errors?" · 失败 "+errors:"");
-        if(stage!=="run"){
-          const title=stage==="stop"?"已停止":"优化完成";
-          msg(report);progDone(title);alert(title+" · 已检查 "+done+" 个文件\n"+report);return;
-        }
-        if(total){progDet(done,total,"优化");msg(done+"/"+total+" · "+report);}
-      }
-      if(Date.now()>expires)throw new Error(last?"进度未更新，请检查主机":"主机未响应，请更新 SwitchU 并保持在桌面");
-    }
-  }catch(e){err(e.message||e);progIdle();}
-  finally{state.writing=false;document.body.classList.remove("writing","optimizing");}
+    msg("手机正在扫描已有图片…");progBusy("扫描中");
+    const report=await readAsync("optimize");
+    msg(report.replace("\n"," · "));progDone("处理结束");alert(report);
+  }catch(e){err(e.message||e);progIdle();alert("优化已中断\n"+(e.message||e));}
+  finally{state.optimizer=null;state.writing=false;document.body.classList.remove("writing","optimizing");$("optimize").textContent="优化图片";}
 }
 function refreshTap(){ if(!state.m){ msg("请先连接 Switch"); openSettings(); return; } scanExisting(); }
 function markDisconnected(showMsg){
@@ -524,7 +505,7 @@ function markDisconnected(showMsg){
   if(showMsg!==false) msg("FTP 连接已断开，请重新连接");
 }
 window.checkFtpStatus = function(){
-  if(!state.m || document.hidden || state.ftpStatusInFlight) return;
+  if(!state.m || state.optimizer || document.hidden || state.ftpStatusInFlight) return;
   state.ftpStatusInFlight=true;
   state.ftpStatusSeq=(state.ftpStatusSeq||0)+1;
   const tok="s"+state.ftpStatusSeq;

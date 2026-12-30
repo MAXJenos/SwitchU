@@ -243,6 +243,50 @@ public class FtpClient implements Closeable {
         return retr(path);
     }
 
+    static final class Header {
+        final long size;
+        final byte[] prefix;
+        Header(long size,byte[] prefix) { this.size=size; this.prefix=prefix; }
+    }
+    synchronized void verifySupport() throws IOException {
+        if (!"200 SUFILE 1".equals(cmd("SUFILE")))
+            throw new IOException("请先更新 SwitchU，使用内置 FTP 连接后再优化");
+    }
+    synchronized Header artHead(String path) throws IOException {
+        String[] fields=cmd("SUHEAD "+pFor(path)).split(" ");
+        if (fields.length!=3 || !fields[0].equals("213")) throw new IOException("无法读取文件头，请检查备份或连接 "+path);
+        long size=Long.parseLong(fields[1]);
+        if (size<=0 || fields[2].length()!=Math.min(40L,size)*2) throw new IOException("文件头不完整");
+        byte[] prefix=new byte[fields[2].length()/2];
+        for (int i=0;i<prefix.length;i++) prefix[i]=(byte)Integer.parseInt(fields[2].substring(i*2,i*2+2),16);
+        return new Header(size,prefix);
+    }
+    synchronized byte[] readExact(String path,int length) throws IOException {
+        byte[] data=new byte[length];
+        try (Socket d=openData()) {
+            String r=cmd("RETR "+pFor(path));
+            if (!r.startsWith("150")) throw new IOException(r);
+            java.io.DataInputStream input=new java.io.DataInputStream(d.getInputStream());
+            input.readFully(data);
+            if (input.read()!=-1) throw new IOException("文件已变更，请重新扫描");
+        } catch(IOException e) { closeQuiet(); throw e; }
+        if (!resp().startsWith("226")) throw new IOException("读取中断");
+        return data;
+    }
+    private static long checksum(byte[] data) {
+        java.util.zip.CRC32 crc=new java.util.zip.CRC32(); crc.update(data); return crc.getValue();
+    }
+    synchronized void replaceArt(String path,byte[] old,byte[] next) throws IOException {
+        String request="SUPUT "+old.length+" "+checksum(old)+" "+next.length+" "+checksum(next)+" "+pFor(path);
+        try (Socket d=openData()) {
+            String r=cmd(request);
+            if (!r.startsWith("150")) throw new IOException(r);
+            d.getOutputStream().write(next);
+            d.shutdownOutput();
+        } catch(IOException e) { closeQuiet(); throw e; }
+        if (!resp().startsWith("226")) throw new IOException("传输未确认，请检查剩余空间和原文件");
+    }
+
     public synchronized void ensureDirs(String dir) {
         String cur = "";
         String[] parts = dir.split("/");

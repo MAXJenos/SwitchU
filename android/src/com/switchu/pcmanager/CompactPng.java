@@ -27,12 +27,12 @@ final class CompactPng {
                 kind = src.getInt();
                 if (n < 0 || n > src.remaining()-4 || kind == 0x6163544c) return data; // APNG
                 src.position(pos+n+12);
+                crc.reset(); crc.update(data, pos+4, n+4);
+                if ((int)crc.getValue() != src.getInt(src.position()-4)) return data;
                 if (kind != 0x49444154) continue;
                 if (first < 0) first = pos;
                 else if (end != pos || decoder.finished()) return data;
                 end = src.position();
-                crc.reset(); crc.update(data, pos+4, n+4);
-                if ((int)crc.getValue() != src.getInt(end-4)) return data;
                 decoder.setInput(data, pos+8, n);
                 while (!decoder.finished()) {
                     int size = decoder.inflate(block);

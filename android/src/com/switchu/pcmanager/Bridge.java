@@ -48,7 +48,8 @@ public class Bridge {
     private final ExecutorService mediaPool = Executors.newFixedThreadPool(2);
     private final ExecutorService previewPool = Executors.newFixedThreadPool(6);
     private volatile String activeGallery = "";
-    private volatile boolean closed;
+    private volatile boolean closed, stopOptimization;
+    @JavascriptInterface public void stopOptimization() { stopOptimization = true; }
 
     void shutdown() {
         closed = true;
@@ -64,6 +65,7 @@ public class Bridge {
     @JavascriptInterface
     public void readAsync(final String token, final String op, final String arg, final String extra) {
         if (closed) return;
+        if ("optimize".equals(op)) stopOptimization=false;
         ExecutorService queue = "api".equals(op) ? apiPool : op.startsWith("media") ? mediaPool : auxPool;
         queue.execute(() -> {
             String result;
@@ -81,11 +83,21 @@ public class Bridge {
                         }
                         break;
                     }
-                    case "optimize":
-                        if (!arg.matches("[0-9a-f]{16}")) throw new IOException("Invalid request");
-                        if (ftp == null) throw new IOException("FTP 未连接");
-                        ftp.stor("config/SwitchU/optimize.request", (arg + "\n").getBytes("US-ASCII"));
-                        result = "OK"; break;
+                    case "optimize": {
+                        final FtpClient client = ftp;
+                        if (client == null) throw new IOException("FTP 未连接");
+                        result = new ArtworkOptimizer(client, new ArtworkOptimizer.Progress() {
+                            public boolean stopped() { return closed || stopOptimization || ftp!=client; }
+                            public void update(int done,int total,int changed,long saved) {
+                                if (closed) return;
+                                web.post(() -> {
+                                    if (!closed) web.evaluateJavascript("window.onOptimizeProgress(" + JSONObject.quote(token)
+                                            + "," + done + "," + total + "," + changed + "," + saved + ")",null);
+                                });
+                            }
+                        }).run();
+                        break;
+                    }
                     case "api": result = httpGet(arg, extra); break;
                     case "connect": result = ftpConnect(arg, extra); break;
                     case "read": result = ftpReadBase64(arg); break;
@@ -96,6 +108,7 @@ public class Bridge {
                     default: result = "ERR:unsupported operation";
                 }
             } catch (Exception e) { result = ftpError(e); }
+            catch (OutOfMemoryError e) { result="ERR:可用内存不足，已停止"; }
             if (closed) return;
             final String value = result;
             web.post(() -> {
