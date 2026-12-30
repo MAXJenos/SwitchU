@@ -11837,7 +11837,8 @@ void WiiUMenuApp::onUpdate(float dt) {
             std::uint64_t id = 0;
             if (auto* cur = focusManager().current(); cur && cur->tag() == "glossy_icon")
                 id = static_cast<GlossyIcon*>(cur)->titleId();
-            const bool connected = switchu::remote::ftpRunning() || switchu::usb::mtpConnected();
+            const bool connected = !m_lockViewActive && !m_steamGridDbApplyFuture.valid()
+                && (switchu::remote::ftpRunning() || switchu::usb::mtpConnected());
             m_remotePollFuture = m_threadPool.submit([this, id, connected]() {
                 if (connected && !switchu::optimize::job.busy)
                     switchu::optimize::job.poll(switchu::optimize::root);
@@ -13876,13 +13877,16 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
                 wallpaperTarget = m_lockHideHomeWallpaper ? 0.f : 1.f;
             else if (m_steamGridDbBackdrop)
                 wallpaperTarget = 1.f - m_steamGridDbBackdrop->displayedHeroOpacity();
+            // Blend the target instead of modifying the displayed value. Ending a
+            // slide cannot abruptly drop the extra wallpaper contribution.
+            const bool revealing = !m_lockViewActive && m_steamGridDbBackdrop
+                && m_steamGridDbBackdrop->revealingWallpaper();
+            wallpaperTarget = switchu::hero::wallpaperReveal(wallpaperTarget, revealing);
             const float blend = std::min(1.f, std::max(0.f, dt) * 8.f);
             m_wallpaperHeroFade += (wallpaperTarget - m_wallpaperHeroFade) * blend;
             if (std::abs(wallpaperTarget - m_wallpaperHeroFade) < 0.002f)
                 m_wallpaperHeroFade = wallpaperTarget;
-            const bool revealing = !m_lockViewActive && m_steamGridDbBackdrop
-                && m_steamGridDbBackdrop->revealingWallpaper();
-            m_background->setWallpaperFade(switchu::hero::wallpaperReveal(m_wallpaperHeroFade, revealing), revealing);
+            m_background->setWallpaperFade(m_wallpaperHeroFade, !m_lockViewActive && m_wallpaperHeroFade < 1.f);
         }
     }
 

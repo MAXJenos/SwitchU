@@ -1,4 +1,5 @@
 #include "WaraWaraBackground.hpp"
+#include "HeroMotion.hpp"
 #include "core/DebugLog.hpp"
 #include <algorithm>
 #include <cmath>
@@ -313,12 +314,9 @@ void WaraWaraBackground::onRender(nxui::Renderer& ren) {
     // on-device, the whole tree can fail before the activity debug pass runs.
     // A batched gradient is cheaper, deterministic and visually close enough.
     if (m_darkReveal && m_revealing) {
-        const auto shade = [this](nxui::Color c) {
-            const float luma = .2126f*c.r + .7152f*c.g + .0722f*c.b;
-            const float weight = std::max(0.f, 1.f - .32f/std::max(.001f,luma));
-            return nxui::Color::lerp(c, nxui::Color(0.f,0.f,0.f,1.f), weight*(1.f-m_wallpaperFade));
-        };
-        ren.drawGradientRect(m_rect, shade(m_secondary), shade(m_accent));
+        const float strength = 1.f - m_wallpaperFade;
+        ren.drawGradientRect(m_rect, switchu::hero::maskColor(m_secondary,true,strength),
+                             switchu::hero::maskColor(m_accent,true,strength));
     } else ren.drawGradientRect(m_rect, m_secondary, m_accent);
 
     if (m_backgroundImage.valid() && m_config.imageOpacity > 0.f) {

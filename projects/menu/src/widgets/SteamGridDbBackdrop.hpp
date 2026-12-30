@@ -35,9 +35,9 @@ public:
     }
     // Theme-colour gradient painted over grid heroes for the grid mask; the
     // hero itself is opaque so a custom wallpaper never bleeds through it.
-    void setGridHeroMaskColors(nxui::Color top, nxui::Color bottom) {
-        m_gridMaskTop = top;
-        m_gridMaskBottom = bottom;
+    void setGridHeroMaskColors(nxui::Color top, nxui::Color bottom, bool dark) {
+        m_gridMaskTop = switchu::hero::maskColor(top,dark);
+        m_gridMaskBottom = switchu::hero::maskColor(bottom,dark);
     }
     // Wide hero ↔ normal hero switch transition:
     // 0 fade, 1 zoom in, 2 instant, 3 slide left, 4 slide up, 5 slide right,
@@ -287,7 +287,7 @@ private:
     int m_heroW = 640;
     int m_heroH = 360;
     int m_heroBlur = 0;
-    float m_gridHeroMaskOpacity = 0.76f;
+    float m_gridHeroMaskOpacity = 0.60f;
     nxui::Color m_gridMaskTop{0.f, 0.f, 0.f, 1.f};
     nxui::Color m_gridMaskBottom{0.f, 0.f, 0.f, 1.f};
     int m_heroSwitchEffect = 0;

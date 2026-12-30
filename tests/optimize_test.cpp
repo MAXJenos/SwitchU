@@ -1,5 +1,7 @@
 #include "steamgriddb/OptimizeArtwork.hpp"
 #include <zlib.h>
+#include <sys/resource.h>
+#include <csignal>
 #include <cassert>
 #include <filesystem>
 #include <iostream>
@@ -29,6 +31,14 @@ int main(){
     write(fit,raw+"abc\xff" "def\xff"); write(hero+".2x1.rgba-cache",raw+"abc\xfe" "def\xff");
     write(base+"/customize/home_land.png",png);
     Job j; assert(j.begin() && !j.begin()); j.stop=true; j.run(base);assert(!j.busy && !fs::exists(hero));
+    // Fail the temporary write before the rename. Neither the image nor the cache may change.
+    struct rlimit prev{}; assert(getrlimit(RLIMIT_FSIZE,&prev)==0);
+    auto limited=prev; limited.rlim_cur=1; std::signal(SIGXFSZ,SIG_IGN);
+    assert(setrlimit(RLIMIT_FSIZE,&limited)==0);
+    assert(j.begin()); j.run(base);
+    assert(setrlimit(RLIMIT_FSIZE,&prev)==0);
+    assert(j.errors>0 && !j.changed && read(hero)==png && read(fit)==raw+"abc\xff" "def\xff");
+    assert(!fs::exists(hero+".su-tmp"));
     write(base+"/optimize.request","0123456789ABCDEF\n");j.poll(base);
     assert(j.changed==3 && j.done==j.total && !j.errors);
     Data small=read(hero);assert(small.size()<png.size() && small.starts_with(prefix) && small==read(base+"/customize/home_land.png"));

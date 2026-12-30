@@ -114,8 +114,8 @@ struct AppConfig {
     // 100 matches the music-player / leave-splash frost. Default off.
     int   steamGridDbHeroBlur = 0;
     // Grid view: opacity (0–100%) of the theme-coloured mask drawn over the
-    // hero backdrop. 76 matches the historical 24% hero alpha.
-    int   steamGridDbHeroGridMask = 76;
+    // hero backdrop. 60 keeps 40% of the hero visible.
+    int   steamGridDbHeroGridMask = 60;
     // Transition when the hero source switches (wide hero ↔ normal hero):
     // 0 fade, 1 zoom in, 2 instant, 3 slide left, 4 slide up, 5 slide right,
     // 6 slide down, 7 follow cursor direction, 8 shrink-in, 9 elastic.

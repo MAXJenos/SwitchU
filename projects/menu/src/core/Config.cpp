@@ -172,6 +172,9 @@ bool AppConfig::load() {
         steamGridDbHeroBlur = std::clamp(steamGridDbHeroBlur, 0, 100);
     }
     readJsonOpt(j, "steamGridDbHeroGridMask", steamGridDbHeroGridMask);
+    // Only migrate the original default. Once saved, even an explicit 76 is retained.
+    if (steamGridDbHeroGridMask == 76 && !j.contains("heroMaskRevision"))
+        steamGridDbHeroGridMask = 60;
     steamGridDbHeroGridMask = std::clamp(steamGridDbHeroGridMask, 0, 100);
     readJsonOpt(j, "heroSwitchEffect", heroSwitchEffect);
     heroSwitchEffect = std::clamp(heroSwitchEffect, 0, 9);
@@ -449,6 +452,7 @@ bool AppConfig::save() const {
     j["steamGridDbHeroQualityScale"] = 4;
     j["steamGridDbHeroBlur"] = std::clamp(steamGridDbHeroBlur, 0, 100);
     j["steamGridDbHeroBlurSteps"] = 100;
+    j["heroMaskRevision"] = 2;
     j["steamGridDbHeroGridMask"] = std::clamp(steamGridDbHeroGridMask, 0, 100);
     j["heroSwitchEffect"] = std::clamp(heroSwitchEffect, 0, 9);
     j["heroViewSwitchEffect"] = std::clamp(heroViewSwitchEffect, 0, 9);

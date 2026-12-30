@@ -6,6 +6,19 @@ int main() {
     using switchu::hero::wallpaperReveal;
     assert(wallpaperReveal(0.f,false)==0.f && wallpaperReveal(1.f,true)==1.f);
     assert(wallpaperReveal(0.f,true)==.25f && wallpaperReveal(.5f,true)==.625f);
+    struct RGB {float r,g,b;};
+    using switchu::hero::maskColor;
+    assert(maskColor(RGB{1,1,1},true).r < .321f);
+    assert(maskColor(RGB{1,1,1},false).r == 1.f);
+    assert(maskColor(RGB{.1f,.2f,.3f},true).g == .2f);
+    float value=0;
+    for(int frame=0;frame<80;++frame) {
+        float target=wallpaperReveal(std::min(1.f,frame/20.f),frame<20);
+        float next=value+(target-value)*(8.f/60);
+        assert(next>=value && next-value<.08f);
+        value=next;
+    }
+    assert(value>.999f);
     for (int sign : {-1, 1}) {
         for (float speed : {0.f, 0.5f, 1.f}) {
             Strip s;

@@ -9,6 +9,18 @@ namespace switchu::hero {
 inline float wallpaperReveal(float fade, bool crossing) {
     return crossing ? .25f + .75f * std::clamp(fade, 0.f, 1.f) : fade;
 }
+// Both the exposed background and the moving card use the active preset.
+// Scale RGB together so even unusually bright dark-theme accents keep their hue.
+template<typename Color>
+inline Color maskColor(Color c, bool dark, float amount = 1.f) {
+    if (!dark) return c;
+    const float luma = .2126f*c.r + .7152f*c.g + .0722f*c.b;
+    if (luma > .32f) {
+        const float factor = 1.f - (1.f - .32f/luma) * amount;
+        c.r *= factor; c.g *= factor; c.b *= factor;
+    }
+    return c;
+}
 inline constexpr float slideSeconds = .34f;
 inline float gapWidth(float speed) { return .10f - .06f * std::clamp(speed, 0.f, 1.f); }
 inline float ease(float t) {

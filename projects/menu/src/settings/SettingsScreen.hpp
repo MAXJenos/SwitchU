@@ -331,7 +331,7 @@ private:
     bool m_steamGridDbShowLogoInDynamicLine = true;
     int m_steamGridDbHeroQuality = 2;
     int m_steamGridDbHeroBlur = 0;
-    int m_steamGridDbHeroGridMask = 76;
+    int m_steamGridDbHeroGridMask = 60;
     int m_steamGridDbHeroSwitchEffect = 0;
     int m_steamGridDbHeroViewSwitchEffect = 0;
     bool m_steamGridDbHeroBlurPreview = false;
