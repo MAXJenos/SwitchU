@@ -13354,6 +13354,22 @@ void WiiUMenuApp::onUpdate(float dt) {
         // External edits over FTP/MTP: drop cached file-presence first so the
         // rebuilt tiles and hero backdrop see the new artwork immediately.
         SteamGridDbManager::invalidateArtworkPresence();
+        // Detach old faces before rebuilding HOME. Clearing the cache after
+        // applyDisplayModel could destroy textures just bound to new icons.
+        if (!m_folderCoverCache.empty()) {
+            if (m_grid) {
+                for (auto& icon : m_grid->allIcons()) {
+                    if (!icon || icon->entryKind() != GridEntryKind::Folder
+                        || icon->folderPeekComposite())
+                        continue;
+                    icon->setFolderCoverTexture(nullptr);
+                    icon->setFolderCoverIsPoster(false);
+                }
+            }
+            app().gpu().waitIdle();
+            m_folderCoverCache.clear();
+            m_folderCoverFillDone.clear();
+        }
         loadMenuLayout();
         m_folderStore.load();
         normalizeWidgetPlacements();
@@ -13363,7 +13379,6 @@ void WiiUMenuApp::onUpdate(float dt) {
                 keepTid = static_cast<GlossyIcon*>(cur)->titleId();
             applyDisplayModel(buildRootFolderModel(), keepTid, false);
         }
-        m_folderCoverCache.clear();
         if (m_steamGridDbBackdrop)
             m_steamGridDbBackdrop->invalidateArtworkCaches();
         showFocusedSteamGridDbArtwork(true);

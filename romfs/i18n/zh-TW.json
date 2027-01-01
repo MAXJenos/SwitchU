@@ -63,10 +63,10 @@
       "game_blocked": "按 A 顯示此項目被封鎖的原因。按 Plus 開啟選項。",
       "widget": "按 Plus 開啟小工具選項。按 Y 移動。按 Minus 切換檢視。",
       "recently_played_widget": "按 A 啟動最近玩過的遊戲。按 Plus 開啟小工具選項。按 Y 移動。",
-      "game_launchable_rewrap": "按 A 啟動。按 Plus 開啟選項。按住 Plus 重新包裝為禮物。按 Y 移動。按 ZL 或 ZR 切換頁面。按住 ZL 或 ZR 跳到首頁或末頁。",
+      "game_launchable_rewrap": "按 A 啟動。按 Plus 開啟選項。按住 Plus 開啟操作選單。按住 Minus 重新包裝為禮物。按 Y 移動。按 ZL 或 ZR 切換頁面。按住 ZL 或 ZR 跳到首頁或末頁。",
       "gift": "按 A 拆開。按 Plus 開啟禮物選項。",
       "game_launchable_edge": "按 A 啟動。按 Plus 開啟選項。按 Y 移動。按 ZL 或 ZR 切換頁面。按住 ZL 或 ZR 跳到首頁或末頁。",
-      "game_launchable_rewrap_edge": "按 A 啟動。按 Plus 開啟選項。按住 Plus 重新包裝為禮物。按 Y 移動。按 ZL 或 ZR 切換頁面。按住 ZL 或 ZR 跳到首頁或末頁。"
+      "game_launchable_rewrap_edge": "按 A 啟動。按 Plus 開啟選項。按住 Plus 開啟操作選單。按住 Minus 重新包裝為禮物。按 Y 移動。按 ZL 或 ZR 切換頁面。按住 ZL 或 ZR 跳到首頁或末頁。"
     },
     "actions": {
       "edit_mode": "用方向鍵選擇新位置。按 A 放置或進入資料夾。按 B 取消。",
@@ -78,7 +78,7 @@
       "themes": "上下瀏覽。按 A 選擇。按 B 關閉。",
       "dialog": "左右切換選項。按 A 確認。按 B 取消。",
       "context_menu": "上下選擇。按 A 確認。按 B 關閉。",
-      "game_launchable_rewrap": "按 A 啟動。按 Plus 開啟選項。按住 Plus 重新包裝為禮物。按 Y 移動。按 ZL 或 ZR 切換頁面。按住 ZL 或 ZR 跳到首頁或末頁。"
+      "game_launchable_rewrap": "按 A 啟動。按 Plus 開啟選項。按住 Plus 開啟操作選單。按住 Minus 重新包裝為禮物。按 Y 移動。按 ZL 或 ZR 切換頁面。按住 ZL 或 ZR 跳到首頁或末頁。"
     },
     "settings": {
       "tab_prefix": "分頁",
@@ -333,7 +333,7 @@
       "native_theme_light": "淺色",
       "native_theme_dark": "深色",
       "fast_close": "快速關閉軟體",
-      "fast_close_desc": "不離開 HOME 直接關閉掛起的遊戲。速度更快，但在某些裝置上可能卡死。為安全起見請保持關閉。",
+      "fast_close_desc": "直接在 HOME 關閉暫停的軟體。預設開啟，可加快返回 HOME 的速度。若關閉遊戲時當機，請關閉此選項。",
       "status_deck": "主機",
       "web_time_waiting": "正在等待時間服務空閒，隨後應用。",
       "web_time_no_network": "沒有網路連線。",
@@ -441,11 +441,11 @@
       "section": "遊戲圖片",
       "enabled": "顯示 SteamGridDB 圖片",
       "enabled_desc": "圖片顯示的位置。",
-      "show_grid": "在格狀選單顯示",
+      "show_grid": "在格狀檢視顯示橫幅圖",
       "show_grid_desc": "顯示於格狀畫面後方。",
-      "show_line": "在單列選單顯示",
+      "show_line": "在單列檢視顯示橫幅圖",
       "show_line_desc": "顯示於輪播後方。",
-      "show_folders": "在資料夾內顯示",
+      "show_folders": "在資料夾內顯示橫幅圖",
       "show_folders_desc": "顯示於已開啟的資料夾內。",
       "show_poster_line": "在單列檢視顯示海報圖片",
       "show_poster_line_desc": "輪播上的直式封面。",
@@ -586,7 +586,7 @@
       "ftp_off": "關閉 FTP",
       "mtp_on": "開啟 MTP",
       "mtp_off": "關閉 MTP",
-            "connect_tips": "FTP：電腦端工具或任意 FTP 用戶端填寫本機 Switch IP、連接埠 5000、匿名登入。MTP：SwitchU 內建，無需額外外掛（也可使用 DBI、相冊 MTP 等）。",
+      "connect_tips": "FTP：電腦端工具或任意 FTP 用戶端填寫本機 Switch IP、連接埠 5000、匿名登入。MTP：SwitchU 內建，無需額外外掛（也可使用 DBI、相冊 MTP 等）。",
       "ftp_start_failed": "啟動失敗，連接埠 5000 可能被佔用",
       "ftp_address_label": "FTP 位址：",
       "ftp_address_unknown": "未知（請先連接 Wi-Fi/網路）",
@@ -774,7 +774,7 @@
     },
     "tile_size_desc": "變更此遊戲在格狀畫面上的大小。",
     "options": "軟體選項",
-    "data_management": "資料管理",
+    "data_management": "資料",
     "information": "資訊",
     "move": "移動",
     "move_title": "移動軟體",
@@ -884,8 +884,8 @@
       "custom_size_prefix": "自定義 "
     },
     "rewrap_gift": "重新包裝禮物",
-    "rewrap_gift_desc": "在 HOME 上包裝。按住 Plus 重新包裝。",
-    "rewrap_gift_shortcut": "快捷方式：按住 Plus 重新包裝。",
+    "rewrap_gift_desc": "在 HOME 上包裝為禮物。按住 Minus 重新包裝。",
+    "rewrap_gift_shortcut": "按住 Minus 重新包裝",
     "closing": "正在關閉…",
     "closing_software": "正在關閉軟體…",
     "folders": {
@@ -926,7 +926,11 @@
     "badge_needs_verify": "需驗證",
     "badge_needs_update": "需更新",
     "badge_not_installed": "未安裝",
-    "badge_unavailable": "不可用"
+    "badge_unavailable": "不可用",
+    "rename": "重新命名",
+    "rename_title": "軟體名稱",
+    "rename_guide": "重新命名軟體",
+    "rename_desc": "變更 HOME 上顯示的軟體名稱。"
   },
   "folder": {
     "create": "建立資料夾",
@@ -1026,7 +1030,39 @@
     "default_view_line": "單行",
     "move": "移動",
     "page_added": "頁面已新增",
-    "style_none": "無"
+    "style_none": "無",
+    "add_remove": "軟體",
+    "software": "軟體",
+    "software_search_guide": "搜尋軟體",
+    "software_sort": "軟體排序",
+    "software_filter": "篩選軟體",
+    "software_sort_short": "排序",
+    "software_filter_short": "篩選",
+    "software_sort_az": "A - Z",
+    "software_sort_za": "Z - A",
+    "software_sort_selected": "已選優先",
+    "software_sort_last": "最近遊玩",
+    "software_sort_playtime": "遊玩時間",
+    "software_sort_publisher": "發行商",
+    "software_filter_all": "全部",
+    "software_filter_in": "資料夾內",
+    "software_filter_out": "資料夾外",
+    "software_filter_downloaded": "已下載",
+    "software_origin": "官方或自製軟體",
+    "software_origin_all": "所有類型",
+    "software_origin_official": "官方軟體",
+    "software_origin_homebrew": "自製軟體",
+    "software_origin_short": "類型",
+    "software_clear": "清除",
+    "software_in_folder": "資料夾內",
+    "software_not_in_folder": "資料夾外",
+    "software_empty": "沒有符合篩選條件的軟體。",
+    "software_loading": "正在載入遊玩記錄…",
+    "software_views": "搜尋 / 最近遊玩 / 全部",
+    "columns": "欄數",
+    "rows": "列數",
+    "grid_desc": "設定此資料夾的格狀配置。",
+    "grid_too_small": "使用此配置後，資料夾內的軟體將超過 8 頁上限。"
   },
   "add": {
     "title": "新增"
@@ -1228,7 +1264,11 @@
       "auto_theme": "自動主題",
       "auto_theme_desc": "在白天主題和夜晚主題之間自動切換。",
       "hide_siderails": "隱藏側邊欄",
-      "hide_siderails_desc": "隱藏兩側的側邊欄。各個系統按鈕的隱藏設定會保留。"
+      "hide_siderails_desc": "隱藏兩側的側邊欄。各個系統按鈕的隱藏設定會保留。",
+      "launch_animation": "啟動動畫",
+      "launch_animation_desc": "預設動畫會放大圖示。展開動畫會淡出邊框，將裁切的圖像展開為完整圖片。",
+      "launch_animation_default": "預設",
+      "launch_animation_expand": "展開"
     },
     "badge": {
       "icons": "圖示",
@@ -1733,7 +1773,10 @@
     },
     "date_format": "{month}{day}日 {weekday}",
     "am": "上午",
-    "pm": "下午"
+    "pm": "下午",
+    "menu_folder": "資料夾",
+    "show_hero": "橫幅圖",
+    "override_title_heroes": "取代軟體橫幅圖"
   },
   "lockauth": {
     "mode_off": "關閉",
@@ -1838,8 +1881,8 @@
     "mode": "切換",
     "mode_desc": "關閉則保留您選擇的主題。手動使用固定時間。",
     "mode_geo": "地理位置（IP）",
-      "mode_native": "原生介面主題",
-      "mode_desc_native": "原生介面主題：跟隨 Switch 系統原生淺色/深色主題切換。",
+    "mode_native": "原生介面主題",
+    "mode_desc_native": "原生介面主題：跟隨 Switch 系統原生淺色/深色主題切換。",
     "mode_manual": "手動時間",
     "mode_off": "關閉",
     "night_starts": "夜晚開始於",
@@ -1898,7 +1941,6 @@
     "kind": {
       "wide_hero": "寬幅頭圖",
       "hero": "頭圖",
-      "wide_hero": "寬幅頭圖",
       "wide_hero_desc": "選擇寬幅頭圖（寬幅圖塊在 HOME 上的背景）。",
       "logo": "標誌",
       "poster": "海報圖",

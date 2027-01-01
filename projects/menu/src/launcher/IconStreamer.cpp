@@ -112,15 +112,12 @@ IconStreamer::DecodedIcon decodePosterFromCache(std::uint64_t titleId) {
         return out;
     const std::string path = SteamGridDbManager::posterPath(titleId);
     // Unsaved posters use the same center-fill crop as the custom editor.
-    steamgriddb::artwork::CompressedImage cached;
     auto presentation = SteamGridDbManager::hasPosterPresentation(titleId)
         ? SteamGridDbManager::posterPresentation(titleId)
         : SteamGridDbManager::HeroPresentation{};
-    {
-        cached = steamgriddb::artwork::loadCompressed(
-            path, kPosterFitMaxW, kPosterFitMaxH, presentation.fill,
-            presentation.focusX, presentation.focusY, presentation.activeZoom());
-    }
+    auto cached = steamgriddb::artwork::loadCompressed(
+        path, kPosterFitMaxW, kPosterFitMaxH, presentation.fill,
+        presentation.focusX, presentation.focusY, presentation.activeZoom());
     if (!cached.blocks.empty()) {
         out.blocks = std::move(cached.blocks);
         out.w = cached.width;
@@ -133,13 +130,10 @@ IconStreamer::DecodedIcon decodePosterFromCache(std::uint64_t titleId) {
         out.compressed = true;
         return out;
     }
-    steamgriddb::artwork::DecodedImage decoded;
-    {
-        decoded = steamgriddb::artwork::decode(
-            path, kPosterFitMaxW, kPosterFitMaxH, presentation.fill,
-            presentation.focusX, presentation.focusY, presentation.activeZoom(),
-            /*writeCache=*/false);
-    }
+    auto decoded = steamgriddb::artwork::decode(
+        path, kPosterFitMaxW, kPosterFitMaxH, presentation.fill,
+        presentation.focusX, presentation.focusY, presentation.activeZoom(),
+        /*writeCache=*/false);
     if (decoded.rgba.empty())
         return out;
     out.rgba = std::move(decoded.rgba);
@@ -156,12 +150,10 @@ IconStreamer::DecodedIcon decodePosterFromCache(std::uint64_t titleId) {
         persisted.gpuWidth = out.gpuW;
         persisted.gpuHeight = out.gpuH;
         persisted.blocks = out.blocks;
-        {
-            steamgriddb::artwork::persistCompressed(
-                path, kPosterFitMaxW, kPosterFitMaxH, presentation.fill,
-                presentation.focusX, presentation.focusY, presentation.activeZoom(),
-                persisted);
-        }
+        steamgriddb::artwork::persistCompressed(
+            path, kPosterFitMaxW, kPosterFitMaxH, presentation.fill,
+            presentation.focusX, presentation.focusY, presentation.activeZoom(),
+            persisted);
     }
     return out;
 }

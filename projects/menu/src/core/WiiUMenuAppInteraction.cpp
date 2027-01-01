@@ -3773,29 +3773,23 @@ bool WiiUMenuApp::setTitleFolderMembership(std::uint32_t folderId,
 
     const auto land = switchu::folders::FolderStore::HomeSurface::Landscape;
     const auto port = switchu::folders::FolderStore::HomeSurface::Portrait;
-    // addTitle/removeTitle change the default HOME rule (on HOME iff in 0 folders).
-    const bool wasOnLand = m_folderStore.isOnHome(titleId, land);
-    const bool wasOnPort = m_folderStore.isOnHome(titleId, port);
+    // A title shown on HOME by default moves into its first folder.
+    // Preserve explicit HOME pins when adding it to more folders.
+    const bool hadFolders = m_folderStore.folderCountForTitle(titleId) > 0;
+    const bool restoreBoth = !member && restoreHomeIfLast
+        && m_folderStore.membershipCount(titleId, m_config.separatePortraitLayout) <= 1;
+    const bool keepHome = !member || hadFolders;
+    const bool landHome = restoreBoth || (keepHome && m_folderStore.isOnHome(titleId, land));
+    const bool portHome = member && !m_config.separatePortraitLayout
+        ? landHome : restoreBoth || (keepHome && m_folderStore.isOnHome(titleId, port));
     const bool ok = member
         ? m_folderStore.addTitle(folderId, titleId)
         : m_folderStore.removeTitle(folderId, titleId);
     if (!ok)
         return false;
 
-    m_folderStore.setOnHome(titleId, land, wasOnLand);
-    m_folderStore.setOnHome(titleId, port, wasOnPort);
-    if (!member && restoreHomeIfLast
-        && m_folderStore.membershipCount(titleId, m_config.separatePortraitLayout) <= 0) {
-        if (m_config.separatePortraitLayout) {
-            if (m_homeLayout.isPortrait())
-                m_folderStore.setOnHome(titleId, port, true);
-            else
-                m_folderStore.setOnHome(titleId, land, true);
-        } else {
-            m_folderStore.setOnHome(titleId, land, true);
-            m_folderStore.setOnHome(titleId, port, true);
-        }
-    }
+    m_folderStore.setOnHome(titleId, land, landHome);
+    m_folderStore.setOnHome(titleId, port, portHome);
     if (!saveFoldersOrReport("folder_membership"))
         return false;
     refreshFolderPeekComposite(folderId);
