@@ -104,7 +104,7 @@ jobs:
         run: g++ -std=c++20 -O2 -Iprojects/menu/src tests/optimize_test.cpp -lz -o /tmp/check_opt && /tmp/check_opt
 
       - name: Build SwitchU
-        run: xmake -vD -k --root
+        run: xmake -vD --root
 
       - name: Save Atmosphere-libs cache
         if: matrix.variant == 'sysmodule' && github.ref == 'refs/heads/master' && steps.atmo-cache.outputs.cache-hit != 'true'

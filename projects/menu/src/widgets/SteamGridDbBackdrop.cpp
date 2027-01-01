@@ -247,7 +247,8 @@ std::size_t SteamGridDbBackdrop::effectiveDecodedCacheLimit() const {
 
 void SteamGridDbBackdrop::trimDecodedCache() {
     auto bytesOf = [](const DecodedArtwork& a) -> std::size_t {
-        return a.hero.rgba.size() + a.logo.rgba.size();
+        return a.hero.rgba.size() + a.logo.rgba.size()
+            + a.heroCompressed.blocks.size() + a.logoCompressed.blocks.size();
     };
     std::size_t total = 0;
     for (const auto& a : m_decodedCache)

@@ -1401,6 +1401,9 @@ bool SteamGridDbManager::hasLogoFile(std::uint64_t titleId) {
 }
 
 void SteamGridDbManager::invalidateArtworkPresence() {
+    // External edits can replace both artwork and its crop metadata.
+    invalidateMetadataCache(0);
+    steamgriddb::artwork::dropPendingCompressedWrites("");
     invalidatePosterPresence();
 }
 
