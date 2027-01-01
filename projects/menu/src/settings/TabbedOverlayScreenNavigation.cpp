@@ -226,6 +226,24 @@ void TabbedOverlayScreen::setupActions() {
     addAction(static_cast<uint64_t>(nxui::Button::B), [this]() { onPressB(); });
     addAction(static_cast<uint64_t>(nxui::Button::A), [this]() { onPressA(); });
     addAction(static_cast<uint64_t>(nxui::Button::X), [this]() { onPressX(); });
+    addAction(static_cast<uint64_t>(nxui::Button::Y), [this]() {
+        if (modalActive())
+            return;
+        if (handleCustomPressY())
+            announceCurrentFocus();
+    });
+    addAction(static_cast<uint64_t>(nxui::Button::Minus), [this]() {
+        if (modalActive())
+            return;
+        if (handleCustomPressMinus())
+            announceCurrentFocus();
+    });
+    addAction(static_cast<uint64_t>(nxui::Button::Plus), [this]() {
+        if (modalActive())
+            return;
+        if (handleCustomPressPlus())
+            announceCurrentFocus();
+    });
     addAction(static_cast<uint64_t>(nxui::Button::DUp),    [this]() { onNavUp(); });
     addAction(static_cast<uint64_t>(nxui::Button::DDown),  [this]() { onNavDown(); });
     addAction(static_cast<uint64_t>(nxui::Button::DLeft),  [this]() { onNavLeft(); });
@@ -265,6 +283,18 @@ void TabbedOverlayScreen::setupActions() {
         activateTopRailSlot(focus + 1);
         if (m_navSfxCb) m_navSfxCb();
         announceCurrentFocus();
+    });
+    addAction(static_cast<uint64_t>(nxui::Button::ZL), [this]() {
+        if (modalActive())
+            return;
+        if (handleCustomPressZL())
+            announceCurrentFocus();
+    });
+    addAction(static_cast<uint64_t>(nxui::Button::ZR), [this]() {
+        if (modalActive())
+            return;
+        if (handleCustomPressZR())
+            announceCurrentFocus();
     });
 }
 
@@ -907,7 +937,10 @@ void TabbedOverlayScreen::handleAnalogInput(const nxui::Input& input, float dt) 
 
 void TabbedOverlayScreen::handleTouch(nxui::Input& input) {
     if (!m_active || m_animating) return;
-    if (modalActive()) return;
+    if (modalActive()) {
+        handleModalTouch(input);
+        return;
+    }
 
     nxui::Rect panel = panelRect();
     nxui::Rect tr = tabsRect(panel);

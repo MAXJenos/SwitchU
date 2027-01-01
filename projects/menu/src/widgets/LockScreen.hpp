@@ -6,6 +6,7 @@
 #include <nxui/core/Input.hpp>
 #include <nxui/Theme.hpp>
 #include <nxui/core/Texture.hpp>
+#include "steamgriddb/BlockCompress.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <functional>
@@ -124,7 +125,19 @@ public:
     void show(bool instant = false);
     void hide();
 
-    void setGameArt(std::vector<std::uint8_t> heroRgba) { m_pendingHero = std::move(heroRgba); }
+    void setGameArt(std::vector<std::uint8_t> heroRgba, int width, int height) {
+        m_pendingHero = std::move(heroRgba);
+        m_pendingHeroW = width;
+        m_pendingHeroH = height;
+        m_pendingHeroCompressed = {};
+    }
+    void setGameArtCompressed(steamgriddb::artwork::CompressedImage compressed,
+                              int width, int height) {
+        m_pendingHeroCompressed = std::move(compressed);
+        m_pendingHero.clear();
+        m_pendingHeroW = width;
+        m_pendingHeroH = height;
+    }
     /// Square title icon (decoded RGBA). Empty clears.
     void setGameIcon(std::vector<std::uint8_t> rgba, int width, int height) {
         m_pendingIcon = std::move(rgba);
@@ -203,6 +216,9 @@ private:
 
     nxui::Texture m_heroTex;
     std::vector<std::uint8_t> m_pendingHero;
+    steamgriddb::artwork::CompressedImage m_pendingHeroCompressed;
+    int m_pendingHeroW = 0;
+    int m_pendingHeroH = 0;
     bool m_hasHero = false;
     nxui::Texture* m_customWallpaper = nullptr;
     bool m_customWallpaperCover = true;

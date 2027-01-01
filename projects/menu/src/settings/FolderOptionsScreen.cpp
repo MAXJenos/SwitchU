@@ -6,6 +6,8 @@
 #include <nxui/core/Renderer.hpp>
 #include <algorithm>
 #include <cmath>
+#include <string>
+#include <vector>
 
 namespace {
 
@@ -28,8 +30,23 @@ FolderOptionsScreen::FolderOptionsScreen()
     setRect({(1280.f - width) * 0.5f, 32.f, width, 656.f});
 }
 
+void FolderOptionsScreen::setRenderContext(nxui::GpuDevice* gpu, nxui::Renderer* renderer,
+                                           nxui::ThreadPool* pool) {
+    m_gpu = gpu;
+    m_renderer = renderer;
+    m_threadPool = pool;
+}
+
 void FolderOptionsScreen::setFolder(const FolderInfo& info) {
     m_folder = info;
+    m_softwareSearch.clear();
+    m_softwareIndex = 0;
+    m_softwareScrollRow = 0;
+    m_softwareFocus = SoftwareFocus::Grid;
+    m_softwareHeaderIndex = 0;
+    m_softwareMenu = SoftwareMenu::None;
+    m_softwareMenuHover = 0;
+    m_softwarePlayStatsComplete = false;
     m_folder.colorIndex = std::clamp(m_folder.colorIndex, 0,
                                     switchu::folders::kFolderColorMaxIndex);
     m_folder.colorHue = std::clamp(m_folder.colorHue, -1, 360);
@@ -38,7 +55,8 @@ void FolderOptionsScreen::setFolder(const FolderInfo& info) {
     if (m_folder.colorHue < 0)
         switchu::folders::presetColorHsl(m_folder.colorIndex, m_folder.colorHue,
                                          m_folder.colorSat, m_folder.colorLight);
-    m_folder.sizeIndex = std::clamp(m_folder.sizeIndex, 0, 2);
+    m_folder.gridColumns = switchu::folders::clampFolderGridColumns(m_folder.gridColumns);
+    m_folder.gridRows = switchu::folders::clampFolderGridRows(m_folder.gridRows);
     m_folder.tileSizeIndex = std::clamp(m_folder.tileSizeIndex, 0,
                                         steamgriddb::slots::kGameTileSizeCount - 1);
     m_folder.styleIndex = switchu::folders::normalizeFolderStyle(m_folder.styleIndex);
@@ -46,6 +64,16 @@ void FolderOptionsScreen::setFolder(const FolderInfo& info) {
     m_tabs.clear();
     m_cachedTabContentWidgets.clear();
     warmup();
+}
+
+void FolderOptionsScreen::refreshArtwork(const settings::artwork::State& art,
+                                         int tileSizeIndex) {
+    m_folder.art = art;
+    m_folder.tileSizeIndex = std::clamp(tileSizeIndex, 0,
+                                        steamgriddb::slots::kGameTileSizeCount - 1);
+    if (!m_active && !m_animating)
+        return;
+    rebuildTabsPreservingFocus();
 }
 
 void FolderOptionsScreen::rebuildTabsPreservingFocus() {
@@ -76,6 +104,15 @@ void FolderOptionsScreen::buildTabs() {
     open.type = ItemType::Action;
     open.onChange = [this](SettingItem&) { if (m_openCb) m_openCb(); };
     management.items.push_back(std::move(open));
+
+    if (m_folder.sideRailPin) {
+        SettingItem move;
+        move.label = i18n.tr("siderail.to_grid", "Move to HOME grid");
+        move.buttonLabel = i18n.tr("button.move", "Move");
+        move.type = ItemType::Action;
+        move.onChange = [this](SettingItem&) { if (m_moveCb) m_moveCb(); };
+        management.items.push_back(std::move(move));
+    }
 
     SettingItem rename;
     rename.label = i18n.tr("folder.rename_title", "Folder name");
@@ -122,23 +159,94 @@ void FolderOptionsScreen::buildTabs() {
     };
     appearance.items.push_back(std::move(defaultView));
 
-    SettingItem size;
-    size.label = i18n.tr("folder.size", "Folder size");
-    size.description = i18n.tr(
-        "folder.size_desc", "Changes the size and number of icons.");
-    size.type = ItemType::Selector;
-    size.compactRow = true;
-    size.options = {
-        i18n.tr("folder.size_small", "Small"),
-        i18n.tr("folder.size_medium", "Medium"),
-        i18n.tr("folder.size_large", "Large"),
+    auto sliderFromValue = [](int value, int minValue, int maxValue) {
+        const int steps = std::max(1, maxValue - minValue);
+        return static_cast<float>(value - minValue) / static_cast<float>(steps);
     };
-    size.intVal = m_folder.sizeIndex;
-    size.onChange = [this](SettingItem& self) {
-        m_folder.sizeIndex = std::clamp(self.intVal, 0, 2);
-        if (m_sizeCb) m_sizeCb(m_folder.sizeIndex);
+    auto valueFromSlider = [](float floatVal, int minValue, int maxValue) {
+        const int steps = std::max(1, maxValue - minValue);
+        return std::clamp(
+            minValue + static_cast<int>(std::round(
+                std::clamp(floatVal, 0.f, 1.f) * static_cast<float>(steps))),
+            minValue, maxValue);
     };
-    appearance.items.push_back(std::move(size));
+    auto applyGridLayout = [this]() {
+        const int columns = switchu::folders::clampFolderGridColumns(m_folder.gridColumns);
+        const int rows = switchu::folders::clampFolderGridRows(m_folder.gridRows);
+        m_folder.gridColumns = columns;
+        m_folder.gridRows = rows;
+        if (!m_gridLayoutCb)
+            return true;
+        if (m_gridLayoutCb(columns, rows))
+            return true;
+        return false;
+    };
+
+    SettingItem columns;
+    columns.label = i18n.tr("folder.columns", "Columns");
+    columns.description = i18n.tr(
+        "folder.grid_desc", "Grid size for this folder.");
+    columns.type = ItemType::Slider;
+    columns.compactRow = true;
+    columns.sliderSteps = switchu::folders::kFolderGridColumnsMax
+        - switchu::folders::kFolderGridColumnsMin;
+    columns.floatVal = sliderFromValue(
+        m_folder.gridColumns,
+        switchu::folders::kFolderGridColumnsMin,
+        switchu::folders::kFolderGridColumnsMax);
+    columns.anim01 = columns.floatVal;
+    columns.infoText = std::to_string(m_folder.gridColumns);
+    columns.onChange = [this, applyGridLayout, sliderFromValue, valueFromSlider](
+                           SettingItem& self) {
+        const int previous = m_folder.gridColumns;
+        m_folder.gridColumns = valueFromSlider(
+            self.floatVal,
+            switchu::folders::kFolderGridColumnsMin,
+            switchu::folders::kFolderGridColumnsMax);
+        self.floatVal = sliderFromValue(
+            m_folder.gridColumns,
+            switchu::folders::kFolderGridColumnsMin,
+            switchu::folders::kFolderGridColumnsMax);
+        self.anim01 = self.floatVal;
+        self.infoText = std::to_string(m_folder.gridColumns);
+        if (!applyGridLayout()) {
+            m_folder.gridColumns = previous;
+            rebuildTabsPreservingFocus();
+        }
+    };
+    appearance.items.push_back(std::move(columns));
+
+    SettingItem rows;
+    rows.label = i18n.tr("folder.rows", "Rows");
+    rows.type = ItemType::Slider;
+    rows.compactRow = true;
+    rows.sliderSteps = switchu::folders::kFolderGridRowsMax
+        - switchu::folders::kFolderGridRowsMin;
+    rows.floatVal = sliderFromValue(
+        m_folder.gridRows,
+        switchu::folders::kFolderGridRowsMin,
+        switchu::folders::kFolderGridRowsMax);
+    rows.anim01 = rows.floatVal;
+    rows.infoText = std::to_string(m_folder.gridRows);
+    rows.onChange = [this, applyGridLayout, sliderFromValue, valueFromSlider](
+                        SettingItem& self) {
+        const int previous = m_folder.gridRows;
+        m_folder.gridRows = valueFromSlider(
+            self.floatVal,
+            switchu::folders::kFolderGridRowsMin,
+            switchu::folders::kFolderGridRowsMax);
+        self.floatVal = sliderFromValue(
+            m_folder.gridRows,
+            switchu::folders::kFolderGridRowsMin,
+            switchu::folders::kFolderGridRowsMax);
+        self.anim01 = self.floatVal;
+        self.infoText = std::to_string(m_folder.gridRows);
+        if (!applyGridLayout()) {
+            m_folder.gridRows = previous;
+            rebuildTabsPreservingFocus();
+        }
+    };
+    appearance.items.push_back(std::move(rows));
 
     SettingItem style;
     style.label = i18n.tr("folder.style", "Folder style");
@@ -318,6 +426,7 @@ void FolderOptionsScreen::buildTabs() {
         [this](int index) {
             m_folder.tileSizeIndex = index;
             if (m_tileSizeCb) m_tileSizeCb(m_folder.tileSizeIndex);
+            // Tile Size + Artwork share sizeIndex; HOME preview updates in the cb.
         },
         m_tileSizePreview,
         [this](bool enabled) {
@@ -354,7 +463,9 @@ void FolderOptionsScreen::buildTabs() {
         callbacks.changed = [this]() {
             if (m_artworkChangedCb) m_artworkChangedCb();
         };
-        settings::artwork::appendArtworkItems(artwork.items, state, callbacks);
+        settings::artwork::appendArtworkItems(
+            artwork.items, state, callbacks, /*iconOnly=*/false,
+            /*railOnly=*/false, m_folder.sideRailPin);
     }
 
     SettingItem overrideHeroes;
@@ -366,20 +477,40 @@ void FolderOptionsScreen::buildTabs() {
     overrideHeroes.boolVal = m_folder.overrideTitleHeroes;
     overrideHeroes.anim01 = overrideHeroes.boolVal ? 1.f : 0.f;
     overrideHeroes.enabled = m_folder.art.hasHero;
+    // Line the label up with the Hero row, which starts after its thumbnail.
+    overrideHeroes.compactRow = true;
+    overrideHeroes.showPreviewThumb = true;
+    overrideHeroes.previewThumbSize = 64.f;
     overrideHeroes.onChange = [this](SettingItem& self) {
         m_folder.overrideTitleHeroes = self.boolVal;
         if (m_overrideTitleHeroesCb) m_overrideTitleHeroesCb(m_folder.overrideTitleHeroes);
     };
-    // Backdrop settings belong right after the Hero / Logo rows.
+    // Keep Override Title Heroes directly under the Hero row.
     {
+        const std::string heroLabel = i18n.tr("game.steamgriddb.hero", "Hero");
         auto it = std::find_if(artwork.items.begin(), artwork.items.end(),
-                               [](const SettingItem& item) {
-            return item.type == ItemType::Section
-                && item.label == nxui::I18n::instance().tr("game.artwork.tile_art", "Tile art");
+                               [&heroLabel](const SettingItem& item) {
+            return item.label == heroLabel;
         });
+        if (it != artwork.items.end())
+            ++it;
         artwork.items.insert(it, std::move(overrideHeroes));
     }
     m_tabs.push_back(std::move(artwork));
+
+    Tab software;
+    software.name = i18n.tr("folder.software", "Software");
+    software.glyph = TabGlyph::Folders;
+    m_tabs.push_back(std::move(software));
+
+    // Management, Appearance, Tile Size, Artwork, Software → requested order.
+    if (m_tabs.size() == 5) {
+        Tab tile = std::move(m_tabs[2]);
+        Tab art = std::move(m_tabs[3]);
+        m_tabs[2] = std::move(art);
+        m_tabs[3] = std::move(tile);
+    }
+
     m_cachedTabContentWidgets.clear();
     m_cachedTabContentWidgets.resize(m_tabs.size());
     rebuildTabBar();

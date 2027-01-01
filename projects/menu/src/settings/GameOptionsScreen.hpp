@@ -5,6 +5,7 @@
 #include <nxui/core/Texture.hpp>
 #include <algorithm>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 class GameOptionsScreen final : public TabbedOverlayScreen {
@@ -66,6 +67,7 @@ public:
     GameOptionsScreen();
 
     void setGame(const GameInfo& info);
+    void setDisplayName(std::string name) { m_game.name = std::move(name); }
     void setGameIcon(nxui::Texture* icon) { m_game.icon = icon; }
     /// Rebuild Artwork rows (thumbnails, override / crop presence).
     void refreshArtwork(const settings::artwork::State& art);
@@ -75,6 +77,7 @@ public:
                                  bool onPortraitHome,
                                  bool separatePortraitLayout,
                                  std::vector<FolderEntry> folders);
+    void onRename(VoidCb cb) { m_renameCb = std::move(cb); }
     void onMove(VoidCb cb) { m_moveCb = std::move(cb); }
     void onResize(IntCb cb) { m_resizeCb = std::move(cb); }
     /// Tab index of the Artwork tab (data=0, optional tile size, then artwork).
@@ -126,8 +129,6 @@ public:
 protected:
     void buildTabs() override;
     float overlayHeaderHeight() const override { return 132.f; }
-    // Wide enough for "Data Management" beside its tab icon without shrinking the label.
-    float overlayTabWidth() const override { return 282.f; }
     void drawOverlayHeader(nxui::Renderer& ren, const nxui::Rect& panel, float opacity) override;
 
 private:
@@ -137,6 +138,7 @@ private:
     bool m_tileSizePreview = false;
     int m_gridColumns = 5;
     int m_gridRows = 3;
+    VoidCb m_renameCb;
     VoidCb m_moveCb;
     IntCb m_resizeCb;
     BoolCb m_tileSizePreviewCb;

@@ -344,4 +344,17 @@ bool GiftWrapStore::clearGifts() {
     return true;
 }
 
+bool GiftWrapStore::forget(std::uint64_t titleId) {
+    if (titleId == 0)
+        return false;
+    const bool forgotSeen = m_seen.erase(titleId) > 0;
+    const bool forgotGift = m_gifted.erase(titleId) > 0;
+    const bool forgotRecord = m_records.erase(titleId) > 0;
+    if (!forgotSeen && !forgotGift && !forgotRecord)
+        return false;
+    save();
+    DebugLog::log("[gifts] forget %016lX", static_cast<unsigned long>(titleId));
+    return true;
+}
+
 } // namespace switchu::gifts

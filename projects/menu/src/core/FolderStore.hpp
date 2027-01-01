@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <cstddef>
 #include <string>
@@ -57,17 +58,40 @@ inline constexpr int folderStyleFromUiIndex(int uiIndex) {
     return kFolderStyleUiOrder[uiIndex];
 }
 inline constexpr int kMaxFolderPages = 8;
+inline constexpr int kFolderGridColumnsMin = 1;
+inline constexpr int kFolderGridColumnsMax = 8;
+inline constexpr int kFolderGridRowsMin = 1;
+inline constexpr int kFolderGridRowsMax = 5;
+inline constexpr int kDefaultFolderGridColumns = 5;
+inline constexpr int kDefaultFolderGridRows = 3;
 
-inline constexpr std::size_t folderSlotsPerPage(int sizeIndex) {
-    switch (sizeIndex) {
-        case 0: return 4u * 2u;
-        case 2: return 6u * 4u;
-        default: return 5u * 3u;
+inline constexpr int clampFolderGridColumns(int columns) {
+    return std::clamp(columns, kFolderGridColumnsMin, kFolderGridColumnsMax);
+}
+
+inline constexpr int clampFolderGridRows(int rows) {
+    return std::clamp(rows, kFolderGridRowsMin, kFolderGridRowsMax);
+}
+
+inline constexpr void folderGridFromSizeIndex(int sizeIndex, int& columns, int& rows) {
+    switch (std::clamp(sizeIndex, 0, 2)) {
+        case 0: columns = 4; rows = 2; return;
+        case 2: columns = 6; rows = 4; return;
+        default: columns = 5; rows = 3; return;
     }
 }
 
-inline constexpr std::size_t maxFolderSlots(int sizeIndex) {
-    return folderSlotsPerPage(sizeIndex) * static_cast<std::size_t>(kMaxFolderPages);
+// Older builds still read the Small / Medium / Large preset.
+inline constexpr int nearestFolderSizeIndex(int columns, int rows) {
+    const int tiles = clampFolderGridColumns(columns) * clampFolderGridRows(rows);
+    const int dSmall = tiles > 8 ? tiles - 8 : 8 - tiles;
+    const int dMedium = tiles > 15 ? tiles - 15 : 15 - tiles;
+    const int dLarge = tiles > 24 ? tiles - 24 : 24 - tiles;
+    if (dSmall <= dMedium && dSmall <= dLarge)
+        return 0;
+    if (dMedium <= dLarge)
+        return 1;
+    return 2;
 }
 
 inline bool folderStyleSupportsCover(int styleIndex) {
@@ -96,7 +120,10 @@ struct Folder {
     // Per-folder folder-card style. -1 = unset (fallback to the legacy global
     // config.folderStyle); otherwise kFolderStyle*.
     int styleIndex = -1;
+    // Nearest Small / Medium / Large preset, written for older builds.
     int sizeIndex = 1;
+    int gridColumns = kDefaultFolderGridColumns;
+    int gridRows = kDefaultFolderGridRows;
     int pageCount = 1;
     // When true and the folder has a custom hero, always use that hero while
     // the folder is open (titles keep icons/posters/logos).
@@ -107,6 +134,23 @@ struct Folder {
 
     std::size_t titleCount() const;
 };
+
+inline std::size_t folderSlotsPerPage(const Folder& folder) {
+    return static_cast<std::size_t>(clampFolderGridColumns(folder.gridColumns)
+        * clampFolderGridRows(folder.gridRows));
+}
+
+inline std::size_t maxFolderSlots(const Folder& folder) {
+    return folderSlotsPerPage(folder) * static_cast<std::size_t>(kMaxFolderPages);
+}
+
+inline std::size_t folderOccupiedSpan(const Folder& folder) {
+    for (std::size_t i = folder.titleIds.size(); i > 0; --i) {
+        if (folder.titleIds[i - 1] != 0)
+            return i;
+    }
+    return 0;
+}
 
 inline std::uint64_t firstCoverTitleId(const Folder& folder) {
     for (const std::uint64_t titleId : folder.titleIds) {
@@ -145,6 +189,9 @@ public:
     bool setFolderColor(std::uint32_t folderId, int colorIndex,
                         int hueDeg, int satPct, int lightPct);
     bool setSizeIndex(std::uint32_t folderId, int sizeIndex);
+    /// Shrink or grow the folder grid. Occupied tiles spill onto later pages.
+    /// Fails only when those tiles would need more than kMaxFolderPages.
+    bool setGridLayout(std::uint32_t folderId, int columns, int rows);
     bool setPageCount(std::uint32_t folderId, int pages);
     bool setOverrideTitleHeroes(std::uint32_t folderId, bool overrideTitleHeroes);
     bool setDefaultView(std::uint32_t folderId, int viewIndex);

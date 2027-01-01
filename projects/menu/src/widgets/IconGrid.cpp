@@ -26,6 +26,9 @@ void IconGrid::setup(std::vector<std::shared_ptr<GlossyIcon>> icons,
 {
     m_allIcons = std::move(icons);
     m_lastFocusIndex = -1;
+    m_focusedIndexWidget = nullptr;
+    m_focusedIndexCached = -1;
+    m_pageIconsScratch.clear();
     reconfigureLayout(cols, rows, cellW, cellH, padX, padY);
 }
 
@@ -506,15 +509,25 @@ float IconGrid::pageStride() const {
 
 int IconGrid::focusedGlobalIndex() const {
     auto* cur = m_focus.current();
-    if (!cur)
+    if (!cur) {
+        m_focusedIndexWidget = nullptr;
+        m_focusedIndexCached = -1;
         return -1;
-    // Verify pointer identity on every hit so swaps and model rebuilds are safe.
-    const int count = static_cast<int>(m_allIcons.size());
-    for (const int i : {m_lastFocusIndex, m_lastFocusIndex + 1, m_lastFocusIndex - 1})
-        if (i >= 0 && i < count && m_allIcons[i].get() == cur)
-            return m_lastFocusIndex = i;
-    for (int i = 0; i < count; ++i)
-        if (m_allIcons[i].get() == cur) return m_lastFocusIndex = i;
+    }
+    if (cur == m_focusedIndexWidget
+        && m_focusedIndexCached >= 0
+        && m_focusedIndexCached < (int)m_allIcons.size()
+        && m_allIcons[static_cast<std::size_t>(m_focusedIndexCached)].get() == cur)
+        return m_focusedIndexCached;
+    for (int i = 0; i < (int)m_allIcons.size(); ++i) {
+        if (m_allIcons[static_cast<std::size_t>(i)].get() == cur) {
+            m_focusedIndexWidget = cur;
+            m_focusedIndexCached = i;
+            return i;
+        }
+    }
+    m_focusedIndexWidget = nullptr;
+    m_focusedIndexCached = -1;
     return -1;
 }
 
@@ -693,31 +706,45 @@ bool IconGrid::swapSlots(int a, int b) {
     return true;
 }
 
-std::vector<GlossyIcon*> IconGrid::pageIcons() const {
-    std::vector<GlossyIcon*> out;
+const std::vector<GlossyIcon*>& IconGrid::pageIcons() const {
+    auto& out = m_pageIconsScratch;
+    out.clear();
     if (m_layoutMode == AppLayoutMode::DynamicLine) {
         int cur = focusedGlobalIndex();
         int center = cur >= 0 ? cur : 0;
         int start = std::max(0, center - 4);
         int end = std::min((int)m_allIcons.size(), center + 5);
+        out.reserve((size_t)std::max(0, end - start));
         for (int i = start; i < end; ++i)
             out.push_back(m_allIcons[i].get());
         return out;
     }
     int start = m_page * iconsPerPage();
     int end   = std::min(start + iconsPerPage(), (int)m_allIcons.size());
+    out.reserve((size_t)std::max(0, end - start));
     for (int i = start; i < end; ++i) out.push_back(m_allIcons[i].get());
     return out;
 }
 
 int IconGrid::hitTest(float screenX, float screenY) const {
     if (m_layoutMode == AppLayoutMode::DynamicLine) {
-        const int center = static_cast<int>(m_lineScrollOffset.value());
-        const int end = std::min(center + 7, static_cast<int>(m_allIcons.size()));
-        for (int i = std::max(0, center - 6); i < end; ++i) {
+        // Only tiles near the scroll offset can sit on the shelf. Walking the
+        // whole library recomputed every rect on every touch.
+        const float offset = m_lineScrollOffset.value();
+        const int n = (int)m_allIcons.size();
+        const int start = std::max(0, (int)std::floor(offset - 5.5f));
+        const int end = std::min(n, (int)std::ceil(offset + 5.5f) + 1);
+        for (int i = start; i < end; ++i) {
             nxui::Rect r = dynamicIconRect(i);
             if (r.contains(screenX, screenY))
                 return i;
+        }
+        const int focusedIndex = focusedGlobalIndex();
+        if (focusedIndex >= 0 && (focusedIndex < start || focusedIndex >= end)
+            && focusedIndex < n) {
+            nxui::Rect r = dynamicIconRect(focusedIndex);
+            if (r.contains(screenX, screenY))
+                return focusedIndex;
         }
         return -1;
     }

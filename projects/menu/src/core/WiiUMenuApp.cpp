@@ -12,9 +12,15 @@
 #include <nxui/core/I18n.hpp>
 #include <nxui/core/SharedFonts.hpp>
 #include "DebugLog.hpp"
+#include "ReturnSnapshot.hpp"
+#include <switchu/control_cache.hpp>
+#include "widgets/AdaptiveIconLoad.hpp"
 #include "steamgriddb/ArtworkCache.hpp"
+#include "core/ChunkedIo.hpp"
 #include "steamgriddb/ArtworkLocal.hpp"
 #include "steamgriddb/SteamGridDbManager.hpp"
+#include "steamgriddb/BlockCompress.hpp"
+#include "steamgriddb/FaceUpload.hpp"
 #include "PerfProbe.hpp"
 #include <nxui/core/ImageDecode.hpp>
 #include "HeapControl.hpp"
@@ -82,6 +88,120 @@ std::size_t firstFreeSlot(const std::vector<std::uint64_t>& slots, int columns,
     for (std::size_t index = 0; index < slots.size(); ++index)
         if (slots[index] == 0 && !covered[index]) return index;
     return slots.size();
+}
+
+bool regularFileNonEmpty(const std::string& path) {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(path, ec)
+        && std::filesystem::file_size(path, ec) > 0;
+}
+
+std::string folderCoverFilePath(std::uint64_t titleId, bool preferPoster) {
+    // Presence is cached, so titles without custom art skip the SD stats.
+    if (preferPoster && SteamGridDbManager::hasPoster(titleId)) {
+        const std::string poster = SteamGridDbManager::posterPath(titleId);
+        if (regularFileNonEmpty(poster))
+            return poster;
+    }
+    if (SteamGridDbManager::hasGridSquare(titleId)) {
+        const std::string square = SteamGridDbManager::gridSquarePath(titleId);
+        if (regularFileNonEmpty(square))
+            return square;
+    }
+    if (SteamGridDbManager::hasIcon(titleId)) {
+        const std::string icon = SteamGridDbManager::iconPath(titleId);
+        if (regularFileNonEmpty(icon))
+            return icon;
+    }
+    return {};
+}
+
+// Catalog icons used as folder covers / peeks share the icon_bc7 directory.
+std::string catalogFaceBc7Path(std::uint64_t titleId, int maxSide) {
+    char name[64];
+    std::snprintf(name, sizeof(name), "%016llX.face%d.bc7-cache",
+                  static_cast<unsigned long long>(titleId), maxSide);
+    return std::string("sdmc:/config/SwitchU/icon_bc7/") + name;
+}
+
+steamgriddb::artwork::CompressedImage loadCatalogFaceBc7(
+    std::uint64_t titleId, const std::vector<std::uint8_t>& data, int maxSide) {
+    if (titleId == 0 || data.empty())
+        return {};
+    return steamgriddb::artwork::loadCompressedFile(
+        catalogFaceBc7Path(titleId, maxSide), data.size(),
+        steamgriddb::artwork::hashBytes(data.data(), data.size()));
+}
+
+void persistCatalogFaceBc7(std::uint64_t titleId, const std::vector<std::uint8_t>& data,
+                           int maxSide, const steamgriddb::artwork::CompressedImage& compressed) {
+    if (titleId == 0 || data.empty() || compressed.blocks.empty())
+        return;
+    steamgriddb::artwork::persistCompressedFile(
+        catalogFaceBc7Path(titleId, maxSide), data.size(), compressed,
+        steamgriddb::artwork::hashBytes(data.data(), data.size()));
+}
+
+bool loadFolderCoverCompressed(std::uint64_t titleId, bool preferPoster,
+                               steamgriddb::artwork::CompressedImage& compressed,
+                               int& w, int& h) {
+    compressed = {};
+    w = h = 0;
+    const int maxSide = preferPoster ? 512 : 192;
+    const std::string path = folderCoverFilePath(titleId, preferPoster);
+    if (path.empty())
+        compressed = loadCatalogFaceBc7(
+            titleId, AppListLoader::loadIconData(titleId, preferPoster), maxSide);
+    else
+        compressed = steamgriddb::artwork::loadCompressedFit(path, maxSide, maxSide);
+    if (compressed.blocks.empty())
+        return false;
+    w = compressed.width;
+    h = compressed.height;
+    return true;
+}
+
+void persistFolderCoverBc7(std::uint64_t titleId, bool preferPoster,
+                           const steamgriddb::artwork::CompressedImage& compressed) {
+    if (compressed.blocks.empty())
+        return;
+    const int maxSide = preferPoster ? 512 : 192;
+    const std::string path = folderCoverFilePath(titleId, preferPoster);
+    if (!path.empty())
+        steamgriddb::artwork::persistCompressedFit(path, maxSide, maxSide, compressed);
+    else
+        persistCatalogFaceBc7(titleId, AppListLoader::loadIconData(titleId, preferPoster),
+                              maxSide, compressed);
+}
+
+bool decodeFolderCoverPixels(std::uint64_t titleId, bool preferPoster,
+                             std::vector<std::uint8_t>& rgba, int& w, int& h) {
+    rgba.clear();
+    w = h = 0;
+    const int maxSide = preferPoster ? 512 : 192;
+    const std::string path = folderCoverFilePath(titleId, preferPoster);
+    if (!path.empty()) {
+        auto img = steamgriddb::artwork::decodeFit(path, maxSide, maxSide, /*writeCache=*/false);
+        if (!img.rgba.empty() && img.width > 0 && img.height > 0) {
+            rgba = std::move(img.rgba);
+            w = img.width;
+            h = img.height;
+            return true;
+        }
+    }
+    const auto data = AppListLoader::loadIconData(titleId, preferPoster);
+    if (data.empty())
+        return false;
+    std::uint8_t* pixels = nxui::image::decodeMemory(
+        data.data(), data.size(), maxSide, w, h);
+    if (!pixels || w <= 0 || h <= 0) {
+        if (pixels)
+            std::free(pixels);
+        return false;
+    }
+    rgba.assign(pixels, pixels + static_cast<std::size_t>(w) * h * 4);
+    std::free(pixels);
+    return true;
 }
 
 #ifdef SWITCHU_MENU
@@ -484,9 +604,11 @@ size_t appendMp3TracksFromDir(AudioManager& audio,
     sortMusicTrackNames(rootTracks);
     size_t loaded = 0;
     for (const auto& t : rootTracks) {
-        if (audio.loadTrack(musicDir + "/" + t, albumFolder))
+        if (audio.loadTrack(musicDir + "/" + t, albumFolder, false))
             ++loaded;
     }
+    if (loaded > 0)
+        audio.refreshShuffleOrder();
     return loaded;
 }
 
@@ -524,7 +646,7 @@ MusicLibraryLoadResult loadMusicLibraryFromDir(AudioManager& audio,
     std::sort(albumFolders.begin(), albumFolders.end());
 
     for (const auto& t : rootTracks) {
-        if (audio.loadTrack(musicDir + "/" + t))
+        if (audio.loadTrack(musicDir + "/" + t, {}, false))
             ++result.tracks;
     }
     for (const auto& folder : albumFolders) {
@@ -549,7 +671,7 @@ MusicLibraryLoadResult loadMusicLibraryFromDir(AudioManager& audio,
             audio.setFolderCover(folder, std::move(cover));
         size_t albumLoaded = 0;
         for (const auto& t : albumTracks) {
-            if (audio.loadTrack(albumDir + "/" + t, folder))
+            if (audio.loadTrack(albumDir + "/" + t, folder, false))
                 ++albumLoaded;
         }
         if (albumLoaded == 0)
@@ -566,6 +688,8 @@ MusicLibraryLoadResult loadMusicLibraryFromDir(AudioManager& audio,
             }
         }
     }
+    if (result.tracks > 0)
+        audio.refreshShuffleOrder();
     return result;
 }
 
@@ -676,10 +800,11 @@ bool WiiUMenuApp::presentInitialFrame(nxui::Renderer& ren) {
 
     LeaveFrameImage image;
     if (LeaveFrameCache::load(m_leaveSession, image) && image.valid()
-        && m_leaveSplashTex.loadFromPixels(app().gpu(), ren,
-                                           image.rgba.data(), image.width, image.height)) {
-        // Restore the original leave splash: the frosted cover + hold hides
-        // cold-start pause and icon re-streaming on HOME return.
+        && steamgriddb::artwork::uploadRgbaBc7(
+               m_leaveSplashTex, app().gpu(), ren,
+               image.rgba.data(), image.width, image.height, "leave")) {
+        // Close Software / app-exit AppletReturn: frosted cover only — no 1.02×
+        // punch so it feels like the menu never left. Launch / HOME suspend keep zoom.
         const float punch = m_heavyAppExitReturn ? 1.f : 1.02f;
         const float w = 1280.f * punch;
         const float h = 720.f * punch;
@@ -1131,7 +1256,7 @@ bool WiiUMenuApp::leaveSplashVisibleIconsReady() const {
 
     auto sidebarIconsReady = [](const auto& buttons) {
         for (const auto& btn : buttons) {
-            if (!btn)
+            if (!btn || btn->isEmptyHole())
                 continue;
             const auto* icon = btn->icon();
             if (!icon || !icon->valid())
@@ -1155,9 +1280,8 @@ bool WiiUMenuApp::leaveSplashVisibleIconsReady() const {
         page = m_grid->currentPage();
         pageSize = std::max(1, m_grid->iconsPerPage());
     }
-    if (m_iconStreamer.needsVisibleLoads(page, pageSize))
-        return false;
-
+    // Only the tiles on screen gate the reveal. Neighbouring pages keep
+    // streaming, and folder covers are filled after the handoff.
     const auto& icons = m_grid->allIcons();
     const int total = static_cast<int>(icons.size());
     int begin = page * pageSize;
@@ -1170,10 +1294,27 @@ bool WiiUMenuApp::leaveSplashVisibleIconsReady() const {
         const auto& icon = icons[static_cast<size_t>(i)];
         if (!icon || icon->titleId() == 0 || icon->entryKind() != GridEntryKind::Application)
             continue;
+        if (icon->entryKind() == GridEntryKind::Folder) {
+            // Folder peeks used to fill only after the splash lifted, so HOME
+            // came back with blank folder tiles for a second or more.
+            if (!frameTapArtSuppressed() && folderTileNeedsArt(i))
+                return false;
+            continue;
+        }
+        if (icon->entryKind() != GridEntryKind::Application)
+            continue;
+        const std::uint64_t titleId = icon->titleId();
+        const bool facePending =
+            (m_gameArtworkDecode && m_gameArtworkDecode->titleId == titleId)
+            || (m_gameArtworkReady && m_gameArtworkReady->titleId == titleId)
+            || std::find(m_gameArtworkDecodeQueue.begin(), m_gameArtworkDecodeQueue.end(),
+                         titleId) != m_gameArtworkDecodeQueue.end();
+        if (facePending)
+            return false;
         const bool hasArt =
             (icon->texture() && icon->texture()->valid())
             || (icon->tallGamePoster() && icon->tallGamePoster()->valid())
-            || (icon->giftTexture() && icon->giftTexture()->valid())
+            || (icon->isGifted() && icon->giftTexture() && icon->giftTexture()->valid())
             || (icon->wideGameHero() && icon->wideGameHero()->valid());
         if (!hasArt)
             return false;
@@ -1209,6 +1350,13 @@ void WiiUMenuApp::updateLeaveSplashHandoff(float dt) {
         // Loads run under opaque Hold; Fade stays upload-free + dt-clamped so
         // the dissolve/punch stays smooth.
         if (m_fastReturnRequested && !leaveSplashVisibleIconsReady()) {
+            // Decode folder peeks under the opaque hold so the reveal is not
+            // a blank Tools tile. Game faces already upload during splash.
+            if (m_grid && m_openFolderId == 0
+                && m_appLayoutMode == AppLayoutMode::Grid
+                && !preferSingleRowPosters()
+                && !frameTapArtSuppressed())
+                warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
             m_leaveSplashIconWaitSec += splashDt;
             // A missing rail glyph or optional cover must not lock input for
             // the entire timeout. Give real visible loads more time to finish.
@@ -1292,18 +1440,28 @@ void WiiUMenuApp::updateLeaveSplashHandoff(float dt) {
             // paced hero preload → peeks last (logs showed all three dumping
             // together when the old 2s gate opened).
             paceShelfAfterOverlayClose();
+            m_streamerIdleSec = 0.f;
             if (m_armFolderCoverFillAfterSplash) {
                 m_armFolderCoverFillAfterSplash = false;
                 m_pendingFolderCoverFill = false;
-                m_folderCoverFillDelayFrames = 0;
                 m_pendingFolderCoverNext = 0;
                 m_pendingFolderCoverSkipRadius = -1;
-                // FT light: skip folder covers entirely (user rule + inventory).
+                // Battery Saver / reclaim: skip folder covers. Idle viewer keeps them.
                 m_frameTapStatus.probe(0.f, 0.f);
-                if (folderArtSuppressedByLite() || m_frameTapStatus.viewerConnected())
+                if (folderArtSuppressedByLite()) {
                     clearFolderCoversForFrameTapLight();
-                else
+                } else {
                     warmFolderCompositesEarly();
+                    if (m_grid && m_appLayoutMode == AppLayoutMode::Grid)
+                        warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
+                }
+            }
+            // Fast-return buildGrid can arm fill before splash ends. Hold cold
+            // peeks off the first interactive frames. FT art-suppressed returns
+            // re-arm the same delay when remount-grace restores browse.
+            if (m_pendingFolderCoverFill || m_folderCoverFillDelayFrames <= 0) {
+                m_pendingFolderCoverFill = false;
+                m_folderCoverFillDelayFrames = 12;
             }
             // Splash is gone — stop treating later rebuilds as soft-return.
             m_fastReturnRequested = false;
@@ -1326,6 +1484,11 @@ bool WiiUMenuApp::onCreate() {
             armTicksToNs(armGetSystemTick() - initStartTick) / 1'000'000ULL);
     };
     DebugLog::log("[init] onCreate enter");
+#ifdef SWITCHU_MENU
+    std::future<void> snapshotPrefetch;
+    if ((m_fastReturnRequested || m_launcher.suspendedTitleId() != 0) && !m_startLocked)
+        snapshotPrefetch = m_threadPool.submit([]() { switchu::return_snapshot::prefetch(); });
+#endif
     // FT's NeedHeadroom 2s window starts as soon as 100D is up — handshake
     // here before catalog/streamer fill so cold boot / first HOME can ACK.
     m_frameTapStatus.probe(0.f, 0.f);
@@ -1356,13 +1519,13 @@ bool WiiUMenuApp::onCreate() {
         }
     }
     if (m_frameTapStatus.needsHeadroom()) {
-        const bool covered = frameTapHeadroomCoveredWithoutReclaim(
+        // Shrink unused heap before the cover check. On a heavy-title return
+        // free memory can sit just under the viewer margin; returning the
+        // unused tail often covers FT without dropping HOME art.
+        const bool covered = prepareFrameTapHeadroom(
             m_frameTapStatus.headroomNeedMb());
         if (!covered)
             reclaimForFrameTapLaunch("need-headroom");
-        // Return unused Applet-heap to the pool so FT's donor (~42 MB) can map.
-        // No-op when FT is absent; normal SwitchU never takes this path.
-        switchu::menu::tryShrinkHeapForFrameTapAggressive(m_frameTapStatus.headroomNeedMb());
         u32 freeKb = 0;
 #ifdef NXUI_BACKEND_DEKO3D
         u64 total = 0, used = 0;
@@ -1383,10 +1546,9 @@ bool WiiUMenuApp::onCreate() {
         enterFrameTapLightPath("viewer-prefill");
         const std::uint32_t needMb = m_frameTapStatus.headroomNeedMb()
             ? m_frameTapStatus.headroomNeedMb() : 42u;
-        const bool covered = frameTapHeadroomCoveredWithoutReclaim(needMb);
+        const bool covered = prepareFrameTapHeadroom(needMb);
         if (!covered)
             reclaimForFrameTapLaunch("need-headroom");
-        switchu::menu::tryShrinkHeapForFrameTapAggressive(needMb);
         m_ftHeadroomHoldActive = true;
         m_ftHeadroomHoldSec = 0.f;
         m_ftRemountBrowseRestored = covered;
@@ -1408,6 +1570,11 @@ bool WiiUMenuApp::onCreate() {
         && themeshop::customize::externalWallpaperOverride()) {
         m_config.customizeBackgroundOverride = true;
     }
+    if (m_config.migrationSavePending) {
+        m_config.migrationSavePending = false;
+        if (!m_config.save())
+            DebugLog::log("[config] fast-close migration could not be saved");
+    }
     persistMissingIconPackHeal();
     m_appLayoutMode = m_config.appLayoutMode;
     m_iconStreamer.setCarouselWarmFloor(m_appLayoutMode == AppLayoutMode::DynamicLine);
@@ -1417,13 +1584,21 @@ bool WiiUMenuApp::onCreate() {
         DebugLog::log("[folders] store unavailable; continuing with an empty folder list");
     if (!m_giftStore.load())
         DebugLog::log("[gifts] store unavailable; continuing with an empty gift list");
+    if (!m_titleNameStore.load())
+        DebugLog::log("[title-names] store unavailable; continuing with catalog names");
     if (!m_widgetStore.load())
         DebugLog::log("[widgets] store unavailable; continuing with an empty widget list");
-    normalizeWidgetPlacements();
     if (m_widgetStore.recentActivity().titleId != 0) {
+        const auto before = m_widgetStore.recentActivity();
         refreshRecentActivityDuration();
-        if (!m_widgetStore.save())
-            DebugLog::log("[widgets] recent activity duration could not be saved");
+        const auto& after = m_widgetStore.recentActivity();
+        if (after.recentSeconds != before.recentSeconds
+            || after.totalSeconds != before.totalSeconds
+            || after.sessionMeasuredAt != before.sessionMeasuredAt) {
+            // With no widgets placed, the next launch or widget creation saves this.
+            if (!m_widgetStore.all().empty() && !m_widgetStore.save())
+                DebugLog::log("[widgets] recent activity duration could not be saved");
+        }
     }
     m_appLoader.setPendingTransform([this](std::vector<PendingApp>& apps) {
         applyMenuLayoutToPending(apps);
@@ -1438,6 +1613,13 @@ bool WiiUMenuApp::onCreate() {
         m_fastReturnRequested = leanBoot;
     const bool fastReturn = leanBoot;
     m_fastReturnStartupTick = fastReturn ? initStartTick : 0;
+#ifdef SWITCHU_MENU
+    if (snapshotPrefetch.valid()) {
+        try { snapshotPrefetch.get(); } catch (...) {}
+        switchu::return_snapshot::begin();
+        m_returnSnapshotSettleSec = 0.2f;
+    }
+#endif
     // Cold boot used to read every title's .meta + icon (~1.6s for 170 titles)
     // before the first frame. With the Lock view greeting boot the grid is
     // covered for a moment anyway, so stream icons in like the fast-return path
@@ -1445,6 +1627,7 @@ bool WiiUMenuApp::onCreate() {
     // visible straight away) keep the old eager prefetch so posters never pop in.
     const bool lazyBootIcons = !fastReturn && m_config.lockScreenEnabled && !m_startLocked;
     m_appLoader.setPrefetchIcons(!fastReturn && !lazyBootIcons);
+    m_appLoader.setLeanCatalog(fastReturn);
     // Fast return: soft-land instead of a 4-uploads/frame burst. The splash
     // Hold waits for visible icons anyway, and 2 uploads/frame keeps the
     // first interactive frames smooth in both grid and single-row.
@@ -1620,6 +1803,8 @@ bool WiiUMenuApp::quiesceWritersForPowerAction() {
     }
     if (m_themeDeleteFuture.valid())
         m_themeDeleteFuture.wait();
+    if (m_returnSnapshotSaveFuture.valid())
+        m_returnSnapshotSaveFuture.wait();
     if (m_themePackageTransferFuture.valid())
         m_themePackageTransferFuture.wait();
     if (m_softwareDeleteFuture.valid())
@@ -1640,9 +1825,15 @@ void WiiUMenuApp::onDestroy() {
     m_iconStreamer.cancelPending();
     if (m_recentWidgetAssetDecode)
         m_recentWidgetAssetDecode->cancelled.store(true);
+    if (m_lockArtPrefetch)
+        m_lockArtPrefetch->cancelled.store(true);
+    if (m_launchExpandPrefetch)
+        m_launchExpandPrefetch->cancelled.store(true);
     if (m_gameArtworkDecode)
         m_gameArtworkDecode->cancelled.store(true);
+    switchu::return_snapshot::cancelSave();
     m_threadPool.shutdown();
+    switchu::return_snapshot::finish();
 
     if (m_accessibilityFuture.valid()) {
         try {
@@ -1745,23 +1936,23 @@ void WiiUMenuApp::loadResources() {
 
 void WiiUMenuApp::loadStaticTextures() {
     DebugLog::log("[init] loadResources: static textures");
-    std::string gameCardPath = std::string(SD_ASSETS) + "/icons/default/gamecard.png";
-    if (m_gameCardTex.loadFromFile(app().gpu(), app().renderer(), gameCardPath))
+    auto load = [this](nxui::Texture& tex, const std::string& path, int maxSide = 128) {
+        return switchu::icons::loadPlainTexture(tex, app().gpu(), app().renderer(), path, maxSide);
+    };
+    const std::string base = std::string(SD_ASSETS) + "/icons/default/";
+    std::string gameCardPath = base + "gamecard.png";
+    // On HOME return the theme has already loaded this texture.
+    if (!(switchu::return_snapshot::active() && m_gameCardTex.valid())
+        && load(m_gameCardTex, gameCardPath))
         m_loadedGameCardPath = gameCardPath;
 
-    m_arrowTexLeft.loadFromFile(app().gpu(), app().renderer(),
-                                std::string(SD_ASSETS) + "/icons/default/page_arrow_left.png");
-    m_arrowTexRight.loadFromFile(app().gpu(), app().renderer(),
-                                 std::string(SD_ASSETS) + "/icons/default/page_arrow_right.png");
+    load(m_arrowTexLeft, base + "page_arrow_left.png");
+    load(m_arrowTexRight, base + "page_arrow_right.png");
     reloadGiftTexture();
-    m_batteryConsoleTex.loadFromFile(app().gpu(), app().renderer(),
-                                     std::string(SD_ASSETS) + "/icons/default/widget_battery_switch.png", 256);
-    m_batteryJoyconLeftTex.loadFromFile(app().gpu(), app().renderer(),
-                                        std::string(SD_ASSETS) + "/icons/default/widget_battery_joycon_left.png", 256);
-    m_batteryJoyconRightTex.loadFromFile(app().gpu(), app().renderer(),
-                                         std::string(SD_ASSETS) + "/icons/default/widget_battery_joycon_right.png", 256);
-    m_batteryProTex.loadFromFile(app().gpu(), app().renderer(),
-                                 std::string(SD_ASSETS) + "/icons/default/widget_battery_pro.png", 256);
+    load(m_batteryConsoleTex, base + "widget_battery_switch.png", 256);
+    load(m_batteryJoyconLeftTex, base + "widget_battery_joycon_left.png", 256);
+    load(m_batteryJoyconRightTex, base + "widget_battery_joycon_right.png", 256);
+    load(m_batteryProTex, base + "widget_battery_pro.png", 256);
 }
 
 void WiiUMenuApp::loadProfiles(bool loadImmediately) {
@@ -1969,7 +2160,7 @@ void WiiUMenuApp::applyHomeOrientationState(bool saveConfig) {
     wireProfileLockNavigation();
 
     // Open folders use a different grid (and glass panel) per orientation —
-    // rebuild the model + chrome so portrait 3×N / landscape N×M don't stick.
+    // rebuild the model + chrome so portrait transpose / landscape N×M don't stick.
     // HOME must rebuild too: tile spans demote to the active grid (transpose +
     // fit), and reconfigureLayout alone keeps stale widgetColumns from the
     // previous orientation (overlaps / off-screen large tiles).
@@ -2093,8 +2284,13 @@ std::vector<std::uint64_t>& WiiUMenuApp::mutableLayoutSlots() {
     return m_layoutSlots;
 }
 
-void WiiUMenuApp::refreshDerivedPortraitLayout() {
-    projectLinkedPortraitLayout();
+void WiiUMenuApp::refreshDerivedPortraitLayout(bool forceRebuildFromLandscape) {
+    if (portraitLayoutDerived()) {
+        // Linked portrait: the derived grid is what the user edits; repacking
+        // from landscape reshuffles multi-span shelves and evicts tiles.
+        if (!forceRebuildFromLandscape && !m_derivedPortraitSlots.empty())
+            return;
+    }
     m_derivedPortraitSlots = packDenseLayout(
         m_layoutSlots,
         landscapeGridColumns(), landscapeGridRows(),
@@ -2112,44 +2308,159 @@ void WiiUMenuApp::ensurePortraitLayoutEditable() {
     }
 }
 
-void WiiUMenuApp::projectLinkedPortraitLayout() {
-    if (!m_linkedPortraitLayoutDirty)
-        return;
-    m_linkedPortraitLayoutDirty = false;
+void WiiUMenuApp::projectLinkedPortraitLayout(bool force) {
     if (!portraitLayoutDerived())
         return;
+    if (!force && !m_linkedPortraitLayoutDirty)
+        return;
+    m_linkedPortraitLayoutDirty = false;
 
-    auto anchorIndices = [](const std::vector<std::uint64_t>& slots) {
-        std::vector<std::size_t> indices;
-        std::unordered_set<std::uint64_t> seen;
-        for (std::size_t i = 0; i < slots.size(); ++i) {
-            const std::uint64_t id = slots[i];
-            if (id == 0 || !seen.insert(id).second)
-                continue;
-            indices.push_back(i);
-        }
-        return indices;
+    const int portCols = activeGridColumns();
+    const int portRows = activeGridRows();
+    const int portPerPage = std::max(1, portCols * portRows);
+    const int landCols = landscapeGridColumns();
+    const int landRows = landscapeGridRows();
+    const int landPerPage = std::max(1, landCols * landRows);
+
+    struct PortItem {
+        int portAnchor = -1;
+        std::uint64_t titleId = 0;
     };
-
-    const auto landAnchors = anchorIndices(m_layoutSlots);
-    std::vector<std::uint64_t> order;
+    std::vector<PortItem> items;
     std::unordered_set<std::uint64_t> seen;
-    for (const std::uint64_t id : m_derivedPortraitSlots) {
+    for (int index = 0; index < static_cast<int>(m_derivedPortraitSlots.size()); ++index) {
+        const std::uint64_t id =
+            m_derivedPortraitSlots[static_cast<std::size_t>(index)];
         if (id == 0 || !seen.insert(id).second)
             continue;
-        order.push_back(id);
+        items.push_back({index, id});
     }
-    if (order.size() != landAnchors.size())
+    std::sort(items.begin(), items.end(),
+              [](const PortItem& a, const PortItem& b) {
+                  return a.portAnchor < b.portAnchor;
+              });
+    if (items.empty())
         return;
-    std::unordered_set<std::uint64_t> landIds;
-    for (const std::size_t index : landAnchors)
-        landIds.insert(m_layoutSlots[index]);
-    for (const std::uint64_t id : order) {
-        if (!landIds.count(id))
-            return;
+
+    std::vector<std::uint64_t> land = m_layoutSlots;
+    const int minLand =
+        std::max(landPerPage * kMinHomePages, static_cast<int>(land.size()));
+    const int roundedLand =
+        ((std::max(minLand, static_cast<int>(land.size())) + landPerPage - 1)
+         / landPerPage) * landPerPage;
+    if (static_cast<int>(land.size()) < roundedLand)
+        land.resize(static_cast<std::size_t>(roundedLand), 0);
+
+    auto spanForLand = [&](std::uint64_t titleId) -> switchu::widgets::WidgetSize {
+        if (titleId == 0)
+            return {1, 1};
+        const std::uint32_t widgetId =
+            switchu::widgets::widgetIdFromTitleId(titleId);
+        if (const auto* widget =
+                widgetId != 0 ? m_widgetStore.find(widgetId) : nullptr)
+            return switchu::widgets::demoteWidgetTileToFit(
+                widget->type, widget->size, AppLayoutMode::Grid, landCols,
+                landRows);
+        return switchu::widgets::demoteGameTileToFit(
+            gameGridSize(titleId, AppLayoutMode::Grid), landCols, landRows);
+    };
+
+    auto landSpanAnchorFor = [&](int cell) -> int {
+        if (cell < 0 || cell >= static_cast<int>(land.size()))
+            return -1;
+        const int pageStart = (cell / landPerPage) * landPerPage;
+        for (int anchor = pageStart; anchor <= cell; ++anchor) {
+            const std::uint64_t value = land[static_cast<std::size_t>(anchor)];
+            if (value == 0)
+                continue;
+            const auto span = spanForLand(value);
+            const int anchorLocal = anchor % landPerPage;
+            if (anchorLocal % landCols + span.columns > landCols ||
+                anchorLocal / landCols + span.rows > landRows)
+                continue;
+            for (int dy = 0; dy < span.rows; ++dy)
+                for (int dx = 0; dx < span.columns; ++dx)
+                    if (anchor + dy * landCols + dx == cell)
+                        return anchor;
+        }
+        return -1;
+    };
+
+    auto landFitsAt = [&](int anchor, switchu::widgets::WidgetSize size) {
+        if (anchor < 0 || anchor >= static_cast<int>(land.size()))
+            return false;
+        const int local = anchor % landPerPage;
+        size.columns = std::max(1, size.columns);
+        size.rows = std::max(1, size.rows);
+        if (local % landCols + size.columns > landCols ||
+            local / landCols + size.rows > landRows)
+            return false;
+        for (int dy = 0; dy < size.rows; ++dy) {
+            for (int dx = 0; dx < size.columns; ++dx) {
+                const int cell = anchor + dy * landCols + dx;
+                if (cell >= static_cast<int>(land.size()))
+                    return false;
+                if (landSpanAnchorFor(cell) >= 0)
+                    return false;
+            }
+        }
+        return true;
+    };
+
+    auto clearTitle = [&](std::uint64_t titleId) {
+        for (auto& slot : land) {
+            if (slot == titleId)
+                slot = 0;
+        }
+    };
+
+    auto firstFitOnPage = [&](int page, switchu::widgets::WidgetSize size) {
+        const int pageStart = page * landPerPage;
+        const int pageEnd = std::min(pageStart + landPerPage,
+                                     static_cast<int>(land.size()));
+        for (int anchor = pageStart; anchor < pageEnd; ++anchor) {
+            if (landFitsAt(anchor, size))
+                return anchor;
+        }
+        return -1;
+    };
+
+    for (const auto& item : items)
+        clearTitle(item.titleId);
+
+    for (const auto& item : items) {
+        switchu::widgets::WidgetSize size = spanForLand(item.titleId);
+
+        const int portPage = item.portAnchor / portPerPage;
+        const int portLocal = item.portAnchor % portPerPage;
+        const int portCol = portLocal % portCols;
+        const int portRow = portLocal / portCols;
+        const int preferCol =
+            std::clamp(portCol, 0, std::max(0, landCols - size.columns));
+        const int preferRow =
+            std::clamp(portRow, 0, std::max(0, landRows - size.rows));
+        const int preferAnchor =
+            portPage * landPerPage + preferRow * landCols + preferCol;
+
+        int placeAt = -1;
+        if (preferAnchor >= 0
+            && preferAnchor < static_cast<int>(land.size())
+            && landFitsAt(preferAnchor, size))
+            placeAt = preferAnchor;
+        else
+            placeAt = firstFitOnPage(portPage, size);
+
+        while (placeAt < 0) {
+            const std::size_t oldSize = land.size();
+            land.resize(oldSize + static_cast<std::size_t>(landPerPage), 0);
+            placeAt = firstFitOnPage(static_cast<int>(oldSize / landPerPage), size);
+        }
+
+        if (placeAt >= 0)
+            land[static_cast<std::size_t>(placeAt)] = item.titleId;
     }
-    for (std::size_t n = 0; n < order.size(); ++n)
-        m_layoutSlots[landAnchors[n]] = order[n];
+
+    m_layoutSlots = std::move(land);
     m_layoutDirty = true;
 }
 
@@ -2178,9 +2489,8 @@ bool WiiUMenuApp::ensureAllTitlesHaveMembership() {
         if (app.titleId != 0 && app.isApplication())
             ids.push_back(app.titleId);
     }
-    if (!m_folderStore.ensureAllMinimumMemberships(ids, m_config.separatePortraitLayout))
-        return false;
-    m_folderStore.save();
+    if (m_folderStore.ensureAllMinimumMemberships(ids, m_config.separatePortraitLayout))
+        m_folderStore.save();
     return true;
 }
 
@@ -2205,7 +2515,7 @@ void WiiUMenuApp::setSeparatePortraitLayout(bool enabled) {
         if (m_homeLayout.isPortrait()) {
             // Fall back to landscape-derived projection; keep portraitSlots stored
             // so re-enabling restores the user's portrait arrangement.
-            refreshDerivedPortraitLayout();
+            refreshDerivedPortraitLayout(true);
         }
     }
     if (m_settings) {
@@ -2301,6 +2611,17 @@ std::vector<std::uint64_t> WiiUMenuApp::packDenseLayout(
                 continue;
             pageItems.push_back(tid);
         }
+        std::sort(pageItems.begin(), pageItems.end(),
+            [&source, srcBegin, srcEnd](std::uint64_t a, std::uint64_t b) {
+                auto anchorOnPage = [&](std::uint64_t id) {
+                    for (int j = srcBegin; j < srcEnd; ++j) {
+                        if (source[static_cast<std::size_t>(j)] == id)
+                            return j;
+                    }
+                    return srcEnd;
+                };
+                return anchorOnPage(a) < anchorOnPage(b);
+            });
         if (pageItems.empty()) {
             // Keep page alignment so later landscape pages stay put.
             spillPage = std::max(spillPage, srcPage + 1);
@@ -2756,6 +3077,8 @@ void WiiUMenuApp::showHomeLayoutMenu() {
         return;
     auto& i18n = nxui::I18n::instance();
     const bool line = m_appLayoutMode == AppLayoutMode::DynamicLine;
+    const bool inFolder = m_openFolderId != 0;
+    const auto* openFolder = inFolder ? m_folderStore.find(m_openFolderId) : nullptr;
     std::vector<HomeLayoutMenu::Item> items;
     {
         HomeLayoutMenu::Item it;
@@ -2849,7 +3172,7 @@ void WiiUMenuApp::showHomeLayoutMenu() {
         };
         items.push_back(std::move(it));
     }
-    {
+    if (!inFolder) {
         HomeLayoutMenu::Item it;
         it.kind = HomeLayoutMenu::Kind::Toggle;
         it.label = i18n.tr("clock.rail_pack_tint", "Side rail pack tint");
@@ -2865,7 +3188,7 @@ void WiiUMenuApp::showHomeLayoutMenu() {
         };
         items.push_back(std::move(it));
     }
-    {
+    if (!inFolder) {
         HomeLayoutMenu::Item it;
         it.kind = HomeLayoutMenu::Kind::Toggle;
         it.label = i18n.tr("clock.hide_siderails", "Hide Siderails");
@@ -2876,6 +3199,47 @@ void WiiUMenuApp::showHomeLayoutMenu() {
         };
         items.push_back(std::move(it));
     }
+    auto syncSteamGridDbViewFlags = [this]() {
+        if (m_settings) {
+            m_settings->setSteamGridDbState(
+                m_config.steamGridDbEnabled,
+                !m_config.steamGridDbApiKey.empty(),
+                m_config.steamGridDbShowInGrid,
+                m_config.steamGridDbShowInDynamicLine,
+                m_config.steamGridDbShowInFolders,
+                m_config.steamGridDbShowPosterInDynamicLine,
+                m_config.steamGridDbShowLogoInDynamicLine,
+                m_config.steamGridDbHeroQuality,
+                m_config.steamGridDbHeroBlur,
+                m_config.steamGridDbScanHeroes,
+                m_config.steamGridDbScanLogos,
+                m_config.steamGridDbScanPosters,
+                m_config.steamGridDbScanGridWide);
+        }
+        m_config.save();
+        if (m_steamGridDbBackdrop) {
+            m_steamGridDbBackdrop->invalidateArtworkCaches();
+            m_steamGridDbBackdrop->setEnabled(m_config.steamGridDbEnabled
+                                              && steamGridDbArtworkAllowedHere());
+        }
+        showFocusedSteamGridDbArtwork(true);
+    };
+    auto appendShowHero = [&](bool* flag) {
+        HomeLayoutMenu::Item it;
+        it.kind = HomeLayoutMenu::Kind::Toggle;
+        it.label = i18n.tr("clock.show_hero", "Heroes");
+        it.boolVal = *flag;
+        it.enabled = m_config.steamGridDbEnabled;
+        it.onChange = [this, flag, syncSteamGridDbViewFlags](HomeLayoutMenu::Item& self) {
+            if (!m_config.steamGridDbEnabled) {
+                self.boolVal = *flag;
+                return;
+            }
+            *flag = self.boolVal;
+            syncSteamGridDbViewFlags();
+        };
+        items.push_back(std::move(it));
+    };
     if (!line) {
         // Page arrows with the other toggles; Columns+Rows DualStepper last on
         // its own full-width row (never paired under / over a 2-col neighbor).
@@ -2892,37 +3256,101 @@ void WiiUMenuApp::showHomeLayoutMenu() {
             };
             items.push_back(std::move(it));
         }
+        appendShowHero(inFolder ? &m_config.steamGridDbShowInFolders
+                                : &m_config.steamGridDbShowInGrid);
+        if (inFolder && openFolder) {
+            const bool hasHero = SteamGridDbManager::hasHeroFile(folderTitleId(openFolder->id));
+            HomeLayoutMenu::Item it;
+            it.kind = HomeLayoutMenu::Kind::Toggle;
+            it.label = i18n.tr("clock.override_title_heroes", "Override title heroes");
+            it.boolVal = openFolder->overrideTitleHeroes && hasHero;
+            it.enabled = hasHero;
+            it.onChange = [this, folderId = openFolder->id, hasHero](HomeLayoutMenu::Item& self) {
+                if (!hasHero) {
+                    self.boolVal = false;
+                    return;
+                }
+                if (!m_folderStore.setOverrideTitleHeroes(folderId, self.boolVal)
+                    || !saveFoldersOrReport("folder_override_heroes")) {
+                    self.boolVal = !self.boolVal;
+                    return;
+                }
+                showFocusedSteamGridDbArtwork(true);
+            };
+            items.push_back(std::move(it));
+        }
         {
             HomeLayoutMenu::Item it;
             it.kind = HomeLayoutMenu::Kind::DualStepper;
             it.label = i18n.tr("clock.columns", "Columns");
             it.label2 = i18n.tr("clock.rows", "Rows");
-            it.intVal = std::clamp(m_config.gridColumns, 1, 8);
             it.intMin = 1;
             it.intMax = 8;
-            it.intVal2 = std::clamp(m_config.gridRows, 1, 5);
             it.intMin2 = 1;
             it.intMax2 = 5;
-            it.onChange = [this](HomeLayoutMenu::Item& self) {
-                const int cols = std::clamp(self.intVal, 1, 8);
-                const int rows = std::clamp(self.intVal2, 1, 5);
-                self.intVal = cols;
-                self.intVal2 = rows;
-                if (m_config.gridColumns == cols && m_config.gridRows == rows)
-                    return;
-                m_config.gridColumns = cols;
-                m_config.gridRows = rows;
-                if (m_themeShop)
-                    m_themeShop->setGridLayoutState(m_config.gridColumns, m_config.gridRows);
-                if (m_settings)
-                    m_settings->setGridLayoutState(m_config.gridColumns, m_config.gridRows);
-                reflowHomeGrid();
-                m_config.save();
-                restoreHomeLayoutMenuFocus();
-            };
+            if (inFolder && openFolder) {
+                it.intVal = switchu::folders::clampFolderGridColumns(openFolder->gridColumns);
+                it.intVal2 = switchu::folders::clampFolderGridRows(openFolder->gridRows);
+                it.onChange = [this](HomeLayoutMenu::Item& self) {
+                    const int cols = switchu::folders::clampFolderGridColumns(self.intVal);
+                    const int rows = switchu::folders::clampFolderGridRows(self.intVal2);
+                    self.intVal = cols;
+                    self.intVal2 = rows;
+                    if (!applyFolderGridLayout(m_openFolderId, cols, rows)) {
+                        const auto stored = folderGridDimensions(m_openFolderId);
+                        self.intVal = stored.first;
+                        self.intVal2 = stored.second;
+                        return;
+                    }
+                    restoreHomeLayoutMenuFocus();
+                };
+            } else {
+                it.intVal = std::clamp(m_config.gridColumns, 1, 8);
+                it.intVal2 = std::clamp(m_config.gridRows, 1, 5);
+                it.onChange = [this](HomeLayoutMenu::Item& self) {
+                    const int cols = std::clamp(self.intVal, 1, 8);
+                    const int rows = std::clamp(self.intVal2, 1, 5);
+                    self.intVal = cols;
+                    self.intVal2 = rows;
+                    if (m_config.gridColumns == cols && m_config.gridRows == rows)
+                        return;
+                    m_config.gridColumns = cols;
+                    m_config.gridRows = rows;
+                    if (m_themeShop)
+                        m_themeShop->setGridLayoutState(m_config.gridColumns, m_config.gridRows);
+                    if (m_settings)
+                        m_settings->setGridLayoutState(m_config.gridColumns, m_config.gridRows);
+                    reflowHomeGrid();
+                    m_config.save();
+                    restoreHomeLayoutMenuFocus();
+                };
+            }
             items.push_back(std::move(it));
         }
     } else {
+        appendShowHero(inFolder ? &m_config.steamGridDbShowInFolders
+                                : &m_config.steamGridDbShowInDynamicLine);
+        if (inFolder && openFolder) {
+            const bool hasHero = SteamGridDbManager::hasHeroFile(folderTitleId(openFolder->id));
+            HomeLayoutMenu::Item overrideHeroes;
+            overrideHeroes.kind = HomeLayoutMenu::Kind::Toggle;
+            overrideHeroes.label = i18n.tr("clock.override_title_heroes", "Override title heroes");
+            overrideHeroes.boolVal = openFolder->overrideTitleHeroes && hasHero;
+            overrideHeroes.enabled = hasHero;
+            overrideHeroes.onChange = [this, folderId = openFolder->id, hasHero](HomeLayoutMenu::Item& self) {
+                if (!hasHero) {
+                    self.boolVal = false;
+                    return;
+                }
+                if (!m_folderStore.setOverrideTitleHeroes(folderId, self.boolVal)
+                    || !saveFoldersOrReport("folder_override_heroes")) {
+                    self.boolVal = !self.boolVal;
+                    return;
+                }
+                showFocusedSteamGridDbArtwork(true);
+            };
+            items.push_back(std::move(overrideHeroes));
+        }
         HomeLayoutMenu::Item it;
         it.kind = HomeLayoutMenu::Kind::Toggle;
         it.label = i18n.tr("clock.posters", "Posters");
@@ -2977,8 +3405,8 @@ void WiiUMenuApp::showHomeLayoutMenu() {
         items.push_back(std::move(logo));
     }
 
-    // Hidden system buttons — same well in grid and single-row (A launch, Plus options).
-    {
+    // Hidden system buttons — HOME only. Folders already hide the rails.
+    if (!inFolder) {
         HomeLayoutMenu::Item row;
         row.kind = HomeLayoutMenu::Kind::IconRow;
         row.label = m_config.hideSideRails
@@ -3010,9 +3438,14 @@ void WiiUMenuApp::showHomeLayoutMenu() {
 
     if (!m_homeLayoutMenu->isActive())
         m_homeLayoutMenuReturnFocus = focusManager().current();
-    const std::string title = line
+    std::string title = line
         ? i18n.tr("clock.menu_line", "Single-row view")
         : i18n.tr("clock.menu_grid", "Grid view");
+    if (inFolder) {
+        title = (openFolder && !openFolder->name.empty())
+            ? openFolder->name
+            : i18n.tr("clock.menu_folder", "Folder");
+    }
     // Rebuilds (Hide Siderails updates the system-button well) keep the cursor
     // on the option that changed, the same way Columns/Rows reflow does.
     if (m_homeLayoutMenu->isActive())
@@ -3299,7 +3732,7 @@ WiiUMenuApp::GridLayoutMetrics WiiUMenuApp::computeGridLayoutMetrics() const {
 WiiUMenuApp::GridLayoutMetrics WiiUMenuApp::computeGridLayoutMetrics(int cols,
                                                                       int rows) const {
     cols = std::clamp(cols, 1, 8);
-    // Folders in portrait can be 4×6 (Large); HOME stays ≤5 via activeGridRows.
+    // Portrait folder/HOME grids can be taller than landscape rows (transpose).
     rows = std::clamp(rows, 1, 8);
 
     const float baseGridW = cols * kGridBaseCellW + (cols - 1) * kGridBasePadX;
@@ -3334,26 +3767,58 @@ WiiUMenuApp::GridLayoutMetrics WiiUMenuApp::computeGridLayoutMetrics(int cols,
 
 std::pair<int, int> WiiUMenuApp::folderGridDimensions(std::uint32_t folderId) const {
     const auto* folder = m_folderStore.find(folderId);
-    const int size = folder ? std::clamp(folder->sizeIndex, 0, 2) : 1;
-    switch (size) {
-        case 0: return {4, 2};
-        case 2: return {6, 4};
-        default: return {5, 3};
+    if (!folder) {
+        return {switchu::folders::kDefaultFolderGridColumns,
+                switchu::folders::kDefaultFolderGridRows};
     }
+    return {switchu::folders::clampFolderGridColumns(folder->gridColumns),
+            switchu::folders::clampFolderGridRows(folder->gridRows)};
 }
 
 std::pair<int, int> WiiUMenuApp::folderViewDimensions(std::uint32_t folderId) const {
     const auto stored = folderGridDimensions(folderId);
     if (!m_homeLayout.isPortrait())
         return stored;
-    // Landscape 4×2 / 5×3 / 6×4. Large (24 tiles) was 3×8 — too chunky in
-    // portrait; use 4×6. Small/Medium stay 3×N.
-    if (stored.first == 6 && stored.second == 4)
-        return {4, 6};
-    const int tiles = std::max(1, stored.first * stored.second);
-    constexpr int kPortraitCols = 3;
-    const int rows = std::max(2, (tiles + kPortraitCols - 1) / kPortraitCols);
-    return {kPortraitCols, rows};
+    // Same transpose as HOME: swap when landscape is wider than tall so the
+    // page keeps the same slot count across Flip-Grip.
+    if (stored.first > stored.second)
+        return {stored.second, stored.first};
+    return stored;
+}
+
+bool WiiUMenuApp::applyFolderGridLayout(std::uint32_t folderId, int columns, int rows) {
+    const auto* before = m_folderStore.find(folderId);
+    if (!before)
+        return false;
+    columns = switchu::folders::clampFolderGridColumns(columns);
+    rows = switchu::folders::clampFolderGridRows(rows);
+    if (before->gridColumns == columns && before->gridRows == rows)
+        return true;
+    if (!m_folderStore.setGridLayout(folderId, columns, rows)) {
+        auto& i18n = nxui::I18n::instance();
+        m_dialog->show(i18n.tr("folder.error_title", "Folder error"),
+                       i18n.tr("folder.grid_too_small",
+                               "That grid would need more than 8 pages for this folder's titles."),
+                       {{i18n.tr("button.ok", "OK"), {}, true}});
+        focusManager().setFocus(m_dialog.get());
+        return false;
+    }
+    if (!saveFoldersOrReport("folder_grid"))
+        return false;
+    if (m_openFolderId == folderId && m_grid) {
+        std::uint64_t focused = 0;
+        if (auto* current = m_grid->focusManager().current();
+            current && current->tag() == "glossy_icon")
+            focused = static_cast<GlossyIcon*>(current)->titleId();
+        reflowHomeShell();
+        applyDisplayModel(buildOpenFolderModel(folderId), focused, false, {}, true);
+        refreshOpenFolderChrome();
+        configureDynamicLineNavigation();
+        syncPageIndicator();
+        if (focused != 0)
+            focusTitle(focused);
+    }
+    return true;
 }
 
 int WiiUMenuApp::folderStyleFor(std::uint32_t folderId) const {
@@ -3402,6 +3867,7 @@ void WiiUMenuApp::reflowHomeGrid() {
 
     if (portraitLayoutDerived())
         refreshDerivedPortraitLayout();
+    const bool linkedPortraitGrid = portraitLayoutDerived();
     std::vector<uint64_t> slots = viewLayoutSlots();
     if (slots.empty())
         slots = appOrder;
@@ -3438,8 +3904,12 @@ void WiiUMenuApp::reflowHomeGrid() {
     if ((int)slots.size() < roundedSlots)
         slots.resize(roundedSlots, 0);
 
-    if (portraitLayoutDerived()) {
-        m_derivedPortraitSlots = slots;
+    if (linkedPortraitGrid) {
+        if (slots != m_derivedPortraitSlots) {
+            m_derivedPortraitSlots = std::move(slots);
+            m_linkedPortraitLayoutDirty = true;
+            m_layoutDirty = true;
+        }
     } else if (m_homeLayout.isPortrait() && m_config.separatePortraitLayout) {
         if (slots != m_portraitLayoutSlots) {
             m_portraitLayoutSlots = std::move(slots);
@@ -3538,7 +4008,7 @@ void WiiUMenuApp::reflowHomeGrid() {
             icon->forceVisible();
     }
 
-    m_iconStreamer.onPageChanged(m_grid->currentPage(), m_grid->iconsPerPage(),
+    streamerOnPageChanged(m_grid->currentPage(), m_grid->iconsPerPage(),
                                  app().gpu(), app().renderer(),
                                  m_grid->allIcons());
 
@@ -3561,6 +4031,7 @@ void WiiUMenuApp::loadMenuLayout() {
     m_layoutSlots.clear();
     m_portraitLayoutSlots.clear();
     m_derivedPortraitSlots.clear();
+    m_linkedPortraitLayoutDirty = false;
     m_gameSizes.clear();
 
     std::ifstream f(kLayoutPath);
@@ -3646,7 +4117,10 @@ void WiiUMenuApp::loadMenuLayout() {
 }
 
 void WiiUMenuApp::saveMenuLayout() {
-    projectLinkedPortraitLayout();
+    if (portraitLayoutDerived() && !m_derivedPortraitSlots.empty())
+        projectLinkedPortraitLayout(true);
+    else
+        projectLinkedPortraitLayout();
     std::error_code ec;
     std::filesystem::create_directory("sdmc:/config", ec);
     ec.clear();
@@ -3760,13 +4234,26 @@ IconStreamer::DecodedIcon WiiUMenuApp::decodeRailTitleFace(std::uint64_t titleId
     if (titleId == 0)
         return decoded;
 
+    const bool folderFace = isFolderTitleId(titleId);
+    const switchu::folders::Folder* folder = nullptr;
+    if (folderFace) {
+        folder = m_folderStore.find(folderIdFromTitleId(titleId));
+        if (!folder)
+            return decoded;
+    }
+
     auto readFile = [](const std::string& path) {
         std::vector<std::uint8_t> bytes;
-        std::ifstream in(path, std::ios::binary);
+        std::ifstream in(path, std::ios::binary | std::ios::ate);
         if (!in.is_open())
             return bytes;
-        bytes.assign(std::istreambuf_iterator<char>(in),
-                     std::istreambuf_iterator<char>());
+        const std::streamoff size = in.tellg();
+        if (size <= 0 || size > (64ll << 20))
+            return bytes;
+        in.seekg(0);
+        bytes.resize(static_cast<std::size_t>(size));
+        if (!switchu::io::readChunked(in, bytes.data(), bytes.size()))
+            bytes.clear();
         return bytes;
     };
 
@@ -3798,6 +4285,22 @@ IconStreamer::DecodedIcon WiiUMenuApp::decodeRailTitleFace(std::uint64_t titleId
         compressed = readFile(path);
     if (compressed.empty())
         compressed = AppListLoader::loadIconData(titleId, false);
+    if (!compressed.empty())
+        decoded = IconStreamer::decodeIconData(compressed);
+    if (!folderFace || (!decoded.rgba.empty() && decoded.w > 0 && decoded.h > 0))
+        return decoded;
+
+    // Rail pins are always 1×1. A 2×3 single-row mosaic would fill the
+    // 160×160 button with six tiny icons; match a 1×1 HOME folder instead.
+    const std::uint64_t coverId = switchu::folders::firstCoverTitleId(*folder);
+    if (coverId == 0)
+        return decoded;
+    compressed = AppListLoader::loadIconData(coverId, false);
+    if (compressed.empty()) {
+        const std::string iconPath = SteamGridDbManager::iconPath(coverId);
+        if (!iconPath.empty())
+            compressed = readFile(iconPath);
+    }
     if (!compressed.empty())
         decoded = IconStreamer::decodeIconData(compressed);
     return decoded;
@@ -3833,7 +4336,42 @@ void WiiUMenuApp::syncSideRailTitleIcons() {
             && keyIt != m_sideRailTitleIconKeys.end()
             && keyIt->second == key)
             return found->second.get();
-        auto decoded = decodeRailTitleFace(tid);
+        namespace snap = switchu::return_snapshot;
+        IconStreamer::DecodedIcon decoded;
+        std::string snapKey;
+        std::uint64_t snapStamp = 0;
+        if (!isFolderTitleId(tid) && snap::active()) {
+            const std::string iconPath = SteamGridDbManager::iconPath(tid);
+            const std::string dir = iconPath.substr(0, iconPath.rfind('/'));
+            const std::uint64_t art = snap::dirStamp(dir);
+            if (art != 0) {
+                snapKey = dir + "/|rail";
+                snapStamp = art ^ (snap::fileStamp(switchu::control_cache::iconPath(tid)) << 20);
+                if (snapStamp == 0)
+                    snapStamp = 1;
+            }
+        }
+        snap::Blob missing;
+        if (snapStamp != 0 && snap::get(snapKey + "|none", snapStamp, missing))
+            return nullptr;
+        snap::Rgba cached;
+        if (snapStamp != 0 && snap::getRgba(snapKey, snapStamp, cached)) {
+            decoded.rgba = std::move(cached.pixels);
+            decoded.w = cached.w;
+            decoded.h = cached.h;
+        } else {
+            decoded = decodeRailTitleFace(tid);
+            if (snapStamp != 0) {
+                if (decoded.rgba.empty() || decoded.w <= 0 || decoded.h <= 0) {
+                    snap::put(snapKey + "|none", snapStamp, snap::Blob{1});
+                } else {
+                    cached.w = decoded.w;
+                    cached.h = decoded.h;
+                    cached.pixels = decoded.rgba;
+                    snap::putRgba(snapKey, snapStamp, cached);
+                }
+            }
+        }
         if (decoded.rgba.empty() || decoded.w <= 0 || decoded.h <= 0)
             return nullptr;
         // Contrast twin from pre-shift pixels (same as pack colour glyphs).
@@ -3872,7 +4410,7 @@ void WiiUMenuApp::syncSideRailTitleIcons() {
             if (slot.isTitle() && slot.titleId != 0) {
                 const std::uint64_t tid = slot.titleId;
                 auto& i18n = nxui::I18n::instance();
-                if (m_giftStore.isGifted(tid)) {
+                if (!isFolderTitleId(tid) && m_giftStore.isGifted(tid)) {
                     // Wrapped gifts: gift overlay + real face underneath for reveal.
                     m_sidebar.setTitleLabel(tid, i18n.tr("gift.title", "Gift"));
                     const bool tint =
@@ -3890,19 +4428,24 @@ void WiiUMenuApp::syncSideRailTitleIcons() {
                     }
                     continue;
                 }
-                // Prefer the catalog name so the caption/legend never stay as hex.
-                for (const auto& app : m_allApps) {
-                    if (app.titleId == tid && !app.title.empty()) {
-                        m_sidebar.setTitleLabel(tid, app.title);
-                        break;
+                // Prefer the catalog/folder name so the caption never stays hex.
+                if (isFolderTitleId(tid)) {
+                    if (const auto* folder = m_folderStore.find(folderIdFromTitleId(tid)))
+                        m_sidebar.setTitleLabel(tid, folder->name);
+                } else {
+                    for (const auto& app : m_allApps) {
+                        if (app.titleId == tid && !app.title.empty()) {
+                            m_sidebar.setTitleLabel(tid, app.title);
+                            break;
+                        }
                     }
                 }
                 if (AppletButton* btn = m_sidebar.findButtonForTitle(tid)) {
                     btn->setGifted(false);
                     btn->setGiftTexture(nullptr);
                 }
-                const bool tint =
-                    switchu::siderail::titlePackTintEffective(m_sideRail, tid);
+                const bool tint = !isFolderTitleId(tid)
+                    && switchu::siderail::titlePackTintEffective(m_sideRail, tid);
                 if (nxui::Texture* tex = loadRailFace(tid, tint))
                     m_sidebar.setTitleIcon(tid, tex, titleContrast(tid));
                 continue;
@@ -3934,6 +4477,65 @@ void WiiUMenuApp::syncSideRailTitleIcons() {
     setSuspendedIconVisuals(m_launcher.suspendedTitleId());
 }
 
+bool WiiUMenuApp::pruneMissingSideRailTitles() {
+    // A failed catalog read can compose an empty list. Do not treat that as
+    // "every pin was uninstalled" and wipe the rails.
+    if (m_allApps.empty())
+        return false;
+
+    std::unordered_set<std::uint64_t> live;
+    live.reserve(m_allApps.size());
+    for (const auto& app : m_allApps) {
+        if (app.titleId != 0)
+            live.insert(app.titleId);
+    }
+    for (const auto& folder : m_folderStore.all())
+        live.insert(folderTitleId(folder.id));
+
+
+    std::vector<std::uint64_t> missing;
+    for (const switchu::siderail::Side* side : {&m_sideRail.left, &m_sideRail.right}) {
+        for (const auto& slot : *side) {
+            if (slot.isTitle() && slot.titleId != 0
+                && live.find(slot.titleId) == live.end())
+                missing.push_back(slot.titleId);
+        }
+    }
+
+    bool changed = false;
+    for (const std::uint64_t titleId : missing) {
+        if (!switchu::siderail::clearTitle(m_sideRail, titleId))
+            continue;
+        m_sideRailTitleIcons.erase(titleId);
+        m_sideRailTitleContrastMasks.erase(titleId);
+        m_sideRailTitleIconKeys.erase(titleId);
+        changed = true;
+        DebugLog::log("[siderail] dropped missing title %016llX",
+                      static_cast<unsigned long long>(titleId));
+    }
+    if (changed)
+        m_layoutDirty = true;
+    return changed;
+}
+
+void WiiUMenuApp::refreshSideRailAfterCatalog() {
+    const bool sidebarReady = !m_sidebar.leftButtons().empty()
+        || !m_sidebar.rightButtons().empty();
+    if (!sidebarReady) {
+        m_sideRailNeedsRemount = false;
+        return;
+    }
+    if (m_sideRailNeedsRemount) {
+        m_sideRailNeedsRemount = false;
+        applySideRailState(false);
+        if (!isCurrentFocusableWidget(focusManager().current()))
+            ensureHomeTitleFocus();
+        return;
+    }
+    // Gift wrap / unwrap lives in the store; rail faces only restyle on sync.
+    syncSideRailTitleIcons();
+}
+
 void WiiUMenuApp::applySideRailState(bool rebuildGrid) {
     // Do not compact here — holes keep stock seats free so Show can restore
     // Album/Mii/Settings (L) and Controllers/Themes/Sleep (R). Move still packs.
@@ -3952,6 +4554,78 @@ void WiiUMenuApp::applySideRailState(bool rebuildGrid) {
 
 bool WiiUMenuApp::sideRailsShown() const {
     return !m_config.hideSideRails && m_openFolderId == 0;
+}
+
+float WiiUMenuApp::portraitRailBottomY() const {
+    if (!sideRailsShown())
+        return m_homeLayout.sidebarBottomY();
+    float bottom = 0.f;
+    bool any = false;
+    auto consider = [&](const std::vector<std::shared_ptr<AppletButton>>& buttons) {
+        for (const auto& btn : buttons) {
+            if (!btn || !btn->isVisible())
+                continue;
+            const nxui::Rect r = btn->rect();
+            if (r.height < 1.f)
+                continue;
+            bottom = std::max(bottom, r.y + r.height);
+            any = true;
+        }
+    };
+    consider(m_sidebar.leftButtons());
+    consider(m_sidebar.rightButtons());
+    return any ? bottom : m_homeLayout.sidebarBottomY();
+}
+
+std::string WiiUMenuApp::catalogTitleFor(std::uint64_t titleId) const {
+    const auto it = m_catalogTitles.find(titleId);
+    if (it != m_catalogTitles.end() && !it->second.empty())
+        return it->second;
+    for (const auto& app : m_allApps) {
+        if (app.titleId == titleId && !app.title.empty())
+            return app.title;
+    }
+    return {};
+}
+
+std::string WiiUMenuApp::displayTitleFor(std::uint64_t titleId,
+                                         const std::string& catalogTitle) const {
+    return m_titleNameStore.displayName(titleId, catalogTitle);
+}
+
+void WiiUMenuApp::applyTitleDisplayName(std::uint64_t titleId) {
+    const std::string catalog = catalogTitleFor(titleId);
+    const std::string shown = displayTitleFor(titleId, catalog);
+    for (auto& app : m_allApps) {
+        if (app.titleId == titleId) {
+            app.title = shown;
+            break;
+        }
+    }
+    if (m_grid && !m_applyingDisplayModel) {
+        if (m_openFolderId != 0)
+            applyDisplayModel(buildOpenFolderModel(m_openFolderId), titleId, false, {}, true);
+        else
+            applyDisplayModel(buildRootFolderModel(), titleId, false, {}, true);
+    }
+    if (!m_giftStore.isGifted(titleId) && !shown.empty())
+        m_sidebar.setTitleLabel(titleId, shown);
+    if (m_titlePill) {
+        auto* current = focusManager().current();
+        if (current && current->tag() == "glossy_icon"
+            && static_cast<GlossyIcon*>(current)->titleId() == titleId) {
+            static_cast<GlossyIcon*>(current)->setTitle(shown);
+            m_titlePill->setText(shown);
+            m_titlePill->setVisible(true);
+        } else if (isRailButton(current)) {
+            if (AppletButton* btn = m_sidebar.findButtonForTitle(titleId)) {
+                if (btn == current) {
+                    m_titlePill->setText(shown);
+                    m_titlePill->setVisible(true);
+                }
+            }
+        }
+    }
 }
 
 void WiiUMenuApp::applySideRailVisibility() {
@@ -4155,6 +4829,8 @@ void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
                 catalogIds.push_back(pending.titleId);
         }
         syncGiftWrapFromCatalog(catalogIds);
+        if (m_titleNameStore.pruneMissing(catalogIds) && !m_titleNameStore.save())
+            DebugLog::log("[title-names] prune save failed");
     }
 
     m_allApps.clear();
@@ -4164,7 +4840,14 @@ void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
             continue;
         AppEntry entry;
         entry.id = pending.id;
-        entry.title = pending.title;
+        if (!pending.title.empty())
+            m_catalogTitles[pending.titleId] = pending.title;
+        else if (m_catalogTitles[pending.titleId].empty() && !pending.englishTitle.empty())
+            m_catalogTitles[pending.titleId] = pending.englishTitle;
+        entry.title = displayTitleFor(pending.titleId,
+                                      pending.title.empty()
+                                          ? m_catalogTitles[pending.titleId]
+                                          : pending.title);
         entry.englishTitle = pending.englishTitle;
         entry.titleId = pending.titleId;
         entry.viewFlags = pending.viewFlags;
@@ -4179,6 +4862,10 @@ void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
         entry.widgetRows = gameSize.rows;
         m_allApps.push_back(std::move(entry));
     }
+    // Catalog compose runs on the UI thread. Drop leftover rail pins now so
+    // boot and refresh cannot keep a ghost of an uninstalled title.
+    if (pruneMissingSideRailTitles())
+        m_sideRailNeedsRemount = true;
     normalizeWidgetPlacements();
     ensureAllTitlesHaveMembership();
 
@@ -4193,11 +4880,15 @@ void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
     for (auto& app : apps) {
         if (app.titleId == 0)
             continue;
-        if (isTitleOnLandscapeHome(app.titleId)) {
+        // Rail pins stay On HOME but are exclusive of the grid. Catalog compose
+        // used to treat them as missing tiles, grow a page, then the root model
+        // stripped them — HOME return always came back with a blank extra page.
+        const bool onRail = switchu::siderail::holdsTitle(m_sideRail, app.titleId);
+        if (isTitleOnLandscapeHome(app.titleId) && !onRail) {
             landAllowed.insert(app.titleId);
             landItemOrder.push_back(app.titleId);
         }
-        if (isTitleOnActiveHome(app.titleId)) {
+        if (isTitleOnActiveHome(app.titleId) && !onRail) {
             const auto gameSize = switchu::widgets::demoteGameTileToFit(
                 gameGridSize(app.titleId, m_appLayoutMode), cols, rows);
             app.widgetColumns = gameSize.columns;
@@ -4225,6 +4916,8 @@ void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
             item.widgetColumns = folderSize.columns;
             item.widgetRows = folderSize.rows;
         }
+        if (switchu::siderail::holdsTitle(m_sideRail, item.titleId))
+            continue;
         landAllowed.insert(item.titleId);
         landItemOrder.push_back(item.titleId);
         itemOrder.push_back(item.titleId);
@@ -4308,6 +5001,7 @@ void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
         m_layoutDirty = true;
     }
 
+    const bool linkedPortraitGrid = derivedPortrait;
     std::vector<uint64_t> slots = viewLayoutSlots();
     if (slots.empty())
         slots = itemOrder;
@@ -4453,8 +5147,12 @@ void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
         }
     }
 
-    if (derivedPortrait) {
-        m_derivedPortraitSlots = std::move(slots);
+    if (linkedPortraitGrid) {
+        if (slots != m_derivedPortraitSlots) {
+            m_derivedPortraitSlots = std::move(slots);
+            m_linkedPortraitLayoutDirty = true;
+            m_layoutDirty = true;
+        }
     } else if (m_homeLayout.isPortrait() && m_config.separatePortraitLayout) {
         if (slots != m_portraitLayoutSlots) {
             m_portraitLayoutSlots = std::move(slots);
@@ -4469,7 +5167,6 @@ void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
 }
 
 GridModel WiiUMenuApp::buildRootFolderModel() {
-    projectLinkedPortraitLayout();
     normalizeWidgetPlacements();
     GridModel model;
     const int columns = activeGridColumns();
@@ -4519,6 +5216,8 @@ GridModel WiiUMenuApp::buildRootFolderModel() {
             entry.widgetColumns = size.columns;
             entry.widgetRows = size.rows;
         }
+        if (switchu::siderail::holdsTitle(m_sideRail, entry.titleId))
+            continue;
         landAllowed.insert(entry.titleId);
         landOrder.push_back(entry.titleId);
         entries.emplace(entry.titleId, std::move(entry));
@@ -4877,70 +5576,25 @@ GridModel WiiUMenuApp::buildOpenFolderModel(std::uint32_t folderId) const {
                                  1, switchu::folders::kMaxFolderPages);
     std::vector<std::uint64_t> slots = folder->titleIds;
     slots.resize(static_cast<std::size_t>(pages * perPage), 0);
-    std::vector<int> coveredBy(slots.size(), -1);
-    std::unordered_map<int, AppEntry> anchors;
-
-    for (int index = 0; index < static_cast<int>(slots.size()); ++index) {
-        const std::uint64_t titleId = slots[static_cast<std::size_t>(index)];
-        if (titleId == 0) continue;
+    // Folder members are always 1x1; saved Tile Size only applies on HOME.
+    for (const std::uint64_t titleId : slots) {
+        if (titleId == 0) {
+            model.addEntry({});
+            continue;
+        }
         auto found = std::find_if(m_allApps.begin(), m_allApps.end(),
             [titleId](const AppEntry& app) { return app.titleId == titleId; });
         if (found == m_allApps.end()) {
             DebugLog::log("[folders] missing title ignored folder=%u tid=%016lX",
                           folderId, static_cast<unsigned long>(titleId));
+            model.addEntry({});
             continue;
         }
-
         AppEntry entry = *found;
         applyLocalViewFlagOverride(entry);
-        const auto preferred = switchu::widgets::demoteGameTileToFit(
-            gameGridSize(titleId, m_appLayoutMode), folderCols, folderRows);
-        auto cellFree = [&](int spanColumns, int spanRows) {
-            const int local = index % perPage;
-            const int column = local % folderCols;
-            const int row = local / folderCols;
-            if (column + spanColumns > folderCols || row + spanRows > folderRows)
-                return false;
-            for (int dy = 0; dy < spanRows; ++dy) {
-                for (int dx = 0; dx < spanColumns; ++dx) {
-                    const int cell = index + dy * folderCols + dx;
-                    if (cell >= static_cast<int>(slots.size()) ||
-                        (cell != index && slots[static_cast<std::size_t>(cell)] != 0) ||
-                        coveredBy[static_cast<std::size_t>(cell)] >= 0)
-                        return false;
-                }
-            }
-            return true;
-        };
-        switchu::widgets::WidgetSize span{1, 1};
-        for (const auto candidate :
-             switchu::widgets::gameTileDemotionChain(preferred)) {
-            if (!cellFree(candidate.columns, candidate.rows))
-                continue;
-            span = candidate;
-            break;
-        }
-        entry.widgetColumns = span.columns;
-        entry.widgetRows = span.rows;
-        anchors.emplace(index, entry);
-        for (int dy = 0; dy < entry.widgetRows; ++dy)
-            for (int dx = 0; dx < entry.widgetColumns; ++dx)
-                coveredBy[static_cast<std::size_t>(index + dy * folderCols + dx)] = index;
-    }
-
-    for (int index = 0; index < static_cast<int>(slots.size()); ++index) {
-        if (coveredBy[static_cast<std::size_t>(index)] >= 0 &&
-            coveredBy[static_cast<std::size_t>(index)] != index) {
-            AppEntry continuation;
-            continuation.kind = GridEntryKind::WidgetContinuation;
-            model.addEntry(std::move(continuation));
-            continue;
-        }
-        const auto anchor = anchors.find(index);
-        if (anchor != anchors.end())
-            model.addEntry(anchor->second);
-        else
-            model.addEntry({});
+        entry.widgetColumns = 1;
+        entry.widgetRows = 1;
+        model.addEntry(std::move(entry));
     }
     if (m_appLayoutMode == AppLayoutMode::DynamicLine)
         return compactDynamicLineEntries(model);
@@ -5008,6 +5662,55 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeDisplayIcon(const AppEntry& entry) 
                 icon->setGridSpan(entry.widgetColumns, entry.widgetRows);
         }
     }
+    if (!icon && m_openFolderId == 0 && !entry.isWidget()) {
+        const auto parked = m_parkedHomeIcons.find(entry.titleId);
+        const bool reusable = parked != m_parkedHomeIcons.end() && parked->second
+            && parked->second->title() == entry.title
+            && (entry.isFolder()
+                || (!parked->second->isGifted() && !m_giftStore.isGifted(entry.titleId)
+                    && parked->second->isNotLaunchable() == !entry.isLaunchable()));
+        if (reusable) {
+            icon = parked->second;
+            // Borrowed faces may have been freed while the folder was open.
+            // The streamer, folder-cover fill and artwork lookup below rebind
+            // live ones, exactly as they do for a freshly built icon.
+            icon->setTexture(nullptr);
+            icon->setWideGameTextures(nullptr, nullptr);
+            icon->setTallGamePoster(nullptr);
+            if (entry.isFolder()) {
+                icon->clearFolderPeeks();
+                icon->setFolderCoverTexture(nullptr);
+                icon->setFolderCoverIsPoster(false);
+                icon->setFolderPeekComposite(false);
+                icon->setFolderCoverTitleId(entry.folderCoverTitleId);
+                icon->setFolderShowCover(m_config.folderShowCover);
+                icon->setFolderStyleIndex(m_config.folderStyle);
+                icon->setFolderColorIndex(entry.folderColorIndex);
+                icon->setFolderPreviewCount(entry.folderPreviewCount);
+            }
+            icon->setGridSpan(entry.widgetColumns, entry.widgetRows);
+            const bool landscapeTile = switchu::widgets::isLandscapeWideGameTile(
+                entry.widgetColumns, entry.widgetRows);
+            const bool tallTile = switchu::widgets::isTallPosterGameTile(
+                entry.widgetColumns, entry.widgetRows);
+            if (!entry.isFolder() && m_appLayoutMode == AppLayoutMode::Grid
+                && (landscapeTile || tallTile)) {
+                const auto artwork = m_gameArtwork.find(entry.titleId);
+                if (artwork != m_gameArtwork.end()) {
+                    if (landscapeTile)
+                        icon->setWideGameTextures(artwork->second.hero.get(),
+                                                  artwork->second.logo.get());
+                    if (tallTile)
+                        icon->setTallGamePoster(artwork->second.poster.get());
+                    if ((landscapeTile && !artwork->second.decodedWide)
+                        || (tallTile && !artwork->second.decodedTall))
+                        ensureGameArtwork(entry.titleId);
+                } else {
+                    ensureGameArtwork(entry.titleId);
+                }
+            }
+        }
+    }
     if (!icon)
         icon = makeIcon(entry);
     icon->setBaseColor(m_theme.iconDefault);
@@ -5032,16 +5735,24 @@ void WiiUMenuApp::completeDisplayModelApply(
     });
     m_grid->setLinePosterAspect(preferPoster);
 
-    m_iconStreamer.reconcileTitleIds(titleIds);
-    // After reconcile (which may keep prior compressed bytes / GPU slots): if
-    // poster vs icon preference flipped, mark art stale so tiles keep showing
-    // the old kind during the morph and swap in the correct kind as it loads.
+    // Flip art kind before reconcile so parked HOME faces restore against the
+    // destination layout (folder close restores HOME view first).
     const bool artKindChanged = m_iconStreamer.setPreferPosterArt(preferPoster);
+    m_iconStreamer.reconcileTitleIds(titleIds);
+    // If poster vs icon preference flipped, mark art stale so tiles keep showing
+    // the old kind during the morph and swap in the correct kind as it loads.
     if (artKindChanged) {
         // Covers can be poster vs icon; peeks are always square icons — keep
         // them so grid↔line does not re-decode every folder stack.
-        m_folderCoverCache.clear();
-        m_folderPeekBorrowed.clear();
+        // Do not drop m_folderPeekBorrowed here: those ids still alias live
+        // streamer textures until promoteBorrowedFolderPeeks owns them.
+        // A flip inside a folder leaves HOME's covers alone: folder members
+        // draw none, and closing would otherwise reload every cover.
+        const bool homeCovers = m_openFolderId != 0
+            || (!m_parkedHomeIcons.empty() && !m_folderCoverCache.empty()
+                && m_folderCoverCache.begin()->second.preferPoster == preferPoster);
+        if (!homeCovers)
+            m_folderCoverCache.clear();
     }
     int columns = activeGridColumns();
     int rows = activeGridRows();
@@ -5103,7 +5814,7 @@ void WiiUMenuApp::completeDisplayModelApply(
             m_grid->isTransitioning() ? m_grid->slideSourcePage() : -1);
         if (m_appLayoutMode != AppLayoutMode::DynamicLine)
             m_iconStreamer.startBurst(0.5f);
-        m_iconStreamer.onPageChanged(page, pageSize, app().gpu(), app().renderer(),
+        streamerOnPageChanged(page, pageSize, app().gpu(), app().renderer(),
                                      m_grid->allIcons());
         // Rebind tall/wide faces for the page that just landed. Waiting for the
         // next asset pump left 1×2 showing the streamer face for a frame.
@@ -5159,7 +5870,7 @@ void WiiUMenuApp::completeDisplayModelApply(
             page = m_grid->currentPage();
             pageSize = std::max(1, m_grid->iconsPerPage());
         }
-        m_iconStreamer.onPageChanged(page, pageSize, app().gpu(), app().renderer(),
+        streamerOnPageChanged(page, pageSize, app().gpu(), app().renderer(),
                                      m_grid->allIcons());
     }
     m_widgetAssetPage = -1;
@@ -5235,7 +5946,10 @@ void WiiUMenuApp::createTextEntry() {
     m_textEntry->setCanvasSize(m_homeLayout.logicalW(), m_homeLayout.logicalH());
     m_textEntry->onKeySfx([this]() { m_audio.playSfx(Sfx::Activate); });
     m_textEntry->onNavigateSfx([this]() { m_audio.playSfx(Sfx::Navigate); });
-    m_textEntry->onCloseSfx([this]() { m_audio.playSfx(Sfx::ModalHide); });
+    m_textEntry->onCloseSfx([this]() {
+        m_overlayActionConsumed = true;
+        m_audio.playSfx(Sfx::ModalHide);
+    });
     m_textEntry->onAccessibilityAnnouncement([this](const std::string& text) {
         m_accessibility.announce(text);
     });
@@ -5364,6 +6078,94 @@ void WiiUMenuApp::refreshRecentActivityDuration() {
 #endif
 }
 
+namespace {
+
+std::size_t artworkUploadBytes(const steamgriddb::artwork::DecodedImage& image,
+                               const steamgriddb::artwork::CompressedImage& compressed) {
+    if (!compressed.blocks.empty())
+        return compressed.blocks.size();
+    return image.rgba.size();
+}
+
+void compressArtworkFace(steamgriddb::artwork::DecodedImage& image,
+                         steamgriddb::artwork::CompressedImage& compressed,
+                         std::uint64_t titleId, const char* kind) {
+    if (image.rgba.empty() || !compressed.blocks.empty())
+        return;
+    compressed = steamgriddb::artwork::compressRgba(
+        image.rgba.data(), image.width, image.height);
+    if (compressed.blocks.empty())
+        return;
+    DebugLog::log("[face-bc] title=0x%016lX kind=%s format=%s %dx%d gpu=%dx%d rgba=%zu bc=%zu alpha=%d",
+                  static_cast<unsigned long>(titleId),
+                  kind ? kind : "face",
+                  compressed.format == steamgriddb::artwork::BlockFormat::Bc1 ? "bc1" : "bc7",
+                  image.width, image.height,
+                  compressed.gpuWidth, compressed.gpuHeight,
+                  image.rgba.size(), compressed.blocks.size(),
+                  steamgriddb::artwork::rgbaHasTransparency(
+                      image.rgba.data(), image.width, image.height) ? 1 : 0);
+}
+
+void fillDecodedFace(steamgriddb::artwork::DecodedImage& image,
+                     steamgriddb::artwork::CompressedImage& compressed,
+                     const std::string& path, int width, int height, bool fill,
+                     float focusX, float focusY, float zoom,
+                     std::uint64_t titleId, const char* kind) {
+    compressed = steamgriddb::artwork::loadCompressed(
+        path, width, height, fill, focusX, focusY, zoom);
+    if (!compressed.blocks.empty()) {
+        image.width = compressed.width;
+        image.height = compressed.height;
+        return;
+    }
+    image = steamgriddb::artwork::decode(path, width, height, fill, focusX, focusY, zoom,
+                                         /*writeCache=*/false);
+    compressArtworkFace(image, compressed, titleId, kind);
+    if (!compressed.blocks.empty()) {
+        steamgriddb::artwork::persistCompressed(
+            path, width, height, fill, focusX, focusY, zoom, compressed);
+    }
+}
+
+void fillFitFace(steamgriddb::artwork::DecodedImage& image,
+                 steamgriddb::artwork::CompressedImage& compressed,
+                 const std::string& path, int maxWidth, int maxHeight,
+                 std::uint64_t titleId, const char* kind) {
+    compressed = steamgriddb::artwork::loadCompressedFit(path, maxWidth, maxHeight);
+    if (!compressed.blocks.empty()) {
+        image.width = compressed.width;
+        image.height = compressed.height;
+        return;
+    }
+    image = steamgriddb::artwork::decodeFit(path, maxWidth, maxHeight, /*writeCache=*/false);
+    compressArtworkFace(image, compressed, titleId, kind);
+    if (!compressed.blocks.empty())
+        steamgriddb::artwork::persistCompressedFit(path, maxWidth, maxHeight, compressed);
+}
+
+bool uploadArtworkFace(nxui::Texture& texture, nxui::GpuDevice& gpu, nxui::Renderer& ren,
+                       const steamgriddb::artwork::DecodedImage& image,
+                       const steamgriddb::artwork::CompressedImage& compressed) {
+    if (!compressed.blocks.empty()) {
+        const auto format = compressed.format == steamgriddb::artwork::BlockFormat::Bc1
+            ? nxui::Texture::BlockFormat::Bc1
+            : nxui::Texture::BlockFormat::Bc7;
+        if (texture.loadFromCompressed(gpu, ren, compressed.blocks.data(),
+                                       compressed.blocks.size(),
+                                       compressed.gpuWidth, compressed.gpuHeight,
+                                       format))
+            return true;
+        DebugLog::log("[face-bc] compressed upload failed; falling back to RGBA");
+    }
+    if (image.rgba.empty())
+        return false;
+    return texture.loadFromPixels(gpu, ren, image.rgba.data(),
+                                  image.width, image.height);
+}
+
+} // namespace
+
 void WiiUMenuApp::ensureRecentWidgetAssets(std::uint64_t titleId) {
     if (titleId == 0 || m_recentWidgetAssetTitleId == titleId) return;
     if (m_recentWidgetAssetDecode)
@@ -5383,17 +6185,21 @@ void WiiUMenuApp::ensureRecentWidgetAssets(std::uint64_t titleId) {
             std::error_code error;
             if (std::filesystem::is_regular_file(heroPath, error) &&
                 !state->cancelled.load()) {
-                state->hero = steamgriddb::artwork::decode(heroPath, 640, 360, true);
+                fillDecodedFace(state->hero, state->heroCompressed, heroPath,
+                                640, 360, true, 0.5f, 0.5f, 1.f, titleId, "hero");
             }
             error.clear();
             if (std::filesystem::is_regular_file(logoPath, error) &&
                 !state->cancelled.load()) {
-                state->logo = steamgriddb::artwork::decode(logoPath, 384, 192, false);
+                fillDecodedFace(state->logo, state->logoCompressed, logoPath,
+                                384, 192, false, 0.5f, 0.5f, 1.f, titleId, "logo");
             }
             if (!state->cancelled.load()) {
                 const auto iconData = AppListLoader::loadIconData(titleId);
-                if (!state->cancelled.load())
-                    state->icon = IconStreamer::decodeIconData(iconData);
+                if (!state->cancelled.load()) {
+                    state->icon = IconStreamer::decodeIconDataCached(
+                        titleId, iconData, "icon");
+                }
             }
             state->elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now() - started).count();
@@ -5454,31 +6260,34 @@ void WiiUMenuApp::pollRecentWidgetAssets() {
     auto& decoded = *m_recentWidgetAssetReady;
     if (m_recentWidgetAssetUploadStage == 0) {
         auto texture = std::make_unique<nxui::Texture>();
-        if (!decoded.hero.rgba.empty() && texture->loadFromPixels(
-                app().gpu(), app().renderer(), decoded.hero.rgba.data(),
-                decoded.hero.width, decoded.hero.height))
+        if (artworkUploadBytes(decoded.hero, decoded.heroCompressed) > 0 &&
+            uploadArtworkFace(*texture, app().gpu(), app().renderer(),
+                              decoded.hero, decoded.heroCompressed))
             m_recentWidgetHero = std::move(texture);
         else
             m_recentWidgetHero.reset();
         decoded.hero.rgba.clear();
+        decoded.heroCompressed.blocks.clear();
     } else if (m_recentWidgetAssetUploadStage == 1) {
         auto texture = std::make_unique<nxui::Texture>();
-        if (!decoded.logo.rgba.empty() && texture->loadFromPixels(
-                app().gpu(), app().renderer(), decoded.logo.rgba.data(),
-                decoded.logo.width, decoded.logo.height))
+        if (artworkUploadBytes(decoded.logo, decoded.logoCompressed) > 0 &&
+            uploadArtworkFace(*texture, app().gpu(), app().renderer(),
+                              decoded.logo, decoded.logoCompressed))
             m_recentWidgetLogo = std::move(texture);
         else
             m_recentWidgetLogo.reset();
         decoded.logo.rgba.clear();
+        decoded.logoCompressed.blocks.clear();
     } else if (m_recentWidgetAssetUploadStage == 2) {
         auto texture = std::make_unique<nxui::Texture>();
-        if (!decoded.icon.rgba.empty() && texture->loadFromPixels(
-                app().gpu(), app().renderer(), decoded.icon.rgba.data(),
-                decoded.icon.w, decoded.icon.h))
+        if (!decoded.icon.empty() &&
+            IconStreamer::uploadDecodedIcon(*texture, app().gpu(), app().renderer(),
+                                            decoded.icon))
             m_recentWidgetIcon = std::move(texture);
         else
             m_recentWidgetIcon.reset();
         decoded.icon.rgba.clear();
+        decoded.icon.blocks.clear();
     }
 
     m_recentWidgetLoadedTitleId = decoded.titleId;
@@ -5494,14 +6303,43 @@ void WiiUMenuApp::pollRecentWidgetAssets() {
 
 void WiiUMenuApp::ensureGameArtwork(std::uint64_t titleId, bool forceReload) {
     if (titleId == 0) return;
-    if (!forceReload && m_gameArtwork.count(titleId)) return;
+    const auto size = artworkFaceSize(titleId);
+    const bool wantWide = switchu::widgets::isLandscapeWideGameTile(size);
+    const bool wantTall = switchu::widgets::isTallPosterGameTile(size);
+    if (!forceReload && !wantWide && !wantTall)
+        return;
     const bool decoding = m_gameArtworkDecode && m_gameArtworkDecode->titleId == titleId;
     const bool ready = m_gameArtworkReady && m_gameArtworkReady->titleId == titleId;
     const bool queued =
         std::find(m_gameArtworkDecodeQueue.begin(), m_gameArtworkDecodeQueue.end(),
                   titleId) != m_gameArtworkDecodeQueue.end();
-    if (!forceReload && (decoding || ready || queued))
-        return;
+    if (!forceReload) {
+        const auto found = m_gameArtwork.find(titleId);
+        if (found != m_gameArtwork.end()) {
+            if ((wantWide && found->second.decodedWide)
+                || (wantTall && found->second.decodedTall))
+                return;
+        }
+        if (decoding
+            && m_gameArtworkDecode->wantWide == wantWide
+            && m_gameArtworkDecode->wantTall == wantTall)
+            return;
+        if (ready
+            && m_gameArtworkReady->wantWide == wantWide
+            && m_gameArtworkReady->wantTall == wantTall)
+            return;
+        if (queued && !(decoding || ready))
+            return;
+        if ((decoding
+             && (m_gameArtworkDecode->wantWide != wantWide
+                 || m_gameArtworkDecode->wantTall != wantTall))
+            || (ready
+                && (m_gameArtworkReady->wantWide != wantWide
+                    || m_gameArtworkReady->wantTall != wantTall)))
+            forceReload = true;
+        else if (decoding || ready || queued)
+            return;
+    }
     if (forceReload) {
         // A clear or apply can land while the previous face is still decoding.
         // Drop that result so the old file cannot upload after the SD change.
@@ -5525,11 +6363,35 @@ void WiiUMenuApp::startNextGameArtworkDecode() {
     if (m_gameArtworkFuture.valid() || m_gameArtworkDecode || m_gameArtworkReady ||
         m_gameArtworkDecodeQueue.empty())
         return;
-    const std::uint64_t titleId = m_gameArtworkDecodeQueue.front();
-    m_gameArtworkDecodeQueue.erase(m_gameArtworkDecodeQueue.begin());
+    // Visible-page faces jump the neighbour warm queue so a page turn after
+    // HOME is not stuck behind off-screen posters.
+    std::size_t pick = 0;
+    if (m_grid && m_appLayoutMode == AppLayoutMode::Grid) {
+        const int perPage = std::max(1, m_grid->iconsPerPage());
+        const int page = m_grid->currentPage();
+        const int begin = page * perPage;
+        const int end = std::min(m_model.count(), begin + perPage);
+        for (std::size_t q = 0; q < m_gameArtworkDecodeQueue.size(); ++q) {
+            const std::uint64_t queued = m_gameArtworkDecodeQueue[q];
+            bool visible = false;
+            for (int i = begin; i < end; ++i) {
+                if (m_model.at(i).titleId == queued) {
+                    visible = true;
+                    break;
+                }
+            }
+            if (visible) {
+                pick = q;
+                break;
+            }
+        }
+    }
+    const std::uint64_t titleId = m_gameArtworkDecodeQueue[pick];
+    m_gameArtworkDecodeQueue.erase(m_gameArtworkDecodeQueue.begin()
+                                   + static_cast<std::ptrdiff_t>(pick));
     auto state = std::make_shared<GameArtworkDecodeState>();
     state->titleId = titleId;
-    const auto size = gameGridSize(titleId, AppLayoutMode::Grid);
+    const auto size = artworkFaceSize(titleId);
     state->wantWide = switchu::widgets::isLandscapeWideGameTile(size);
     state->wantTall = switchu::widgets::isTallPosterGameTile(size);
     m_gameArtworkDecode = state;
@@ -5545,15 +6407,24 @@ void WiiUMenuApp::startNextGameArtworkDecode() {
             const auto face = steamgriddb::slots::resolveSlotFace(
                 titleId, size.columns, size.rows);
             if (!face.path.empty() && !state->cancelled.load()) {
-                auto decoded = steamgriddb::slots::decodeSlotFace(face);
-                if (wantWide) state->hero = std::move(decoded);
-                else state->poster = std::move(decoded);
+                const auto& p = face.presentation;
+                if (wantWide) {
+                    fillDecodedFace(state->hero, state->heroCompressed, face.path,
+                                    face.width, face.height, p.fill, p.focusX,
+                                    p.focusY, p.activeZoom(), titleId, "hero");
+                } else {
+                    fillDecodedFace(state->poster, state->posterCompressed, face.path,
+                                    face.width, face.height, p.fill, p.focusX,
+                                    p.focusY, p.activeZoom(), titleId, "poster");
+                }
             }
             // Grid-wide / override art is a complete card face — skip logo overlay.
-            if (wantWide && !face.complete && !state->hero.rgba.empty() &&
+            if (wantWide && !face.complete
+                && (!state->hero.rgba.empty() || !state->heroCompressed.blocks.empty()) &&
                 std::filesystem::is_regular_file(logoPath, error) &&
                 !state->cancelled.load()) {
-                state->logo = steamgriddb::artwork::decode(logoPath, 384, 192, false);
+                fillDecodedFace(state->logo, state->logoCompressed, logoPath,
+                                384, 192, false, 0.5f, 0.5f, 1.f, titleId, "logo");
             }
         }
         state->elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -5634,8 +6505,9 @@ void WiiUMenuApp::pollGameArtworkAssets() {
                 DebugLog::log(
                     "[game-artwork] decoded title=0x%016lX hero=%zu logo=%zu poster=%zu in %ldms",
                     static_cast<unsigned long>(decoded->titleId),
-                    decoded->hero.rgba.size(), decoded->logo.rgba.size(),
-                    decoded->poster.rgba.size(),
+                    artworkUploadBytes(decoded->hero, decoded->heroCompressed),
+                    artworkUploadBytes(decoded->logo, decoded->logoCompressed),
+                    artworkUploadBytes(decoded->poster, decoded->posterCompressed),
                     static_cast<long>(decoded->elapsedMs));
                 m_gameArtworkReady = std::move(decoded);
                 m_gameArtworkUploadTextures = {};
@@ -5658,6 +6530,59 @@ void WiiUMenuApp::pollGameArtworkAssets() {
     }
     if (m_recentWidgetAssetReady)
         return;
+    // Decode can finish on a worker while the user is moving; keep the GPU
+    // upload off those frames so D-pad repeats stay on vsync. Layout morph /
+    // post-toggle settle still uploads: holding there left grid cards empty
+    // after every return from single-row.
+    const bool readyOnVisiblePage = [&]() {
+        if (!m_grid || !m_gameArtworkReady
+            || m_appLayoutMode != AppLayoutMode::Grid)
+            return false;
+        const int perPage = std::max(1, m_grid->iconsPerPage());
+        const int page = m_grid->currentPage();
+        const int begin = page * perPage;
+        const int end = std::min(m_model.count(), begin + perPage);
+        for (int i = begin; i < end; ++i) {
+            if (m_model.at(i).titleId == m_gameArtworkReady->titleId)
+                return true;
+        }
+        return false;
+    }();
+    bool visibleFacePending = readyOnVisiblePage;
+    if (!visibleFacePending && m_grid && m_appLayoutMode == AppLayoutMode::Grid) {
+        const int perPage = std::max(1, m_grid->iconsPerPage());
+        const int page = m_grid->currentPage();
+        const int begin = page * perPage;
+        const int end = std::min(m_model.count(), begin + perPage);
+        auto titleVisible = [&](std::uint64_t titleId) {
+            if (titleId == 0)
+                return false;
+            for (int i = begin; i < end; ++i) {
+                if (m_model.at(i).titleId == titleId)
+                    return true;
+            }
+            return false;
+        };
+        visibleFacePending =
+            (m_gameArtworkDecode && titleVisible(m_gameArtworkDecode->titleId))
+            || (m_gameArtworkReady && titleVisible(m_gameArtworkReady->titleId));
+        if (!visibleFacePending) {
+            for (const std::uint64_t queued : m_gameArtworkDecodeQueue) {
+                if (titleVisible(queued)) {
+                    visibleFacePending = true;
+                    break;
+                }
+            }
+        }
+    }
+    // Hold still keeps neighbour uploads off D-pad frames. A visible card
+    // waiting on art must not sit empty until the browse hold expires.
+    if (holdHomeBrowseHeavyWork()
+        && !visibleFacePending
+        && m_layoutTransition.kind == LayoutTransitionKind::Idle
+        && !m_pendingNeighborArtBurst
+        && !(m_grid && m_grid->isLayoutMorphing()))
+        return;
 
     auto& decoded = *m_gameArtworkReady;
     constexpr std::uint64_t kTextImageReserve = 4u * 1024u * 1024u;
@@ -5665,51 +6590,63 @@ void WiiUMenuApp::pollGameArtworkAssets() {
     // avoids two empty frames where a 1×2 / 1×3 card stayed blank.
     if (decoded.wantTall && !decoded.wantWide && m_gameArtworkUploadStage == 0) {
         auto texture = std::make_unique<nxui::Texture>();
-        if (!decoded.poster.rgba.empty() &&
+        const std::size_t posterBytes =
+            artworkUploadBytes(decoded.poster, decoded.posterCompressed);
+        if (posterBytes > 0 &&
             app().gpu().imageMemoryAvailable() >
-                kTextImageReserve + decoded.poster.rgba.size() &&
-            texture->loadFromPixels(
-                app().gpu(), app().renderer(), decoded.poster.rgba.data(),
-                decoded.poster.width, decoded.poster.height))
+                kTextImageReserve + posterBytes &&
+            uploadArtworkFace(*texture, app().gpu(), app().renderer(),
+                              decoded.poster, decoded.posterCompressed))
             m_gameArtworkUploadTextures.poster = std::move(texture);
         decoded.poster.rgba.clear();
+        decoded.posterCompressed.blocks.clear();
         decoded.hero.rgba.clear();
+        decoded.heroCompressed.blocks.clear();
         decoded.logo.rgba.clear();
+        decoded.logoCompressed.blocks.clear();
         m_gameArtworkUploadStage = 2;
     } else if (m_gameArtworkUploadStage == 0) {
         auto texture = std::make_unique<nxui::Texture>();
-        if (!decoded.hero.rgba.empty() &&
+        const std::size_t heroBytes =
+            artworkUploadBytes(decoded.hero, decoded.heroCompressed);
+        if (heroBytes > 0 &&
             app().gpu().imageMemoryAvailable() >
-                kTextImageReserve + decoded.hero.rgba.size() &&
-            texture->loadFromPixels(
-                app().gpu(), app().renderer(), decoded.hero.rgba.data(),
-                decoded.hero.width, decoded.hero.height))
+                kTextImageReserve + heroBytes &&
+            uploadArtworkFace(*texture, app().gpu(), app().renderer(),
+                              decoded.hero, decoded.heroCompressed))
             m_gameArtworkUploadTextures.hero = std::move(texture);
         decoded.hero.rgba.clear();
+        decoded.heroCompressed.blocks.clear();
     } else if (m_gameArtworkUploadStage == 1) {
         auto texture = std::make_unique<nxui::Texture>();
-        if (!decoded.logo.rgba.empty() &&
+        const std::size_t logoBytes =
+            artworkUploadBytes(decoded.logo, decoded.logoCompressed);
+        if (logoBytes > 0 &&
             app().gpu().imageMemoryAvailable() >
-                kTextImageReserve + decoded.logo.rgba.size() &&
-            texture->loadFromPixels(
-                app().gpu(), app().renderer(), decoded.logo.rgba.data(),
-                decoded.logo.width, decoded.logo.height))
+                kTextImageReserve + logoBytes &&
+            uploadArtworkFace(*texture, app().gpu(), app().renderer(),
+                              decoded.logo, decoded.logoCompressed))
             m_gameArtworkUploadTextures.logo = std::move(texture);
         decoded.logo.rgba.clear();
+        decoded.logoCompressed.blocks.clear();
     } else {
         auto texture = std::make_unique<nxui::Texture>();
-        if (!decoded.poster.rgba.empty() &&
+        const std::size_t posterBytes =
+            artworkUploadBytes(decoded.poster, decoded.posterCompressed);
+        if (posterBytes > 0 &&
             app().gpu().imageMemoryAvailable() >
-                kTextImageReserve + decoded.poster.rgba.size() &&
-            texture->loadFromPixels(
-                app().gpu(), app().renderer(), decoded.poster.rgba.data(),
-                decoded.poster.width, decoded.poster.height))
+                kTextImageReserve + posterBytes &&
+            uploadArtworkFace(*texture, app().gpu(), app().renderer(),
+                              decoded.poster, decoded.posterCompressed))
             m_gameArtworkUploadTextures.poster = std::move(texture);
         decoded.poster.rgba.clear();
+        decoded.posterCompressed.blocks.clear();
     }
     ++m_gameArtworkUploadStage;
     if (m_gameArtworkUploadStage >= 3) {
         const std::uint64_t titleId = decoded.titleId;
+        m_gameArtworkUploadTextures.decodedWide = decoded.wantWide;
+        m_gameArtworkUploadTextures.decodedTall = decoded.wantTall;
         m_gameArtwork[titleId] = std::move(m_gameArtworkUploadTextures);
         m_gameArtworkReady.reset();
         m_gameArtworkUploadStage = 0;
@@ -5742,6 +6679,17 @@ bool WiiUMenuApp::canPlaceWidget(int targetSlot,
             switchu::widgets::widgetTitleId(ignoringWidgetId));
 }
 
+switchu::widgets::WidgetSize WiiUMenuApp::layoutStorageSpan(
+    std::uint64_t titleId) const {
+    if (titleId == 0)
+        return {1, 1};
+    const std::uint32_t widgetId = switchu::widgets::widgetIdFromTitleId(titleId);
+    if (const auto* widget = widgetId != 0 ? m_widgetStore.find(widgetId) : nullptr)
+        return switchu::widgets::validatedSize(
+            widget->type, widget->size, AppLayoutMode::Grid);
+    return gameGridSize(titleId, AppLayoutMode::Grid);
+}
+
 switchu::widgets::WidgetSize WiiUMenuApp::layoutSlotSpan(
     std::uint64_t titleId) const {
     if (titleId == 0)
@@ -5756,6 +6704,14 @@ switchu::widgets::WidgetSize WiiUMenuApp::layoutSlotSpan(
             widget->type, widget->size, AppLayoutMode::Grid, cols, rows);
     return switchu::widgets::demoteGameTileToFit(
         gameGridSize(titleId, AppLayoutMode::Grid), cols, rows);
+}
+
+switchu::widgets::WidgetSize WiiUMenuApp::artworkFaceSize(std::uint64_t titleId) const {
+    if (titleId == 0 || m_appLayoutMode != AppLayoutMode::Grid)
+        return {1, 1};
+    // layoutSlotSpan already demotes the saved 2×2 / 2×3 preference to the
+    // live grid, and it updates as soon as Columns/Rows or Tile Size change.
+    return layoutSlotSpan(titleId);
 }
 
 int WiiUMenuApp::layoutSpanAnchorFor(int cell) const {
@@ -5933,7 +6889,8 @@ void WiiUMenuApp::normalizeWidgetPlacements() {
         (m_homeLayout.isPortrait() && m_config.separatePortraitLayout)
             ? m_portraitLayoutSlots
             : m_layoutSlots;
-    if (slots.empty()) return;
+    if (slots.empty())
+        return;
 
     // Landscape canonical layout always normalizes against Interface dims so a
     // portrait session cannot rewrite it. Separate portrait uses active dims.
@@ -5943,80 +6900,44 @@ void WiiUMenuApp::normalizeWidgetPlacements() {
         ? activeGridRows() : landscapeGridRows();
     const int perPage = std::max(1, columns * rows);
 
-    struct Placement {
-        std::uint64_t titleId = 0;
-        int anchor = -1;
-        switchu::widgets::WidgetSize size;
-    };
-    std::vector<Placement> placements;
-    for (int index = 0; index < static_cast<int>(slots.size()); ++index) {
-        const std::uint64_t titleId = slots[static_cast<std::size_t>(index)];
-        const auto* widget = m_widgetStore.find(
-            switchu::widgets::widgetIdFromTitleId(titleId));
-        switchu::widgets::WidgetSize size{1, 1};
-        if (widget) {
-            const auto sizes = switchu::widgets::supportedSizes(
-                widget->type, AppLayoutMode::Grid);
-            if (sizes.empty()) continue;
-            size = switchu::widgets::demoteWidgetTileToFit(
-                widget->type, widget->size, AppLayoutMode::Grid, columns, rows);
-        } else {
-            const bool isGame = std::any_of(m_allApps.begin(), m_allApps.end(),
-                [titleId](const AppEntry& app) { return app.titleId == titleId; });
-            const bool isFolder = isFolderTitleId(titleId);
-            if (!isGame && !isFolder) continue;
-            size = switchu::widgets::demoteGameTileToFit(
-                gameGridSize(titleId, AppLayoutMode::Grid), columns, rows);
-        }
-        if (size.columns > 1 || size.rows > 1)
-            placements.push_back({titleId, index, size});
-    }
-    if (placements.empty()) return;
-
-    // Re-seat every anchor in its current order. Searching from slot 0 for the
-    // first fit moved a multi-cell tile to the front after a single-row reorder
-    // parked it where the span no longer fit.
-    struct Anchor {
-        std::uint64_t titleId = 0;
-        int slot = -1;
-        switchu::widgets::WidgetSize size{1, 1};
-    };
-    std::vector<Anchor> anchors;
-    for (int index = 0; index < static_cast<int>(slots.size()); ++index) {
-        const std::uint64_t titleId = slots[static_cast<std::size_t>(index)];
-        if (titleId == 0) continue;
-        const auto* widget = m_widgetStore.find(
-            switchu::widgets::widgetIdFromTitleId(titleId));
-        switchu::widgets::WidgetSize size{1, 1};
-        if (widget) {
-            const auto sizes = switchu::widgets::supportedSizes(
-                widget->type, AppLayoutMode::Grid);
-            if (sizes.empty()) continue;
-            size = switchu::widgets::demoteWidgetTileToFit(
-                widget->type, widget->size, AppLayoutMode::Grid, columns, rows);
-        } else {
-            const bool isGame = std::any_of(m_allApps.begin(), m_allApps.end(),
-                [titleId](const AppEntry& app) { return app.titleId == titleId; });
-            const bool isFolder = isFolderTitleId(titleId);
-            if (!isGame && !isFolder) continue;
-            size = switchu::widgets::demoteGameTileToFit(
-                gameGridSize(titleId, AppLayoutMode::Grid), columns, rows);
-        }
-        anchors.push_back({titleId, index, size});
-        slots[static_cast<std::size_t>(index)] = 0;
-    }
-
-    std::vector<bool> reserved(slots.size(), false);
-    // Anchors we did not take (unsupported widgets, unknown ids) stay put.
-    for (int index = 0; index < static_cast<int>(slots.size()); ++index) {
-        if (slots[static_cast<std::size_t>(index)] != 0)
-            reserved[static_cast<std::size_t>(index)] = true;
-    }
-    std::vector<bool> occupied(slots.size(), false);
-
-    auto fits = [&](int anchor, switchu::widgets::WidgetSize size) {
-        if (anchor < 0 || anchor >= static_cast<int>(slots.size()))
+    auto knownLayoutTitle = [&](std::uint64_t titleId) {
+        if (titleId == 0)
             return false;
+        if (switchu::widgets::widgetIdFromTitleId(titleId) != 0) {
+            const auto* widget = m_widgetStore.find(
+                switchu::widgets::widgetIdFromTitleId(titleId));
+            return widget && !switchu::widgets::supportedSizes(
+                widget->type, AppLayoutMode::Grid).empty();
+        }
+        if (isFolderTitleId(titleId))
+            return true;
+        return std::any_of(m_allApps.begin(), m_allApps.end(),
+            [titleId](const AppEntry& app) { return app.titleId == titleId; });
+    };
+
+    auto demotionChain = [&](std::uint64_t titleId) {
+        const auto preferred = layoutStorageSpan(titleId);
+        if (const auto* widget = m_widgetStore.find(
+                switchu::widgets::widgetIdFromTitleId(titleId))) {
+            std::vector<switchu::widgets::WidgetSize> chain{preferred};
+            if (preferred.columns > columns || preferred.rows > rows) {
+                const auto demoted = switchu::widgets::demoteWidgetTileToFit(
+                    widget->type, widget->size, AppLayoutMode::Grid, columns, rows);
+                if (!(chain.back() == demoted))
+                    chain.push_back(demoted);
+            }
+            return chain;
+        }
+        return switchu::widgets::gameTileDemotionChain(preferred);
+    };
+
+    auto footprintFits = [&](int anchor, switchu::widgets::WidgetSize size,
+                             std::uint64_t owner,
+                             const std::vector<std::uint64_t>& view) {
+        if (anchor < 0 || anchor >= static_cast<int>(view.size()))
+            return false;
+        size.columns = std::max(1, size.columns);
+        size.rows = std::max(1, size.rows);
         const int local = anchor % perPage;
         const int column = local % columns;
         const int row = local / columns;
@@ -6025,46 +6946,91 @@ void WiiUMenuApp::normalizeWidgetPlacements() {
         for (int dy = 0; dy < size.rows; ++dy) {
             for (int dx = 0; dx < size.columns; ++dx) {
                 const int cell = anchor + dy * columns + dx;
-                if (cell >= static_cast<int>(reserved.size()) ||
-                    reserved[static_cast<std::size_t>(cell)] ||
-                    occupied[static_cast<std::size_t>(cell)])
+                if (cell >= static_cast<int>(view.size()))
+                    return false;
+                const std::uint64_t occupant = view[static_cast<std::size_t>(cell)];
+                if (occupant != 0 && occupant != owner)
                     return false;
             }
         }
         return true;
     };
-    auto occupy = [&](int anchor, switchu::widgets::WidgetSize size) {
-        for (int dy = 0; dy < size.rows; ++dy)
-            for (int dx = 0; dx < size.columns; ++dx)
-                occupied[static_cast<std::size_t>(anchor + dy * columns + dx)] = true;
+
+    auto pickPlacementAt = [&](int anchor, std::uint64_t titleId,
+                               const std::vector<std::uint64_t>& view,
+                               switchu::widgets::WidgetSize& outSize) {
+        for (const auto candidate : demotionChain(titleId)) {
+            if (candidate.columns > columns || candidate.rows > rows)
+                continue;
+            if (footprintFits(anchor, candidate, titleId, view)) {
+                outSize = candidate;
+                return anchor;
+            }
+        }
+        return -1;
     };
 
-    int floorSlot = 0;
-    for (const auto& anchor : anchors) {
-        int target = std::max(anchor.slot, floorSlot);
-        auto findFit = [&](int begin) {
-            for (int candidate = begin;
-                 candidate < static_cast<int>(slots.size()); ++candidate) {
-                if (fits(candidate, anchor.size))
-                    return candidate;
+    std::unordered_set<std::uint64_t> seen;
+    struct MultiAnchor {
+        int slot = -1;
+        std::uint64_t titleId = 0;
+    };
+    std::vector<MultiAnchor> multi;
+    seen.reserve(slots.size());
+    for (int index = 0; index < static_cast<int>(slots.size()); ++index) {
+        const std::uint64_t titleId = slots[static_cast<std::size_t>(index)];
+        if (titleId == 0 || seen.count(titleId) || !knownLayoutTitle(titleId))
+            continue;
+        seen.insert(titleId);
+        const auto preferred = layoutStorageSpan(titleId);
+        if (preferred.columns <= 1 && preferred.rows <= 1)
+            continue;
+        multi.push_back({index, titleId});
+    }
+    if (multi.empty())
+        return;
+
+    struct Relocate {
+        int slot = -1;
+        std::uint64_t titleId = 0;
+    };
+    std::vector<Relocate> relocate;
+    for (const auto& entry : multi) {
+        switchu::widgets::WidgetSize placed{};
+        if (pickPlacementAt(entry.slot, entry.titleId, slots, placed) >= 0)
+            continue;
+        relocate.push_back({entry.slot, entry.titleId});
+    }
+    if (relocate.empty())
+        return;
+
+    for (const auto& entry : relocate) {
+        for (auto& slotTid : slots) {
+            if (slotTid == entry.titleId)
+                slotTid = 0;
+        }
+    }
+
+    for (const auto& entry : relocate) {
+        switchu::widgets::WidgetSize placed{};
+        int target = pickPlacementAt(entry.slot, entry.titleId, slots, placed);
+        if (target < 0) {
+            for (int candidate = entry.slot;
+                 candidate < static_cast<int>(slots.size()) && target < 0; ++candidate) {
+                target = pickPlacementAt(candidate, entry.titleId, slots, placed);
             }
-            return -1;
-        };
-        if (target >= static_cast<int>(slots.size()) || !fits(target, anchor.size))
-            target = findFit(target);
+        }
         while (target < 0) {
             const std::size_t oldSize = slots.size();
             slots.resize(oldSize + static_cast<std::size_t>(perPage), 0);
-            reserved.resize(slots.size(), false);
-            occupied.resize(slots.size(), false);
-            target = findFit(static_cast<int>(oldSize));
+            target = pickPlacementAt(static_cast<int>(oldSize), entry.titleId, slots, placed);
         }
-        slots[static_cast<std::size_t>(target)] = anchor.titleId;
-        reserved[static_cast<std::size_t>(target)] = true;
-        occupy(target, anchor.size);
-        if (target != anchor.slot)
+        slots[static_cast<std::size_t>(target)] = entry.titleId;
+        if (target != entry.slot)
             m_layoutDirty = true;
-        floorSlot = target + 1;
+        DebugLog::log("[layout] relocated multi-cell title %016llX slot %d -> %d",
+                      static_cast<unsigned long long>(entry.titleId), entry.slot,
+                      target);
     }
 }
 
@@ -6175,7 +7141,9 @@ void WiiUMenuApp::syncWidgetPageAssets() {
         const int rows = icon->gridSpanRows();
         // Prefer layout size over the icon's live span so a one-frame 1×1
         // during Tile Size / reflow does not drop resident wide/tall faces.
-        const auto layoutSize = gameGridSize(icon->titleId(), AppLayoutMode::Grid);
+        const auto layoutSize = m_openFolderId != 0
+            ? switchu::widgets::WidgetSize{1, 1}
+            : gameGridSize(icon->titleId(), AppLayoutMode::Grid);
         const bool wantsFace =
             switchu::widgets::isLandscapeWideGameTile(cols, rows)
             || switchu::widgets::isTallPosterGameTile(cols, rows)
@@ -6193,6 +7161,13 @@ void WiiUMenuApp::syncWidgetPageAssets() {
         }
         if (icon == m_editSourceIcon)
             retainedGameArtwork.insert(icon->titleId());
+    }
+    // Folder open swaps the grid onto folder members, but HOME tall/wide faces
+    // stay parked for close. Dropping them here blanked the root grid until
+    // each poster/hero decoded again.
+    for (const auto& parked : m_parkedHomeIcons) {
+        if (parked.second)
+            retainedGameArtwork.insert(parked.first);
     }
     // Single-row spans are 1x1, so the loop above would drop every tall/wide
     // face. setAppLayoutMode also flips m_appLayoutMode to Grid *before* the
@@ -6212,9 +7187,15 @@ void WiiUMenuApp::syncWidgetPageAssets() {
         if (auto* cur = m_grid->focusManager().current();
             cur && cur->tag() == "glossy_icon")
             focusTid = static_cast<GlossyIcon*>(cur)->titleId();
+        // Single-row unbinds tall/wide faces, but the GPU textures can stay.
+        // Releasing them here made every return to grid re-decode the same
+        // cards; the browse hold then delayed those uploads so tiles stayed
+        // empty across revisits. Icons already drop the pointers below.
+        for (const auto& entry : m_gameArtwork)
+            retainedGameArtwork.insert(entry.first);
     }
-    if (focusTid != 0) {
-        const auto size = gameGridSize(focusTid, AppLayoutMode::Grid);
+    if (focusTid != 0 && m_openFolderId == 0) {
+        const auto size = artworkFaceSize(focusTid);
         if (switchu::widgets::isLandscapeWideGameTile(size)
             || switchu::widgets::isTallPosterGameTile(size)) {
             retainedGameArtwork.insert(focusTid);
@@ -6264,6 +7245,14 @@ void WiiUMenuApp::syncWidgetPageAssets() {
                     icon->setTallGamePoster(nullptr);
                 }
             }
+            for (auto& parked : m_parkedHomeIcons) {
+                if (parked.second && std::find(releaseGameArtwork.begin(),
+                                               releaseGameArtwork.end(), parked.first) !=
+                                        releaseGameArtwork.end()) {
+                    parked.second->setWideGameTextures(nullptr, nullptr);
+                    parked.second->setTallGamePoster(nullptr);
+                }
+            }
             app().gpu().waitIdle();
             for (const std::uint64_t titleId : releaseGameArtwork)
                 m_gameArtwork.erase(titleId);
@@ -6297,6 +7286,9 @@ void WiiUMenuApp::syncWidgetPageAssets() {
                 continue;
             const auto artwork = m_gameArtwork.find(icon->titleId());
             if (artwork != m_gameArtwork.end()) {
+                if ((wide && !artwork->second.decodedWide)
+                    || (tall && !artwork->second.decodedTall))
+                    ensureGameArtwork(icon->titleId());
                 if (icon->entryKind() == GridEntryKind::Folder) {
                     const bool tileLikeNone =
                         icon->folderStyleIndex() == switchu::folders::kFolderStyleNone;
@@ -6370,6 +7362,9 @@ void WiiUMenuApp::syncWidgetPageAssets() {
                     ensureGameArtwork(icon->titleId());
                     continue;
                 }
+                if ((wide && !artwork->second.decodedWide)
+                    || (tall && !artwork->second.decodedTall))
+                    ensureGameArtwork(icon->titleId());
                 if (icon->entryKind() == GridEntryKind::Folder) {
                     const bool tileLikeNone =
                         icon->folderStyleIndex() == switchu::folders::kFolderStyleNone;
@@ -6749,13 +7744,60 @@ void WiiUMenuApp::renameFolder(std::uint32_t folderId) {
             if (!saveFoldersOrReport("rename")) return;
             if (m_openFolderId == folderId && m_folderHeaderLabel)
                 m_folderHeaderLabel->setText(name);
-            else
+            else {
                 applyDisplayModel(buildRootFolderModel(), folderTitleId(folderId), false);
+                if (switchu::siderail::holdsTitle(m_sideRail, folderTitleId(folderId))) {
+                    m_sidebar.setTitleLabel(folderTitleId(folderId), name);
+                    focusSideRailTitle(folderTitleId(folderId));
+                }
+            }
+            if (m_folderOptions && m_folderOptions->isActive()
+                && m_folderOptionsId == folderId)
+                m_folderOptions->setFolderName(name);
+        });
+}
+
+void WiiUMenuApp::renameTitle(std::uint64_t titleId) {
+    if (titleId == 0)
+        return;
+    const std::string catalog = catalogTitleFor(titleId);
+    const std::string current = displayTitleFor(titleId, catalog);
+    auto& i18n = nxui::I18n::instance();
+    requestTextEntry(i18n.tr("game.rename", "Rename"),
+        i18n.tr("game.rename_guide", "Rename software"), current, 64, false,
+        [this, titleId, catalog](const std::string& name) {
+            if (!m_titleNameStore.set(titleId, name, catalog))
+                return;
+            if (!m_titleNameStore.save()) {
+                m_titleNameStore.load();
+                DebugLog::log("[title-names] rename save failed");
+                return;
+            }
+            applyTitleDisplayName(titleId);
+            if (m_gameOptions && m_gameOptions->isActive()
+                && m_gameOptionsTitleId == titleId) {
+                const std::string shown = displayTitleFor(titleId, catalog);
+                m_gameOptions->setDisplayName(shown);
+            }
+            if (m_folderOptions && m_folderOptions->isActive()) {
+                const std::string shown = displayTitleFor(titleId, catalog);
+                for (auto& entry : m_folderOptions->softwareEntries()) {
+                    if (entry.titleId == titleId)
+                        entry.name = shown;
+                }
+                m_folderOptions->refreshSoftwareView();
+            }
+            m_audio.playSfx(Sfx::ConfirmPositive);
         });
 }
 
 void WiiUMenuApp::requestOpenFolder(std::uint32_t folderId, std::uint64_t focusTitleId) {
     if (!m_folderStore.find(folderId) || m_folderCaptureRequested) return;
+    // Folder open reuses the HOME grid and forces page 0. Closing a grid
+    // folder refocuses its tile; a rail pin has no HOME tile, so remember
+    // the page the user was actually on.
+    if (m_openFolderId == 0 && m_grid)
+        m_homePageBeforeFolder = m_grid->currentPage();
     m_requestedFolderId = folderId;
     m_folderOpenFocusTitleId = focusTitleId;
     m_folderCaptureRequested = true;
@@ -6822,6 +7864,38 @@ void WiiUMenuApp::snapCursorToFocus() {
     // leave-restore.
     m_snapHomeFocus = true;
     updateCursor();
+}
+
+bool WiiUMenuApp::touchPointerActive() {
+    const auto& input = app().input();
+    return input.touchDown() || input.isTouching() || input.touchUp();
+}
+
+void WiiUMenuApp::syncCursorMotionForInput() {
+    // Touch can jump focus anywhere on the panel. Slide looks right for
+    // D-pad/stick steps; teleport keeps the ring from flying across HOME
+    // or a settings list after a tap.
+    const bool instant = touchPointerActive()
+        || m_forceCursorTeleport
+        || m_config.cursorMotionMode == 1;
+    if (m_cursor)
+        m_cursor->setInstantMotion(instant);
+    if (m_dialog)
+        m_dialog->cursor().setInstantMotion(instant);
+    if (m_userSelect)
+        m_userSelect->cursor().setInstantMotion(instant);
+    if (m_settings)
+        m_settings->setInstantCursorMotion(instant);
+    if (m_themeShop)
+        m_themeShop->setInstantCursorMotion(instant);
+    if (m_gameOptions)
+        m_gameOptions->setInstantCursorMotion(instant);
+    if (m_folderOptions)
+        m_folderOptions->setInstantCursorMotion(instant);
+    if (m_quickSettings)
+        m_quickSettings->setInstantCursorMotion(instant);
+    if (m_autoThemeScreen)
+        m_autoThemeScreen->setInstantCursorMotion(instant);
 }
 
 nxui::Rect WiiUMenuApp::folderTileRect(std::uint32_t folderId) const {
@@ -7085,6 +8159,13 @@ bool WiiUMenuApp::preferPosterForMode(AppLayoutMode mode) const {
         && m_config.steamGridDbShowPosterInDynamicLine;
 }
 
+bool WiiUMenuApp::prepareFrameTapHeadroom(std::uint32_t needMb) {
+    if (needMb == 0)
+        needMb = 42u;
+    switchu::menu::tryShrinkHeapForFrameTapAggressive(needMb);
+    return frameTapHeadroomCoveredWithoutReclaim(needMb);
+}
+
 bool WiiUMenuApp::frameTapHeadroomCoveredWithoutReclaim(std::uint32_t needMb) const {
     // FT asks on every HOME return, viewer or not. When free memory already
     // covers the request, dropping every card and the hero only blanked HOME
@@ -7130,13 +8211,9 @@ bool WiiUMenuApp::frameTapArtSuppressed() const {
 }
 
 bool WiiUMenuApp::folderArtSuppressedByLite() const {
-    if (!m_frameTapLightActive)
-        return false;
-    // Frame Tap streaming needs the memory; user-selected Battery Saver still
-    // shows folder covers/peeks so albums are recognizable.
-    if (m_frameTapStatus.viewerConnected())
-        return true;
-    return !m_config.batterySaver;
+    if (m_config.batterySaver && !m_frameTapStatus.viewerConnected())
+        return m_ftHeadroomHoldActive && !m_ftRemountBrowseRestored;
+    return frameTapArtSuppressed();
 }
 
 void WiiUMenuApp::layoutPrefetchWindow(int& page, int& pageSize) const {
@@ -7196,11 +8273,23 @@ void WiiUMenuApp::beginLayoutArtPrefetch() {
     const bool hasPosterCrop = focusId != 0
         && SteamGridDbManager::hasPosterPresentation(focusId);
     std::error_code fitEc;
-    const std::string fitCache = (focusId != 0)
-        ? (SteamGridDbManager::posterPath(focusId) + ".fit320x480.rgba-cache")
-        : std::string();
-    const bool hasFitCache = !fitCache.empty()
-        && std::filesystem::is_regular_file(fitCache, fitEc);
+    // Streamer single-row posters are fit to 320x490. Older caches used 320x480.
+    std::string fitCache;
+    bool hasFitCache = false;
+    if (focusId != 0) {
+        const std::string poster = SteamGridDbManager::posterPath(focusId);
+        const std::string fit490 = poster + ".fit320x490.rgba-cache";
+        const std::string fit490Bc7 = poster + ".fit320x490.bc7-cache";
+        // Streamer posters are 320x490. A leftover 320x480 sidecar is not ready.
+        if (std::filesystem::is_regular_file(fit490Bc7, fitEc)) {
+            fitCache = fit490Bc7;
+            hasFitCache = true;
+        } else {
+            fitEc.clear();
+            fitCache = fit490;
+            hasFitCache = std::filesystem::is_regular_file(fit490, fitEc);
+        }
+    }
     auto morphSoon = [this]() { m_layoutTransition.commitNextFrame = true; };
 
     DebugLog::log("[layout-prefetch] begin focus=%016lX preferPoster=%d hasPoster=%d "
@@ -7223,8 +8312,8 @@ void WiiUMenuApp::beginLayoutArtPrefetch() {
 
     // Warm tall/wide game faces while waiting so grid never shows the
     // single-row poster texture as an interim card face.
-    if (!preferPoster && focusId != 0) {
-        const auto size = gameGridSize(focusId, AppLayoutMode::Grid);
+    if (!preferPoster && focusId != 0 && m_openFolderId == 0) {
+        const auto size = artworkFaceSize(focusId);
         const bool wantWide = switchu::widgets::isLandscapeWideGameTile(size);
         const bool wantTall = switchu::widgets::isTallPosterGameTile(size);
         if (wantWide || wantTall) {
@@ -7307,7 +8396,7 @@ void WiiUMenuApp::beginVisibleArtWait() {
     m_iconStreamer.startBurst(kLayoutArtPrefetchTimeout);
     int page = 0, pageSize = 1;
     layoutPrefetchWindow(page, pageSize);
-    m_iconStreamer.onPageChanged(page, pageSize, app().gpu(), app().renderer(),
+    streamerOnPageChanged(page, pageSize, app().gpu(), app().renderer(),
                                  m_grid->allIcons());
 }
 
@@ -7580,14 +8669,22 @@ void WiiUMenuApp::commitPendingLayoutVisuals() {
         std::chrono::steady_clock::now() - rebuildStarted).count();
     // Entering grid: bind tall/wide faces *before* the jpeg/icon shadow so the
     // first morph frame never cover-fits the single-row Poster into a 2x3 cell.
-    if (m_appLayoutMode == AppLayoutMode::Grid && focused != 0)
-        syncGameArtworkTextures(focused);
+    if (m_appLayoutMode == AppLayoutMode::Grid) {
+        for (const auto& icon : m_grid->allIcons()) {
+            if (icon && icon->titleId() != 0)
+                syncGameArtworkTextures(icon->titleId());
+        }
+    }
     // Attach the focused title's prefetched art; everything else streams in.
     m_iconStreamer.installShadowPrefetch(m_grid->allIcons());
     // Re-bind after shadow in case install stole the icon's m_tex pointer —
     // tall/wide draw paths still prefer the dedicated face.
-    if (m_appLayoutMode == AppLayoutMode::Grid && focused != 0)
-        syncGameArtworkTextures(focused);
+    if (m_appLayoutMode == AppLayoutMode::Grid) {
+        for (const auto& icon : m_grid->allIcons()) {
+            if (icon && icon->titleId() != 0)
+                syncGameArtworkTextures(icon->titleId());
+        }
+    }
     // Entering single-row: keep the tall 2x3 crop on the card through the morph
     // (Poster presentation is a separate crop — swapping now flashes).
     if (m_appLayoutMode == AppLayoutMode::DynamicLine) {
@@ -7653,9 +8750,9 @@ void WiiUMenuApp::updateLayoutTransition(float dt) {
         // so the morph does not paint single-row Poster into a 2x3 cell.
         bool gameArtReady = true;
         if (m_appLayoutMode == AppLayoutMode::Grid
+            && m_openFolderId == 0
             && m_layoutTransition.focusId != 0) {
-            const auto size = gameGridSize(m_layoutTransition.focusId,
-                                           AppLayoutMode::Grid);
+            const auto size = artworkFaceSize(m_layoutTransition.focusId);
             const bool wantWide = switchu::widgets::isLandscapeWideGameTile(size);
             const bool wantTall = switchu::widgets::isTallPosterGameTile(size);
             if (wantWide || wantTall) {
@@ -7687,7 +8784,7 @@ void WiiUMenuApp::updateLayoutTransition(float dt) {
 
     int page = 0, pageSize = 1;
     layoutPrefetchWindow(page, pageSize);
-    m_iconStreamer.onPageChanged(page, pageSize, app().gpu(), app().renderer(),
+    streamerOnPageChanged(page, pageSize, app().gpu(), app().renderer(),
                                  m_grid->allIcons());
     const bool ready = !m_iconStreamer.needsVisibleLoads(page, pageSize);
     const bool timedOut = m_layoutTransition.elapsed >= kLayoutArtPrefetchTimeout;
@@ -7806,7 +8903,7 @@ bool WiiUMenuApp::preferPosterIconData(std::uint64_t titleId) const {
     // Grid tall/wide tiles use dedicated game-artwork faces — never the
     // single-row Poster interim (cover-fits badly into wide cells).
     if (m_appLayoutMode == AppLayoutMode::Grid) {
-        const auto size = gameGridSize(titleId, AppLayoutMode::Grid);
+        const auto size = artworkFaceSize(titleId);
         if (switchu::widgets::isTallPosterGameTile(size)
             || switchu::widgets::isLandscapeWideGameTile(size))
             return false;
@@ -7860,8 +8957,9 @@ void WiiUMenuApp::syncSingleRowPosterPresentation(bool forceReloadIcons) {
     m_grid->invalidateLineLayout();
 
     if (artKindChanged || preferPoster != wasPoster) {
-        m_folderCoverCache.clear();
-        m_folderPeekBorrowed.clear();
+        if (m_openFolderId == 0)
+            m_folderCoverCache.clear();
+        // Keep borrow tracking until owned peeks replace the streamer aliases.
         m_folderPeekCompositeCache.clear();
         for (auto& pending : m_pendingFolderPeekComposites) {
             if (pending.state)
@@ -7949,10 +9047,10 @@ void WiiUMenuApp::syncSingleRowPosterPresentation(bool forceReloadIcons) {
         }
         if (artKindChanged) {
             m_iconStreamer.startBurst(0.85f);
-            m_iconStreamer.onPageChanged(page, pageSize, app().gpu(), app().renderer(),
+            streamerOnPageChanged(page, pageSize, app().gpu(), app().renderer(),
                                          m_grid->allIcons());
         } else {
-            m_iconStreamer.forceReload(page, pageSize, app().gpu(), app().renderer(),
+            streamerForceReload(page, pageSize, app().gpu(), app().renderer(),
                                        m_grid->allIcons());
         }
     }
@@ -7995,6 +9093,7 @@ void WiiUMenuApp::restoreHomeLayoutAfterFolder() {
 void WiiUMenuApp::openCapturedFolder() {
     const auto* folder = m_folderStore.find(m_requestedFolderId);
     if (!folder) return;
+    const bool fromHome = m_openFolderId == 0;
     m_openFolderId = m_requestedFolderId;
     m_requestedFolderId = 0;
     m_folderCaptureReady = false;
@@ -8045,6 +9144,31 @@ void WiiUMenuApp::openCapturedFolder() {
                 openFocus = titleId;
                 break;
             }
+        }
+    }
+    if (fromHome) {
+        m_parkedHomeIcons.clear();
+        if (m_grid) {
+            for (const auto& icon : m_grid->allIcons()) {
+                if (icon && icon->titleId() != 0)
+                    m_parkedHomeIcons[icon->titleId()] = icon;
+            }
+        }
+        m_iconStreamer.parkBoundTextures();
+    }
+    // Startup only warms HOME tiles. Probe folder members off the UI thread so
+    // a later focus move or view flip does not stat the SD card mid-frame.
+    if (m_config.steamGridDbEnabled) {
+        std::vector<std::uint64_t> ids;
+        ids.reserve(folder->titleIds.size());
+        for (const std::uint64_t id : folder->titleIds) {
+            if (id != 0)
+                ids.push_back(id);
+        }
+        if (!ids.empty()) {
+            (void)m_threadPool.submit([ids = std::move(ids)]() {
+                SteamGridDbManager::warmPosterPresence(ids);
+            });
         }
     }
     applyDisplayModel(buildOpenFolderModel(m_openFolderId), openFocus,
@@ -8467,29 +9591,52 @@ void WiiUMenuApp::closeFolder(bool preserveEditMode, bool animated) {
     m_audio.playSfx(Sfx::ModalHide);
 }
 
+bool WiiUMenuApp::holdHomeBrowseHeavyWork() {
+    if (leaveSplashActive() || m_deferredInitialAssetFrames > 0)
+        return false;
+    const bool recentBrowse = m_streamerIdleSec < 0.45f
+        || app().input().hasUserActivity();
+    const bool returnPace = m_returnPreloadPaceSec > 0.f
+        || m_deferBackdropPreloadSec > 0.f
+        || m_iconStreamer.softLandingActive();
+    // D-pad hold only raises hasUserActivity on the down edge, so also treat
+    // a quiet streamer window as "still browsing". After HOME return, keep
+    // the first interactive second cheap even if the user waits a beat.
+    if (returnPace)
+        return recentBrowse || m_streamerIdleSec < 1.0f;
+    return recentBrowse;
+}
+
 void WiiUMenuApp::paceShelfAfterOverlayClose() {
-    if (!preferSingleRowPosters() && !m_heavyAppExitReturn
-        && m_returnPreloadPaceSec <= 0.f)
+    const bool homeReturn = m_fastReturnRequested || m_heavyAppExitReturn;
+    if (!preferSingleRowPosters() && !homeReturn && m_returnPreloadPaceSec <= 0.f)
         return;
     // Same hitch class as HOME return: folder / keyboard / SGDB leave dump
     // focus onto the poster shelf and used to schedule streamer + hero
     // neighbour I/O together. Tight radius + deferred/paced preload first.
     // Heavy app-exit return: longer hold — title teardown still thrashing SD.
-    const float deferSec = m_heavyAppExitReturn ? 2.5f : 1.2f;
-    const float paceSec = m_heavyAppExitReturn ? 4.5f : 2.8f;
+    const float deferSec = heavyReturnPace() ? 2.5f : 1.2f;
+    const float paceSec = heavyReturnPace() ? 4.5f : 2.8f;
     m_deferBackdropPreloadSec = std::max(m_deferBackdropPreloadSec, deferSec);
     m_returnPreloadPaceSec = std::max(m_returnPreloadPaceSec, paceSec);
     m_frameTapStatus.probe(0.f, 0.f);
-    if (m_frameTapStatus.viewerConnected()) {
-        m_iconStreamer.startSoftLanding(2.0f, 2, 0.f, kFrameTapLightBrowseRadius);
-    } else if (m_heavyAppExitReturn) {
-        m_iconStreamer.startSoftLanding(4.0f, 1, 3.0f, 2);
-        DebugLog::log("[leave] heavy app-exit soft-land 4.0+3.0");
+    // Grid already streams ±1 page. Soft-land is for the poster shelf / FT cap.
+    if (preferSingleRowPosters() || heavyReturnPace()
+        || m_frameTapStatus.viewerConnected()) {
+        if (m_frameTapStatus.viewerConnected()) {
+            m_iconStreamer.startSoftLanding(2.0f, 2, 0.f, kFrameTapLightBrowseRadius);
+        } else if (heavyReturnPace()) {
+            m_iconStreamer.startSoftLanding(4.0f, 1, 3.0f, 2);
+            DebugLog::log("[leave] heavy return soft-land 4.0+3.0 lowMem=%d",
+                          m_lowMemoryHomeReturn ? 1 : 0);
+        } else {
+            m_iconStreamer.startSoftLanding(2.0f, 2, 1.75f, 3);
+        }
     } else {
-        m_iconStreamer.startSoftLanding(2.0f, 2, 1.75f, 3);
+        DebugLog::log("[leave] grid return pace=%.2f defer=%.2f", paceSec, deferSec);
     }
     if (m_steamGridDbBackdrop)
-        m_steamGridDbBackdrop->setPreloadMinInterval(m_heavyAppExitReturn ? 0.35f : 0.08f);
+        m_steamGridDbBackdrop->setPreloadMinInterval(heavyReturnPace() ? 0.35f : 0.08f);
 }
 
 void WiiUMenuApp::finishCloseFolder(std::uint32_t oldId, bool preserveEditMode) {
@@ -8516,7 +9663,27 @@ void WiiUMenuApp::finishCloseFolder(std::uint32_t oldId, bool preserveEditMode) 
     if (m_pageIndicator)
         m_pageIndicator->clearActiveColor();
     m_grid->setRect(homeGridRect());
-    applyDisplayModel(buildRootFolderModel(), folderTitleId(oldId), false, {}, true);
+    const std::uint64_t closedFolderTid = folderTitleId(oldId);
+    const bool closedFolderOnRail =
+        switchu::siderail::holdsTitle(m_sideRail, closedFolderTid);
+    applyDisplayModel(buildRootFolderModel(),
+                      closedFolderOnRail ? 0 : closedFolderTid, false, {}, true);
+    if (closedFolderOnRail) {
+        if (m_grid && m_appLayoutMode == AppLayoutMode::Grid) {
+            const int last = std::max(0, m_grid->totalPages() - 1);
+            m_grid->setPage(std::clamp(m_homePageBeforeFolder, 0, last));
+            for (GlossyIcon* icon : m_grid->pageIcons()) {
+                if (icon)
+                    icon->forceVisible();
+            }
+        }
+        focusSideRailTitle(closedFolderTid);
+    }
+    m_parkedHomeIcons.clear();
+    if (m_iconStreamer.hasParkedTextures()) {
+        app().gpu().waitIdle();
+        m_iconStreamer.clearParkedTextures();
+    }
     configureDynamicLineNavigation();
     syncPageIndicator();
     // Re-warm nearby folder faces after close. Grid peeks/covers can be
@@ -8551,7 +9718,7 @@ void WiiUMenuApp::finishCloseFolder(std::uint32_t oldId, bool preserveEditMode) 
     // Leaving a folder into single-row often has an empty texture pool for the
     // HOME row — hold the geometric loader until the focused neighbourhood is
     // streamed instead of flashing a blank carousel.
-    if (preferSingleRowPosters() && m_grid) {
+    if (m_grid) {
         int page = 0, pageSize = 1;
         layoutPrefetchWindow(page, pageSize);
         if (m_iconStreamer.needsVisibleLoads(page, pageSize))
@@ -8759,19 +9926,32 @@ void WiiUMenuApp::activateApplication(GlossyIcon* source, AppEntry* entry,
     }
 #endif
 
-    // Launch zoom must match the on-grid tile: 1x1 → icon, 2x3 → tall poster,
-    // 2x1/4x2 → landscape wide art. Never force a single-row poster onto other
-    // sizes (that made 1x1s zoom as 2:3 posters).
+    // Launch zoom must match the on-grid tile: 1x1 → icon, 2x3/1x2/1x3 → the
+    // live tall crop, 2x1/4x2 → landscape wide art. Only single-row posters
+    // remap to 2:3. Grid 1x2 and 1x3 are skinnier than 2:3; forcing that frame
+    // recrops the art and no longer matches the tile.
     const nxui::Rect frame = source->focusRect();
     const float radius = source->cornerRadius();
     const nxui::Color base = m_theme.panelBase;
     const nxui::Color border = m_theme.panelBorder;
-    const auto gridSize = gameGridSize(titleId, AppLayoutMode::Grid);
+    const auto gridSize = m_openFolderId != 0
+        ? switchu::widgets::WidgetSize{1, 1}
+        : gameGridSize(titleId, AppLayoutMode::Grid);
     const bool landscapeTile = m_appLayoutMode == AppLayoutMode::Grid
         && switchu::widgets::isLandscapeWideGameTile(gridSize);
     const bool tallGridTile = m_appLayoutMode == AppLayoutMode::Grid
         && switchu::widgets::isTallPosterGameTile(gridSize);
     const bool posterTile = source->usesPosterFrame() || tallGridTile;
+    // Grid tall tiles set posterFrame when they have face art. That flag must
+    // not remap 1x2 / 1x3 / 2x3 launches to a 2:3 single-row poster.
+    const bool preservePosterAspect =
+        preferSingleRowPosters() && source->usesPosterFrame();
+    const float tileScale = std::max(0.5f, source->scale());
+    const bool largeTile = source->gridSpanColumns() > 1
+        || source->gridSpanRows() > 1;
+    const float artInset = largeTile
+        ? std::max(8.f, 10.f * tileScale)
+        : (8.f * tileScale);
     const nxui::Texture* texture = source->texture();
     if (landscapeTile) {
         if (auto* wide = source->wideGameHero(); wide && wide->valid()) {
@@ -8779,11 +9959,14 @@ void WiiUMenuApp::activateApplication(GlossyIcon* source, AppEntry* entry,
         } else if (const auto face = steamgriddb::slots::resolveSlotFace(
                        titleId, gridSize.columns, gridSize.rows);
                    !face.path.empty()) {
-            auto decoded = steamgriddb::slots::decodeSlotFace(face);
-            if (!decoded.rgba.empty()
-                && m_launchPosterTex.loadFromPixels(
-                    app().gpu(), app().renderer(), decoded.rgba.data(),
-                    decoded.width, decoded.height))
+            steamgriddb::artwork::DecodedImage decoded;
+            steamgriddb::artwork::CompressedImage compressed;
+            const auto& p = face.presentation;
+            fillDecodedFace(decoded, compressed, face.path,
+                            face.width, face.height, p.fill, p.focusX,
+                            p.focusY, p.activeZoom(), titleId, "launch");
+            if (uploadArtworkFace(m_launchPosterTex, app().gpu(), app().renderer(),
+                                  decoded, compressed))
                 texture = &m_launchPosterTex;
         }
     } else if (posterTile) {
@@ -8802,20 +9985,50 @@ void WiiUMenuApp::activateApplication(GlossyIcon* source, AppEntry* entry,
                 face.width = 400;
                 face.height = 600;
             }
-            auto decoded = steamgriddb::slots::decodeSlotFace(face);
-            if (!decoded.rgba.empty()
-                && m_launchPosterTex.loadFromPixels(
-                    app().gpu(), app().renderer(), decoded.rgba.data(),
-                    decoded.width, decoded.height))
+            steamgriddb::artwork::DecodedImage decoded;
+            steamgriddb::artwork::CompressedImage compressed;
+            const auto& p = face.presentation;
+            fillDecodedFace(decoded, compressed, face.path,
+                            face.width, face.height, p.fill, p.focusX,
+                            p.focusY, p.activeZoom(), titleId, "launch");
+            if (uploadArtworkFace(m_launchPosterTex, app().gpu(), app().renderer(),
+                                  decoded, compressed))
                 texture = &m_launchPosterTex;
         }
     }
-    auto startLaunch = [this, frame, texture, radius, base, border, posterTile,
+    const bool expandLaunch = m_config.launchAnimationStyle == 1;
+    const nxui::Texture* parentTex = nullptr;
+    if (expandLaunch) {
+        std::string path;
+        // Stay on the art HOME is already showing. A 2x2 square face must not
+        // jump to poster/wide just because those files also exist.
+        if (preferSingleRowPosters() && SteamGridDbManager::hasPoster(titleId))
+            path = SteamGridDbManager::posterPath(titleId);
+        else
+            path = SteamGridDbManager::slotSourcePath(
+                titleId, gridSize.columns, gridSize.rows);
+        if (!path.empty()) {
+            if (consumeLaunchExpandPrefetch(titleId, path)) {
+                parentTex = &m_launchExpandTex;
+            } else {
+                steamgriddb::artwork::DecodedImage decoded;
+                steamgriddb::artwork::CompressedImage compressed;
+                fillFitFace(decoded, compressed, path, 720, 720, titleId, "launch-expand");
+                if (uploadArtworkFace(m_launchExpandTex, app().gpu(), app().renderer(),
+                                      decoded, compressed))
+                    parentTex = &m_launchExpandTex;
+            }
+        }
+    }
+    auto startLaunch = [this, frame, texture, radius, base, border,
+                        preservePosterAspect, artInset, expandLaunch, parentTex,
                         titleId, launchTitle](AccountUid uid) {
         scheduleLeaveCapture([this, frame, texture, radius, base, border,
-                              posterTile, titleId, launchTitle, uid]() {
+                              preservePosterAspect, artInset, expandLaunch, parentTex,
+                              titleId, launchTitle, uid]() {
             reclaimForFrameTapLaunch("launch");
             m_audio.playSfx(Sfx::LaunchGame);
+            m_launchAnim->setStyle(expandLaunch ? 1 : 0);
             m_launchAnim->start(frame, texture, radius, base, border, titleId, uid,
                 [this, launchTitle](std::uint64_t id, AccountUid selectedUid) {
                     m_config.noteOpened(id);
@@ -8825,7 +10038,7 @@ void WiiUMenuApp::activateApplication(GlossyIcon* source, AppEntry* entry,
                     m_widgetStore.save();
                     finishLeaveWrite();
                     m_launcher.launchApplication(id, selectedUid);
-                }, {}, posterTile);
+                }, {}, preservePosterAspect, artInset, parentTex);
         }, titleId);
     };
 
@@ -8916,11 +10129,14 @@ nxui::Texture* WiiUMenuApp::folderCoverTexture(std::uint64_t titleId,
             && pf->second->done.load(std::memory_order_acquire)) {
             const auto state = pf->second;
             m_folderCoverPrefetch.erase(pf);
-            if (state->pixels && state->w > 0 && state->h > 0) {
+            if ((state->pixels || !state->compressed.blocks.empty())
+                && state->w > 0 && state->h > 0) {
                 auto upTex = std::make_unique<nxui::Texture>();
-                if (upTex->loadFromPixels(app().gpu(), app().renderer(),
-                                          state->pixels, state->w, state->h)
-                    && upTex->valid()) {
+                const bool uploadedOk = steamgriddb::artwork::uploadFacePreferCompressed(
+                    *upTex, app().gpu(), app().renderer(),
+                    state->pixels, state->w, state->h, state->compressed,
+                    "folder", titleId);
+                if (uploadedOk && upTex->valid()) {
                     nxui::Texture* uploaded = upTex.get();
                     m_folderCoverCache[titleId] =
                         FolderCoverCacheEntry{std::move(upTex), preferPoster, false, {}};
@@ -8933,12 +10149,30 @@ nxui::Texture* WiiUMenuApp::folderCoverTexture(std::uint64_t titleId,
     }
 
     auto tex = std::make_unique<nxui::Texture>();
-    const auto data = AppListLoader::loadIconData(titleId, preferPoster);
-    // Posters are shown larger in single-row; decode sharper than grid icons.
-    const int maxSide = preferPoster ? 512 : 192;
-    if (data.empty() ||
-        !tex->loadFromMemory(app().gpu(), app().renderer(), data.data(), data.size(),
-                             maxSide) ||
+    steamgriddb::artwork::CompressedImage cached;
+    int cachedW = 0, cachedH = 0;
+    if (loadFolderCoverCompressed(titleId, preferPoster, cached, cachedW, cachedH)
+        && steamgriddb::artwork::uploadCompressedFace(
+               *tex, app().gpu(), app().renderer(), cached)
+        && tex->valid()) {
+        nxui::Texture* raw = tex.get();
+        m_folderCoverCache[titleId] =
+            FolderCoverCacheEntry{std::move(tex), preferPoster, false};
+        m_folderCoverPrefetch.erase(titleId);
+        return raw;
+    }
+    std::vector<std::uint8_t> rgba;
+    int w = 0, h = 0;
+    if (!decodeFolderCoverPixels(titleId, preferPoster, rgba, w, h)) {
+        m_folderCoverCache[titleId] =
+            FolderCoverCacheEntry{nullptr, preferPoster, true};
+        return nullptr;
+    }
+    auto compressed = steamgriddb::artwork::compressRgba(rgba.data(), w, h);
+    persistFolderCoverBc7(titleId, preferPoster, compressed);
+    if (!steamgriddb::artwork::uploadFacePreferCompressed(
+            *tex, app().gpu(), app().renderer(), rgba.data(), w, h, compressed,
+            "folder", titleId) ||
         !tex->valid()) {
         // Remember the miss with a short cooldown so the outward fill does not
         // re-stat/decode every frame, but transient SD failures recover.
@@ -8955,6 +10189,52 @@ nxui::Texture* WiiUMenuApp::folderCoverTexture(std::uint64_t titleId,
     // (the worker's reference frees the pixels when it finishes).
     m_folderCoverPrefetch.erase(titleId);
     return raw;
+}
+
+void WiiUMenuApp::refreshFolderOptionsHeaderIcon() {
+    if (!m_folderOptions)
+        return;
+
+    // Own the header face. Borrowing m_folderCoverCache left the preview
+    // pointing at a texture that cache clears/replaces could free.
+    app().gpu().waitIdle();
+#ifdef NXUI_BACKEND_DEKO3D
+    app().renderer().reclaimReleasedTextureSlotsAfterIdle();
+#endif
+    m_folderOptions->setCoverTexture(nullptr);
+    m_folderOptionsHeaderIcon.reset();
+    if (m_folderOptionsCoverTitleId == 0)
+        return;
+
+    auto texture = std::make_unique<nxui::Texture>();
+    steamgriddb::artwork::CompressedImage cached;
+    int cachedW = 0, cachedH = 0;
+    if (loadFolderCoverCompressed(m_folderOptionsCoverTitleId,
+                                  preferSingleRowPosters(), cached, cachedW, cachedH)
+        && steamgriddb::artwork::uploadCompressedFace(
+               *texture, app().gpu(), app().renderer(), cached)
+        && texture->valid()) {
+        m_folderOptionsHeaderIcon = std::move(texture);
+        m_folderOptions->setCoverTexture(m_folderOptionsHeaderIcon.get());
+        return;
+    }
+
+    std::vector<std::uint8_t> rgba;
+    int w = 0, h = 0;
+    if (!decodeFolderCoverPixels(m_folderOptionsCoverTitleId,
+                                 preferSingleRowPosters(), rgba, w, h)
+        || rgba.empty() || w <= 0 || h <= 0)
+        return;
+
+    auto compressed = steamgriddb::artwork::compressRgba(rgba.data(), w, h);
+    persistFolderCoverBc7(m_folderOptionsCoverTitleId, preferSingleRowPosters(), compressed);
+    if (!steamgriddb::artwork::uploadFacePreferCompressed(
+            *texture, app().gpu(), app().renderer(), rgba.data(), w, h, compressed,
+            "folder-options", m_folderOptionsCoverTitleId)
+        || !texture->valid())
+        return;
+    m_folderOptionsHeaderIcon = std::move(texture);
+    m_folderOptions->setCoverTexture(m_folderOptionsHeaderIcon.get());
 }
 
 void WiiUMenuApp::prefetchFolderCoverDecodes(int focus, int maxInFlight) {
@@ -9062,16 +10342,39 @@ void WiiUMenuApp::prefetchFolderCoverDecodes(int focus, int maxInFlight) {
         m_folderCoverPrefetch[titleId] = state;
         ++inFlight;
         m_threadPool.submit([state, titleId, poster]() {
-            const auto data = AppListLoader::loadIconData(titleId, poster);
-            if (!data.empty()) {
-                int w = 0, h = 0;
-                // Same size caps as the synchronous paths.
-                std::uint8_t* pixels = nxui::image::decodeMemory(
-                    data.data(), data.size(), poster ? 512 : 192, w, h);
+            steamgriddb::artwork::CompressedImage cached;
+            int cachedW = 0, cachedH = 0;
+            if (loadFolderCoverCompressed(titleId, poster, cached, cachedW, cachedH)) {
+                state->compressed = std::move(cached);
+                state->w = cachedW;
+                state->h = cachedH;
+                state->done.store(true, std::memory_order_release);
+                return;
+            }
+            std::vector<std::uint8_t> rgba;
+            int w = 0, h = 0;
+            if (decodeFolderCoverPixels(titleId, poster, rgba, w, h) && !rgba.empty()) {
+                const std::size_t bytes = rgba.size();
+                auto* pixels = static_cast<std::uint8_t*>(std::malloc(bytes));
                 if (pixels) {
+                    std::memcpy(pixels, rgba.data(), bytes);
                     state->pixels = pixels;
                     state->w = w;
                     state->h = h;
+                    state->compressed = steamgriddb::artwork::compressRgba(
+                        pixels, w, h);
+                    persistFolderCoverBc7(titleId, poster, state->compressed);
+                    if (!state->compressed.blocks.empty()) {
+                        DebugLog::log(
+                            "[face-bc] title=0x%016lX kind=folder format=%s %dx%d gpu=%dx%d rgba=%zu bc=%zu alpha=%d",
+                            static_cast<unsigned long>(titleId),
+                            state->compressed.format
+                                    == steamgriddb::artwork::BlockFormat::Bc1
+                                ? "bc1" : "bc7",
+                            w, h, state->compressed.gpuWidth, state->compressed.gpuHeight,
+                            bytes, state->compressed.blocks.size(),
+                            steamgriddb::artwork::rgbaHasTransparency(pixels, w, h) ? 1 : 0);
+                    }
                 }
             }
             state->done.store(true, std::memory_order_release);
@@ -9121,13 +10424,57 @@ nxui::Texture* WiiUMenuApp::folderPeekTexture(std::uint64_t titleId,
 
     auto tex = std::make_unique<nxui::Texture>();
     // Icons only — keep peeks cheap so multi-title stacks stay snappy.
-    const auto data = AppListLoader::loadIconData(titleId, false);
-    if (data.empty() ||
-        !tex->loadFromMemory(app().gpu(), app().renderer(), data.data(), data.size(),
-                             128) ||
-        !tex->valid()) {
-        return nullptr;
+    const std::string peekPath = folderCoverFilePath(titleId, false);
+    bool loaded = false;
+    if (!peekPath.empty()) {
+        auto cached = steamgriddb::artwork::loadCompressedFit(peekPath, 128, 128);
+        if (!cached.blocks.empty()) {
+            loaded = steamgriddb::artwork::uploadCompressedFace(
+                         *tex, app().gpu(), app().renderer(), cached)
+                && tex->valid();
+        }
+        if (!loaded) {
+            auto img = steamgriddb::artwork::decodeFit(peekPath, 128, 128, /*writeCache=*/false);
+            if (!img.rgba.empty()) {
+                auto compressed = steamgriddb::artwork::compressRgba(
+                    img.rgba.data(), img.width, img.height);
+                if (!compressed.blocks.empty())
+                    steamgriddb::artwork::persistCompressedFit(
+                        peekPath, 128, 128, compressed);
+                loaded = steamgriddb::artwork::uploadFacePreferCompressed(
+                             *tex, app().gpu(), app().renderer(),
+                             img.rgba.data(), img.width, img.height,
+                             compressed, "peek", titleId)
+                    && tex->valid();
+            }
+        }
     }
+    if (!loaded) {
+        const auto data = AppListLoader::loadIconData(titleId, false);
+        if (!data.empty()) {
+            auto compressed = loadCatalogFaceBc7(titleId, data, 128);
+            if (!compressed.blocks.empty()) {
+                loaded = steamgriddb::artwork::uploadCompressedFace(
+                             *tex, app().gpu(), app().renderer(), compressed)
+                    && tex->valid();
+            }
+            if (!loaded) {
+                int w = 0, h = 0;
+                if (std::uint8_t* pixels = nxui::image::decodeMemory(
+                        data.data(), data.size(), 128, w, h)) {
+                    compressed = steamgriddb::artwork::compressRgba(pixels, w, h);
+                    persistCatalogFaceBc7(titleId, data, 128, compressed);
+                    loaded = steamgriddb::artwork::uploadFacePreferCompressed(
+                                 *tex, app().gpu(), app().renderer(), pixels, w, h,
+                                 compressed, "peek", titleId)
+                        && tex->valid();
+                    std::free(pixels);
+                }
+            }
+        }
+    }
+    if (!loaded)
+        return nullptr;
     nxui::Texture* raw = tex.get();
     m_folderPeekCache[titleId] = std::move(tex);
     m_folderPeekBorrowed.erase(titleId);
@@ -9141,12 +10488,45 @@ int WiiUMenuApp::promoteBorrowedFolderPeeks(int maxPromotions) {
     auto it = m_folderPeekBorrowed.begin();
     while (it != m_folderPeekBorrowed.end() && promoted < maxPromotions) {
         const std::uint64_t titleId = *it;
-        it = m_folderPeekBorrowed.erase(it);
+        ++it;
         // Force an owned decode into m_folderPeekCache (no resident borrow).
+        // Keep the id tracked if decode fails so streamer recycle stays gated.
         if (folderPeekTexture(titleId, false))
             ++promoted;
     }
     return promoted;
+}
+
+bool WiiUMenuApp::streamerMayRecycleTextures() {
+    if (m_folderPeekBorrowed.empty())
+        return true;
+    promoteBorrowedFolderPeeks(8);
+    return m_folderPeekBorrowed.empty();
+}
+
+void WiiUMenuApp::streamerOnPageChanged(
+    int currentPage, int iconsPerPage, nxui::GpuDevice& gpu, nxui::Renderer& ren,
+    const std::vector<std::shared_ptr<GlossyIcon>>& allIcons) {
+    if (!streamerMayRecycleTextures())
+        return;
+    m_iconStreamer.onPageChanged(currentPage, iconsPerPage, gpu, ren, allIcons);
+}
+
+void WiiUMenuApp::streamerForceReload(
+    int currentPage, int iconsPerPage, nxui::GpuDevice& gpu, nxui::Renderer& ren,
+    const std::vector<std::shared_ptr<GlossyIcon>>& allIcons) {
+    if (!streamerMayRecycleTextures())
+        return;
+    m_iconStreamer.forceReload(currentPage, iconsPerPage, gpu, ren, allIcons);
+}
+
+void WiiUMenuApp::streamerReloadTitle(
+    std::uint64_t titleId, int currentPage, int iconsPerPage,
+    nxui::GpuDevice& gpu, nxui::Renderer& ren,
+    const std::vector<std::shared_ptr<GlossyIcon>>& allIcons) {
+    if (!streamerMayRecycleTextures())
+        return;
+    m_iconStreamer.reloadTitle(titleId, currentPage, iconsPerPage, gpu, ren, allIcons);
 }
 
 void WiiUMenuApp::ensureFolderCoverFillDoneSize() {
@@ -9319,6 +10699,13 @@ void WiiUMenuApp::refreshFolderPeekComposite(std::uint32_t folderId) {
             m_folderCoverFillDone[static_cast<std::size_t>(i)] = 0;
         applyFolderCoversToIcons(i, 0);
     }
+    const std::uint64_t pseudo = folderTitleId(folderId);
+    if (switchu::siderail::holdsTitle(m_sideRail, pseudo)) {
+        m_sideRailTitleIcons.erase(pseudo);
+        m_sideRailTitleContrastMasks.erase(pseudo);
+        m_sideRailTitleIconKeys.erase(pseudo);
+        syncSideRailTitleIcons();
+    }
 }
 
 void WiiUMenuApp::requestFolderPeekCompositeBake(std::uint32_t folderId) {
@@ -9346,15 +10733,28 @@ void WiiUMenuApp::requestFolderPeekCompositeBake(std::uint32_t folderId) {
         const auto started = std::chrono::steady_clock::now();
         // Prefer disk; bake only on miss.
         switchu::folders::peek_composite::BakedImage image;
-        if (!switchu::folders::peek_composite::load(state->folderSnapshot, image)) {
+        steamgriddb::artwork::CompressedImage cached;
+        if (switchu::folders::peek_composite::loadCompressed(state->folderSnapshot, cached)) {
+            state->compressed = std::move(cached);
+            image.width = state->compressed.width;
+            image.height = state->compressed.height;
+        } else if (!switchu::folders::peek_composite::load(state->folderSnapshot, image)) {
             image = switchu::folders::peek_composite::bake(state->folderSnapshot);
             if (!state->cancelled.load() && !image.rgba.empty())
                 switchu::folders::peek_composite::save(state->folderSnapshot, image);
         }
+        if (state->compressed.blocks.empty() && !image.rgba.empty()) {
+            state->compressed = steamgriddb::artwork::compressRgba(
+                image.rgba.data(), image.width, image.height);
+            if (!state->compressed.blocks.empty())
+                switchu::folders::peek_composite::saveCompressed(
+                    state->folderSnapshot, state->compressed);
+        }
         state->elapsedMs = static_cast<long>(
             std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now() - started).count());
-        if (state->cancelled.load() || image.rgba.empty()) {
+        if (state->cancelled.load()
+            || (image.rgba.empty() && state->compressed.blocks.empty())) {
             state->failed = true;
             return;
         }
@@ -9382,11 +10782,30 @@ nxui::Texture* WiiUMenuApp::folderPeekCompositeTexture(std::uint32_t folderId,
     }
 
     // Fast path: sync disk load + one GPU upload (no per-icon decode).
+    steamgriddb::artwork::CompressedImage cached;
+    if (switchu::folders::peek_composite::loadCompressed(*folder, cached)) {
+        auto tex = std::make_unique<nxui::Texture>();
+        if (steamgriddb::artwork::uploadCompressedFace(
+                *tex, app().gpu(), app().renderer(), cached)
+            && tex->valid()) {
+            nxui::Texture* raw = tex.get();
+            m_folderPeekCompositeCache[folderId] = std::move(tex);
+            DebugLog::log("[folder-peek] composite bc7 hit folder=%u %dx%d",
+                          folderId, cached.width, cached.height);
+            return raw;
+        }
+    }
     switchu::folders::peek_composite::BakedImage image;
     if (switchu::folders::peek_composite::load(*folder, image) && !image.rgba.empty()) {
         auto tex = std::make_unique<nxui::Texture>();
-        if (tex->loadFromPixels(app().gpu(), app().renderer(),
-                                image.rgba.data(), image.width, image.height)
+        auto compressed = steamgriddb::artwork::compressRgba(
+            image.rgba.data(), image.width, image.height);
+        if (!compressed.blocks.empty())
+            switchu::folders::peek_composite::saveCompressed(*folder, compressed);
+        if (steamgriddb::artwork::uploadFacePreferCompressed(
+                *tex, app().gpu(), app().renderer(),
+                image.rgba.data(), image.width, image.height,
+                compressed, "peek-mosaic", folderId)
             && tex->valid()) {
             nxui::Texture* raw = tex.get();
             m_folderPeekCompositeCache[folderId] = std::move(tex);
@@ -9422,14 +10841,19 @@ void WiiUMenuApp::pumpFolderPeekComposites() {
         const std::uint32_t folderId = state ? state->folderId : 0;
         m_folderPeekCompositeBakeQueued.erase(folderId);
         it = m_pendingFolderPeekComposites.erase(it);
-        if (!state || state->cancelled.load() || state->failed || state->image.rgba.empty())
+        if (!state || state->cancelled.load() || state->failed
+            || (state->image.rgba.empty() && state->compressed.blocks.empty()))
             continue;
 
         auto tex = std::make_unique<nxui::Texture>();
-        if (!tex->loadFromPixels(app().gpu(), app().renderer(),
-                                 state->image.rgba.data(),
-                                 state->image.width, state->image.height)
-            || !tex->valid())
+        const bool uploaded = !state->compressed.blocks.empty()
+            ? steamgriddb::artwork::uploadCompressedFace(
+                  *tex, app().gpu(), app().renderer(), state->compressed)
+            : steamgriddb::artwork::uploadRgbaBc7(
+                  *tex, app().gpu(), app().renderer(),
+                  state->image.rgba.data(),
+                  state->image.width, state->image.height, "peek-mosaic", folderId);
+        if (!uploaded || !tex->valid())
             continue;
         nxui::Texture* raw = tex.get();
         m_folderPeekCompositeCache[folderId] = std::move(tex);
@@ -9483,6 +10907,10 @@ int WiiUMenuApp::nextFolderCoverFillIndex(int focus) const {
 }
 
 void WiiUMenuApp::clearFolderCoversForFrameTapLight() {
+    const bool hadArt = !m_folderPeekCache.empty()
+        || !m_folderPeekCompositeCache.empty()
+        || !m_folderCoverCache.empty()
+        || !m_folderPeekBorrowed.empty();
     m_folderPeekCache.clear();
     m_folderPeekBorrowed.clear();
     m_folderPeekCompositeCache.clear();
@@ -9497,17 +10925,24 @@ void WiiUMenuApp::clearFolderCoversForFrameTapLight() {
             pending.state->cancelled.store(true);
     }
     m_pendingFolderPeekComposites.clear();
-    if (!m_grid)
+    if (!m_grid) {
+        if (hadArt)
+            DebugLog::log("[ft-light] folder covers suppressed (peeks/composites/covers)");
         return;
+    }
+    bool hadTiles = false;
     for (auto& icon : m_grid->allIcons()) {
         if (!icon)
             continue;
+        if (icon->folderPeekCount() > 0 || icon->folderCoverTexture())
+            hadTiles = true;
         icon->clearFolderPeeks();
         icon->setFolderPeekComposite(false);
         icon->setFolderCoverTexture(nullptr);
         icon->setFolderCoverIsPoster(false);
     }
-    DebugLog::log("[ft-light] folder covers suppressed (peeks/composites/covers)");
+    if (hadArt || hadTiles)
+        DebugLog::log("[ft-light] folder covers suppressed (peeks/composites/covers)");
 }
 
 void WiiUMenuApp::warmFolderPeeksAroundFocus(int radius) {
@@ -9538,7 +10973,7 @@ void WiiUMenuApp::warmFolderPeeksAroundFocus(int radius) {
 void WiiUMenuApp::warmFolderCoversOnCurrentPage(bool allowColdLoad) {
     if (!m_grid || folderArtSuppressedByLite())
         return;
-    if (m_grid->isLayoutMorphing() || leaveSplashActive())
+    if (m_grid->isLayoutMorphing())
         return;
 
     if (preferSingleRowPosters() && m_appLayoutMode == AppLayoutMode::DynamicLine) {
@@ -9999,6 +11434,17 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
                     markFolderCoverFilled(i);
                 continue;
             }
+            if (SteamGridDbManager::hasGridSquare(pseudo)
+                || SteamGridDbManager::hasIcon(pseudo)) {
+                icon->setFolderPeekComposite(false);
+                icon->clearFolderPeeks();
+                nxui::Texture* face = folderCoverTexture(pseudo, false, allowColdLoad);
+                icon->setFolderCoverTexture(face);
+                icon->setFolderCoverIsPoster(false);
+                if (face || allowColdLoad)
+                    markFolderCoverFilled(i);
+                continue;
+            }
             if (auto* composite = folderPeekCompositeTexture(folderId, allowColdLoad)) {
                 attachFolderPeekComposite(*icon, folderId, composite);
                 markFolderCoverFilled(i);
@@ -10026,21 +11472,48 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
         const bool loadSquareFace = squareTile
             && (styleAllowsCover
                 || folderStyle == switchu::folders::kFolderStyleClassic);
+        const auto folderHasSquareCustom = [&](std::uint64_t faceId, int c, int r) -> bool {
+            if (SteamGridDbManager::hasGridSquare(faceId)
+                || SteamGridDbManager::hasIcon(faceId))
+                return true;
+            if (c == 2 && r == 2) {
+                const auto slot =
+                    SteamGridDbManager::slotInfo(faceId, 2, 2);
+                return !slot.overridePath.empty();
+            }
+            return false;
+        };
         if (!customFolderFace && loadSquareFace
-            && (SteamGridDbManager::hasGridSquare(pseudo)
-                || SteamGridDbManager::hasIcon(pseudo))) {
+            && folderHasSquareCustom(pseudo, spanCols, spanRows)) {
             icon->setFolderPeekComposite(false);
             icon->clearFolderPeeks();
             icon->setWideGameTextures(nullptr, nullptr);
             icon->setTallGamePoster(nullptr);
-            // loadIconData prefers gridsquare.img over icon.img.
-            nxui::Texture* iconTex = folderCoverTexture(pseudo, false, allowColdLoad);
-            icon->setFolderCoverTexture(iconTex);
-            // Reuse the custom-face path so classic + other styles keep chrome.
-            icon->setFolderCoverIsPoster(iconTex != nullptr);
-            if (iconTex || allowColdLoad)
+            // 1×1 / 2×2 never use Poster — only Icon / gridsquare / 2×2 slot.
+            nxui::Texture* face = folderCoverTexture(pseudo, false, allowColdLoad);
+            icon->setFolderCoverTexture(face);
+            icon->setFolderCoverIsPoster(false);
+            if (face || allowColdLoad)
                 markFolderCoverFilled(i);
             continue;
+        }
+        if (!tileLikeNone && !customFolderFace && tallTile && styleAllowsCover) {
+            const bool hasPoster = SteamGridDbManager::hasPoster(pseudo);
+            const bool hasSquare = SteamGridDbManager::hasGridSquare(pseudo)
+                || SteamGridDbManager::hasIcon(pseudo);
+            if (hasPoster || hasSquare) {
+                icon->setFolderPeekComposite(false);
+                icon->clearFolderPeeks();
+                icon->setWideGameTextures(nullptr, nullptr);
+                icon->setTallGamePoster(nullptr);
+                const bool posterFace = hasPoster;
+                nxui::Texture* face = folderCoverTexture(pseudo, posterFace, allowColdLoad);
+                icon->setFolderCoverTexture(face);
+                icon->setFolderCoverIsPoster(posterFace && face != nullptr);
+                if (face || allowColdLoad)
+                    markFolderCoverFilled(i);
+                continue;
+            }
         }
         if (!customFolderFace && squareTile && !loadSquareFace) {
             // Covers off (non-Classic): settle as chrome/name only.
@@ -10054,10 +11527,13 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
             continue;
         }
 
-        // Grid multi-cell folders: live peeks matching the tile span, unless a
-        // custom SGDB folder hero/poster owns the face.
-        if (m_appLayoutMode == AppLayoutMode::Grid && spanCells > 1
-            && !customFolderFace) {
+        // Grid folders: live peeks when no custom square face (incl. 1×1 / 2×2).
+        const bool usePeekGrid = m_appLayoutMode == AppLayoutMode::Grid
+            && !customFolderFace && styleAllowsCover
+            && (spanCells > 1
+                || (squareTile
+                    && !folderHasSquareCustom(pseudo, spanCols, spanRows)));
+        if (usePeekGrid) {
             icon->setFolderPeekComposite(false);
             icon->setFolderCoverIsPoster(false);
             icon->setFolderCoverTexture(nullptr);
@@ -10348,10 +11824,10 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
         icon->setAccessibilityHint(m_config.pageEdgeJumpHold
             ? i18n.tr(
                 "accessibility.hints.game_launchable_rewrap_edge",
-                "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page.")
+                "A to launch. Plus for options. Hold Plus for actions. Hold Minus to rewrap as a gift. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page.")
             : i18n.tr(
                 "accessibility.hints.game_launchable_rewrap",
-                "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page."));
+                "A to launch. Plus for options. Hold Plus for actions. Hold Minus to rewrap as a gift. Y to move. ZL or ZR to change page."));
     } else {
         icon->setAccessibilityHint(m_config.pageEdgeJumpHold
             ? i18n.tr(
@@ -10401,9 +11877,13 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
                     icon->setTallGamePoster(artwork->second.poster.get());
                 else
                     icon->setTallGamePoster(nullptr);
+                if ((landscapeTile && !artwork->second.decodedWide)
+                    || (tallTile && !artwork->second.decodedTall))
+                    ensureGameArtwork(entry.titleId);
             } else {
                 icon->setWideGameTextures(nullptr, nullptr);
                 icon->setTallGamePoster(nullptr);
+                ensureGameArtwork(entry.titleId);
             }
         } else {
             icon->setWideGameTextures(nullptr, nullptr);
@@ -10436,7 +11916,7 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
 }
 
 void WiiUMenuApp::buildGrid() {
-    reloadThemePresets();
+    loadStartupThemePresets();
     applyAutoThemeConfig();
 
     m_activePresetName = m_config.themePreset;
@@ -10646,8 +12126,14 @@ void WiiUMenuApp::buildGrid() {
     m_userSelect->setAccessibilitySpeechPreferences(m_config.accessibilitySpeakHints,
                                                     m_config.accessibilitySpeakPosition);
     m_userSelect->onNavigateSfx([this]() { m_audio.playSfx(Sfx::Navigate); });
-    m_userSelect->onActivateSfx([this]() { m_audio.playSfx(Sfx::Activate); });
-    m_userSelect->onCloseSfx([this]() { m_audio.playSfx(Sfx::ModalHide); });
+    m_userSelect->onActivateSfx([this]() {
+        m_overlayActionConsumed = true;
+        m_audio.playSfx(Sfx::Activate);
+    });
+    m_userSelect->onCloseSfx([this]() {
+        m_overlayActionConsumed = true;
+        m_audio.playSfx(Sfx::ModalHide);
+    });
     m_userSelect->onAccessibilityAnnouncement([this](const std::string& text) {
         m_accessibility.announce(text);
     });
@@ -10668,8 +12154,14 @@ void WiiUMenuApp::buildGrid() {
     m_dialog->setAccessibilitySpeechPreferences(m_config.accessibilitySpeakHints,
                                                 m_config.accessibilitySpeakPosition);
     m_dialog->onNavigateSfx([this]() { m_audio.playSfx(Sfx::Navigate); });
-    m_dialog->onActivateSfx([this]() { m_audio.playSfx(Sfx::Activate); });
-    m_dialog->onCloseSfx([this]() { m_audio.playSfx(Sfx::ModalHide); });
+    m_dialog->onActivateSfx([this]() {
+        m_overlayActionConsumed = true;
+        m_audio.playSfx(Sfx::Activate);
+    });
+    m_dialog->onCloseSfx([this]() {
+        m_overlayActionConsumed = true;
+        m_audio.playSfx(Sfx::ModalHide);
+    });
     m_dialog->onAccessibilityAnnouncement([this](const std::string& text) {
         m_accessibility.announce(text);
     });
@@ -10689,8 +12181,12 @@ void WiiUMenuApp::buildGrid() {
         m_audio.playSfx(Sfx::Navigate);
         syncHomeLayoutMenuTitlePill();
     });
-    m_homeLayoutMenu->onActivate([this]() { m_audio.playSfx(Sfx::Activate); });
+    m_homeLayoutMenu->onActivate([this]() {
+        m_overlayActionConsumed = true;
+        m_audio.playSfx(Sfx::Activate);
+    });
     m_homeLayoutMenu->onClose([this]() {
+        m_overlayActionConsumed = true;
         m_audio.playSfx(Sfx::ModalHide);
         nxui::Widget* ret = m_homeLayoutMenuReturnFocus;
         m_homeLayoutMenuReturnFocus = nullptr;
@@ -10711,8 +12207,12 @@ void WiiUMenuApp::buildGrid() {
     m_contextMenu->setSmallFont(&m_fontSmall);
     m_contextMenu->setTheme(&m_theme);
     m_contextMenu->onNavigate([this]() { m_audio.playSfx(Sfx::Navigate); });
-    m_contextMenu->onActivate([this]() { m_audio.playSfx(Sfx::Activate); });
+    m_contextMenu->onActivate([this]() {
+        m_overlayActionConsumed = true;
+        m_audio.playSfx(Sfx::Activate);
+    });
     m_contextMenu->onClose([this]() {
+        m_overlayActionConsumed = true;
         m_audio.playSfx(Sfx::ModalHide);
         if (!(m_dialog && m_dialog->isActive()) &&
             isCurrentFocusableWidget(m_contextMenuReturnFocus)) {
@@ -10864,7 +12364,7 @@ void WiiUMenuApp::buildGrid() {
             m_grid->isTransitioning() ? m_grid->slideSourcePage() : -1);
         if (m_appLayoutMode != AppLayoutMode::DynamicLine)
             m_iconStreamer.startBurst(0.5f);
-        m_iconStreamer.onPageChanged(page, pageSize, app().gpu(), app().renderer(),
+        streamerOnPageChanged(page, pageSize, app().gpu(), app().renderer(),
                                      m_grid->allIcons());
         syncWidgetPageAssets();
         auto* target = m_grid->focusManager().current();
@@ -10897,22 +12397,25 @@ void WiiUMenuApp::buildGrid() {
         syncSingleRowPosterPresentation(false);
         // Under splash, keep full streamer radius so neighbours warm while
         // covered; soft-land arms at handoff. No-splash return arms here.
-        if (preferSingleRowPosters()
-            && m_fastReturnRequested && !leaveSplashActive()) {
+        if (m_fastReturnRequested && !leaveSplashActive()) {
             paceShelfAfterOverlayClose();
         }
         // Fast-return without a leave-splash hold still needs the fill armed.
         if (m_armFolderCoverFillAfterSplash && !leaveSplashActive()) {
             m_armFolderCoverFillAfterSplash = false;
             m_pendingFolderCoverFill = false;
-            m_folderCoverFillDelayFrames = 0;
+            m_folderCoverFillDelayFrames = 12;
             m_pendingFolderCoverNext = 0;
             m_pendingFolderCoverSkipRadius = -1;
+            m_streamerIdleSec = 0.f;
             m_frameTapStatus.probe(0.f, 0.f);
-            if (folderArtSuppressedByLite() || m_frameTapStatus.viewerConnected())
+            if (folderArtSuppressedByLite()) {
                 clearFolderCoversForFrameTapLight();
-            else
+            } else {
                 warmFolderCompositesEarly();
+                if (m_appLayoutMode == AppLayoutMode::Grid)
+                    warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
+            }
         }
         DebugLog::log("[init] single-row poster sync in %ldms focus=%d peeksOwned=%u pendingFill=%d armAfterSplash=%d",
                       static_cast<long>(std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -10928,11 +12431,12 @@ void WiiUMenuApp::buildGrid() {
         // Application updates once before presenting its first frame. Two ticks
         // keep sidebar uploads off the pre-first-frame critical path.
         // App-exit return: a few more frames — SD is often still busy.
-        m_deferredInitialAssetFrames = m_heavyAppExitReturn ? 5 : 2;
+        m_deferredInitialAssetFrames = heavyReturnPace() ? 5 : 2;
         DebugLog::log("[init] return path: deferring initial icon/sidebar uploads "
-                      "frames=%d heavyExit=%d",
-                      m_deferredInitialAssetFrames, m_heavyAppExitReturn ? 1 : 0);
-        if (m_heavyAppExitReturn && m_grid && !leaveSplashActive())
+                      "frames=%d heavyExit=%d lowMem=%d",
+                      m_deferredInitialAssetFrames, m_heavyAppExitReturn ? 1 : 0,
+                      m_lowMemoryHomeReturn ? 1 : 0);
+        if (heavyReturnPace() && m_grid && !leaveSplashActive())
             paceShelfAfterOverlayClose();
     } else if (m_grid) {
         // Load textures for the initial visible page.
@@ -10944,7 +12448,7 @@ void WiiUMenuApp::buildGrid() {
             page = m_grid->currentPage();
             pageSize = std::max(1, m_grid->iconsPerPage());
         }
-        m_iconStreamer.onPageChanged(page, pageSize, app().gpu(), app().renderer(),
+        streamerOnPageChanged(page, pageSize, app().gpu(), app().renderer(),
                                      m_grid->allIcons());
     }
 
@@ -11113,7 +12617,9 @@ void WiiUMenuApp::buildGrid() {
     // Apply the saved per-pack tint / contrast follow to the freshly built
     // sidebar so a boot never shows chrome-tinted icons unless asked for.
     syncColourIconContrast();
-    syncSideRailTitleIcons();
+    // Fast return syncs these faces in the deferred sidebar pass.
+    if (!fastReturn)
+        syncSideRailTitleIcons();
 
     wireGlobalActions();
     applyTheme();
@@ -11619,6 +13125,9 @@ void WiiUMenuApp::resumeMenuMusicAfterReturn() {
 
 
 void WiiUMenuApp::changeSoundPreset(const std::string& preset) {
+    if (m_themePresetsPartial && isPackageSoundPreset(preset)
+        && resolveThemeSoundBase(installedThemePathFromPackagePreset(preset)).empty())
+        ensureAllThemePresets();
     const std::string effectivePreset = resolveSoundPresetId(preset);
     if (m_presetChangePending && effectivePreset == m_pendingSoundPreset) {
         DebugLog::log("[audio] Preset change skipped; '%s' is already pending",
@@ -11723,6 +13232,9 @@ void WiiUMenuApp::finalizeRefresh() {
         && !m_giftWrapChangedThisRefresh) {
         DebugLog::log("[refresh] unchanged, keeping existing grid");
         m_refreshCooldownFrames = 20;
+        // Rail-only installs never change the HOME model, so gift faces still
+        // need a sync even when the grid is kept.
+        refreshSideRailAfterCatalog();
         if (m_layoutDirty)
             saveMenuLayout();
         return;
@@ -11773,6 +13285,7 @@ void WiiUMenuApp::finalizeRefresh() {
         applyDisplayModel(buildOpenFolderModel(m_openFolderId), focusId, false,
                           {}, true);
         m_refreshCooldownFrames = 20;
+        refreshSideRailAfterCatalog();
         if (m_layoutDirty) saveMenuLayout();
         DebugLog::log("[refresh] folder view restored folder=%u", m_openFolderId);
         return;
@@ -11791,7 +13304,7 @@ void WiiUMenuApp::finalizeRefresh() {
         page = m_grid->currentPage();
         pageSize = std::max(1, m_grid->iconsPerPage());
     }
-    m_iconStreamer.onPageChanged(page, pageSize, app().gpu(), app().renderer(),
+    streamerOnPageChanged(page, pageSize, app().gpu(), app().renderer(),
                                  m_grid->allIcons());
 
     for (auto& icon : m_grid->allIcons())
@@ -11807,6 +13320,7 @@ void WiiUMenuApp::finalizeRefresh() {
 
     m_refreshCooldownFrames = 20;
     applyTheme();
+    refreshSideRailAfterCatalog();
     if (m_layoutDirty)
         saveMenuLayout();
     DebugLog::log("[refresh] done, %d icons page=%d layout=%d",
@@ -11973,6 +13487,193 @@ void WiiUMenuApp::leaveSystemSleep() {
     DebugLog::log("[power] console awake: presentation resumed");
 }
 
+void WiiUMenuApp::ensureLockArtPrefetch() {
+    // Low-memory HOME return: keep the 1280 lock hero off the SD while the
+    // grid is still rebuilding under a short free-memory window.
+    if (m_lowMemoryHomeReturn
+        && (leaveSplashActive() || m_deferredInitialAssetFrames > 0
+            || m_returnPreloadPaceSec > 0.f))
+        return;
+    const auto suspendedId = m_launcher.suspendedTitleId();
+    if (suspendedId == 0) {
+        if (m_lockArtPrefetch)
+            m_lockArtPrefetch->cancelled.store(true);
+        m_lockArtPrefetch.reset();
+        return;
+    }
+    if (m_lockArtPrefetch && m_lockArtPrefetch->titleId == suspendedId)
+        return;
+    if (m_lockArtPrefetch)
+        m_lockArtPrefetch->cancelled.store(true);
+
+    auto state = std::make_shared<LockArtPrefetchState>();
+    state->titleId = suspendedId;
+    m_lockArtPrefetch = state;
+
+    const bool wantHero = m_config.steamGridDbEnabled;
+    const bool rail = switchu::siderail::holdsTitle(m_sideRail, suspendedId);
+    const bool portrait = m_homeLayout.isPortrait();
+    const int heroW = portrait ? 720 : 1280;
+    const int heroH = portrait ? 1280 : 720;
+    const std::string heroPath = SteamGridDbManager::heroPath(suspendedId);
+
+    m_lockArtPrefetchFuture = m_threadPool.submit(
+        [this, state, wantHero, rail, heroW, heroH, heroPath, suspendedId]() {
+            if (state->cancelled.load())
+                return;
+            if (wantHero) {
+                state->heroCompressed = steamgriddb::artwork::loadCompressed(
+                    heroPath, heroW, heroH, true);
+                if (!state->heroCompressed.blocks.empty()) {
+                    state->heroW = heroW;
+                    state->heroH = heroH;
+                } else {
+                    auto hero = steamgriddb::artwork::decode(heroPath, heroW, heroH, true);
+                    if (!state->cancelled.load()
+                        && hero.width == heroW && hero.height == heroH && !hero.rgba.empty()) {
+                        state->heroCompressed = steamgriddb::artwork::compressRgba(
+                            hero.rgba.data(), hero.width, hero.height);
+                        if (!state->heroCompressed.blocks.empty()) {
+                            steamgriddb::artwork::persistCompressed(
+                                heroPath, heroW, heroH, true, 0.5f, 0.5f, 1.f,
+                                state->heroCompressed);
+                        }
+                        state->hero = std::move(hero.rgba);
+                        state->heroW = heroW;
+                        state->heroH = heroH;
+                    }
+                }
+            }
+            if (!state->cancelled.load()) {
+                IconStreamer::DecodedIcon decoded;
+                if (rail) {
+                    decoded = decodeRailTitleFace(suspendedId);
+                } else {
+                    auto compressed = AppListLoader::loadIconData(suspendedId, false);
+                    if (!compressed.empty()) {
+                        decoded = IconStreamer::decodeIconData(compressed);
+                    }
+                }
+                if (!decoded.rgba.empty() && decoded.w > 0 && decoded.h > 0) {
+                    state->icon = std::move(decoded.rgba);
+                    state->iconW = decoded.w;
+                    state->iconH = decoded.h;
+                }
+            }
+            state->done.store(true, std::memory_order_release);
+        });
+}
+
+void WiiUMenuApp::pollLockArtPrefetch() {
+    if (!m_lockArtPrefetchFuture.valid())
+        return;
+    if (m_lockArtPrefetchFuture.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        return;
+    try {
+        m_lockArtPrefetchFuture.get();
+    } catch (...) {
+    }
+}
+
+void WiiUMenuApp::ensureLaunchExpandPrefetch() {
+    if (m_config.launchAnimationStyle != 1 || !m_grid) {
+        if (m_launchExpandPrefetch)
+            m_launchExpandPrefetch->cancelled.store(true);
+        m_launchExpandPrefetch.reset();
+        return;
+    }
+    const int focus = m_grid->focusedGlobalIndex();
+    if (focus < 0 || focus >= m_model.count())
+        return;
+    const auto& entry = m_model.at(focus);
+    if (entry.titleId == 0 || entry.kind != GridEntryKind::Application)
+        return;
+
+    std::string path;
+    GlossyIcon* icon = nullptr;
+    if (focus < static_cast<int>(m_grid->allIcons().size()))
+        icon = m_grid->allIcons()[static_cast<std::size_t>(focus)].get();
+    const int cols = icon ? std::max(1, icon->gridSpanColumns()) : 1;
+    const int rows = icon ? std::max(1, icon->gridSpanRows()) : 1;
+    if (preferSingleRowPosters() && SteamGridDbManager::hasPoster(entry.titleId))
+        path = SteamGridDbManager::posterPath(entry.titleId);
+    else
+        path = SteamGridDbManager::slotSourcePath(entry.titleId, cols, rows);
+    if (path.empty())
+        return;
+    if (m_launchExpandPrefetch
+        && m_launchExpandPrefetch->titleId == entry.titleId
+        && m_launchExpandPrefetch->path == path)
+        return;
+    if (m_launchExpandPrefetch)
+        m_launchExpandPrefetch->cancelled.store(true);
+
+    auto state = std::make_shared<LaunchExpandPrefetchState>();
+    state->titleId = entry.titleId;
+    state->path = path;
+    m_launchExpandPrefetch = state;
+    m_launchExpandPrefetchFuture = m_threadPool.submit([state, path]() {
+        if (state->cancelled.load())
+            return;
+        state->compressed = steamgriddb::artwork::loadCompressedFit(path, 720, 720);
+        if (!state->compressed.blocks.empty()) {
+            state->w = state->compressed.width;
+            state->h = state->compressed.height;
+        } else {
+            auto decoded = steamgriddb::artwork::decodeFit(path, 720, 720, /*writeCache=*/false);
+            if (!state->cancelled.load() && !decoded.rgba.empty()) {
+                state->compressed = steamgriddb::artwork::compressRgba(
+                    decoded.rgba.data(), decoded.width, decoded.height);
+                if (!state->compressed.blocks.empty())
+                    steamgriddb::artwork::persistCompressedFit(
+                        path, 720, 720, state->compressed);
+                state->rgba = std::move(decoded.rgba);
+                state->w = decoded.width;
+                state->h = decoded.height;
+            }
+        }
+        state->done.store(true, std::memory_order_release);
+    });
+}
+
+void WiiUMenuApp::pollLaunchExpandPrefetch() {
+    if (!m_launchExpandPrefetchFuture.valid())
+        return;
+    if (m_launchExpandPrefetchFuture.wait_for(std::chrono::seconds(0))
+        != std::future_status::ready)
+        return;
+    try {
+        m_launchExpandPrefetchFuture.get();
+    } catch (...) {
+    }
+}
+
+bool WiiUMenuApp::consumeLaunchExpandPrefetch(std::uint64_t titleId,
+                                              const std::string& path) {
+    pollLaunchExpandPrefetch();
+    if (!m_launchExpandPrefetch
+        || m_launchExpandPrefetch->titleId != titleId
+        || m_launchExpandPrefetch->path != path
+        || !m_launchExpandPrefetch->done.load(std::memory_order_acquire)
+        || m_launchExpandPrefetch->cancelled.load()
+        || (m_launchExpandPrefetch->rgba.empty()
+            && m_launchExpandPrefetch->compressed.blocks.empty())
+        || m_launchExpandPrefetch->w <= 0
+        || m_launchExpandPrefetch->h <= 0)
+        return false;
+    if (!m_launchExpandPrefetch->compressed.blocks.empty()) {
+        return steamgriddb::artwork::uploadCompressedFace(
+            m_launchExpandTex, app().gpu(), app().renderer(),
+            m_launchExpandPrefetch->compressed);
+    }
+    return steamgriddb::artwork::uploadRgbaBc7(
+        m_launchExpandTex, app().gpu(), app().renderer(),
+        m_launchExpandPrefetch->rgba.data(),
+        m_launchExpandPrefetch->w,
+        m_launchExpandPrefetch->h,
+        "launch-expand", titleId);
+}
+
 void WiiUMenuApp::enterLockView(bool instant) {
     if (!m_lockScreen)
         return;
@@ -12021,44 +13722,88 @@ void WiiUMenuApp::enterLockView(bool instant) {
 
     std::string suspendedGame;
     std::vector<std::uint8_t> gameHero;
+    steamgriddb::artwork::CompressedImage gameHeroCompressed;
     std::vector<std::uint8_t> gameIcon;
+    int heroW = 0, heroH = 0;
     int iconW = 0, iconH = 0;
     const auto suspendedId = m_launcher.suspendedTitleId();
     const bool canResume = suspendedId != 0;
+    const bool portrait = m_homeLayout.isPortrait();
+    const int wantHeroW = portrait ? 720 : 1280;
+    const int wantHeroH = portrait ? 1280 : 720;
     if (canResume) {
         if (const AppEntry* entry = m_model.findByTitleId(suspendedId))
             suspendedGame = entry->title;
-        if (m_config.steamGridDbEnabled) {
-            auto hero = steamgriddb::artwork::decode(
-                SteamGridDbManager::heroPath(suspendedId), 1280, 720, true);
-            if (hero.width == 1280 && hero.height == 720 && !hero.rgba.empty())
-                gameHero = std::move(hero.rgba);
+        pollLockArtPrefetch();
+        const bool prefetched = m_lockArtPrefetch
+            && m_lockArtPrefetch->titleId == suspendedId
+            && m_lockArtPrefetch->done.load(std::memory_order_acquire)
+            && !m_lockArtPrefetch->cancelled.load();
+        if (prefetched) {
+            gameHero = m_lockArtPrefetch->hero;
+            gameHeroCompressed = m_lockArtPrefetch->heroCompressed;
+            heroW = m_lockArtPrefetch->heroW;
+            heroH = m_lockArtPrefetch->heroH;
+            gameIcon = m_lockArtPrefetch->icon;
+            iconW = m_lockArtPrefetch->iconW;
+            iconH = m_lockArtPrefetch->iconH;
         }
-        {
+        if (gameHero.empty() && gameHeroCompressed.blocks.empty()
+            && m_config.steamGridDbEnabled) {
+            const std::string heroPath = SteamGridDbManager::heroPath(suspendedId);
+            gameHeroCompressed = steamgriddb::artwork::loadCompressed(
+                heroPath, wantHeroW, wantHeroH, true);
+            if (!gameHeroCompressed.blocks.empty()) {
+                heroW = wantHeroW;
+                heroH = wantHeroH;
+            } else {
+                auto hero = steamgriddb::artwork::decode(
+                    heroPath, wantHeroW, wantHeroH, true);
+                if (hero.width == wantHeroW && hero.height == wantHeroH && !hero.rgba.empty()) {
+                    gameHeroCompressed = steamgriddb::artwork::compressRgba(
+                        hero.rgba.data(), hero.width, hero.height);
+                    if (!gameHeroCompressed.blocks.empty()) {
+                        steamgriddb::artwork::persistCompressed(
+                            heroPath, wantHeroW, wantHeroH, true, 0.5f, 0.5f, 1.f,
+                            gameHeroCompressed);
+                    }
+                    gameHero = std::move(hero.rgba);
+                    heroW = wantHeroW;
+                    heroH = wantHeroH;
+                }
+            }
+        } else if (gameHeroCompressed.blocks.empty() && !gameHero.empty()
+                   && (heroW != wantHeroW || heroH != wantHeroH)
+                   && m_config.steamGridDbEnabled) {
+            auto hero = steamgriddb::artwork::decode(
+                SteamGridDbManager::heroPath(suspendedId), wantHeroW, wantHeroH, true);
+            if (hero.width == wantHeroW && hero.height == wantHeroH && !hero.rgba.empty()) {
+                gameHero = std::move(hero.rgba);
+                heroW = wantHeroW;
+                heroH = wantHeroH;
+            }
+        }
+        if (gameIcon.empty()) {
             IconStreamer::DecodedIcon decoded;
             if (switchu::siderail::holdsTitle(m_sideRail, suspendedId)) {
                 decoded = decodeRailTitleFace(suspendedId);
             } else {
                 auto compressed = AppListLoader::loadIconData(suspendedId, false);
-                if (!compressed.empty())
+                if (!compressed.empty()) {
                     decoded = IconStreamer::decodeIconData(compressed);
+                }
             }
             if (!decoded.rgba.empty() && decoded.w > 0 && decoded.h > 0) {
-                // Match the rail face: Follow reapplies the pack HSL pivots.
-                if (switchu::siderail::holdsTitle(m_sideRail, suspendedId)
-                    && switchu::siderail::titlePackTintEffective(m_sideRail, suspendedId)) {
-                    const auto followTint = makeFollowPackTintRequest(
-                        m_config, resolvedIconPackId(), m_activeColors);
-                    switchu::icons::applyFollowPackTintToRgba(
-                        decoded.rgba.data(), decoded.w, decoded.h, followTint);
-                }
                 gameIcon = std::move(decoded.rgba);
                 iconW = decoded.w;
                 iconH = decoded.h;
             }
         }
     }
-    m_lockScreen->setGameArt(std::move(gameHero));
+    if (!gameHeroCompressed.blocks.empty())
+        m_lockScreen->setGameArtCompressed(std::move(gameHeroCompressed), heroW, heroH);
+    else
+        m_lockScreen->setGameArt(std::move(gameHero), heroW, heroH);
     m_lockScreen->setGameIcon(std::move(gameIcon), iconW, iconH);
     m_lockScreen->setSuspendedTitle(suspendedGame, canResume);
 
@@ -12170,6 +13915,7 @@ void WiiUMenuApp::restoreFocusAfterLock() {
 
 void WiiUMenuApp::syncLockAuthToThemeShop() {
     if (!m_themeShop) return;
+    m_themeShop->setLockScreenState(m_config.lockScreenEnabled);
     m_themeShop->setLockAuthModeState(m_config.lockAuthMode);
     m_themeShop->setLockAuthGuardState(m_config.lockAuthGuardSettings);
     m_themeShop->setLockAuthEnabledState(m_lockAuthStore.isEnabled());
@@ -12369,8 +14115,10 @@ void WiiUMenuApp::beginLockAuthDisable() {
     doDisable();
 }
 
-bool WiiUMenuApp::gateLockAuthSettingsChange(std::function<void()> afterVerify) {
-    if (!m_lockAuthStore.isEnabled() || !m_config.lockAuthGuardSettings) {
+bool WiiUMenuApp::gateLockAuthSettingsChange(std::function<void()> afterVerify,
+                                            bool force) {
+    if (!m_lockAuthStore.isEnabled()
+        || (!force && !m_config.lockAuthGuardSettings)) {
         if (afterVerify) afterVerify();
         return true;
     }
@@ -12653,16 +14401,37 @@ void WiiUMenuApp::applyFrameTapLiteBackground(bool lite) {
     m_background->setLiteSuppressed(lite);
 }
 
-void WiiUMenuApp::enterFrameTapLightPath(const char* reason) {
-    // Re-assert every enter (incl. already-active): theme apply can rebuild
-    // WaraWara shapes while lite is held.
-    applyFrameTapLiteBackground(true);
-    if (m_frameTapLightActive)
+void WiiUMenuApp::syncFrameTapVisualLite() {
+    const bool lite = frameTapArtSuppressed();
+    applyFrameTapLiteBackground(lite);
+    if (lite == m_ftVisualLite)
         return;
+    m_ftVisualLite = lite;
+    if (folderArtSuppressedByLite()) {
+        clearFolderCoversForFrameTapLight();
+        return;
+    }
+    if (!m_grid)
+        return;
+    m_pendingFolderCoverFill = true;
+    m_pendingFolderCoverNext = 0;
+    m_pendingFolderCoverSkipRadius = 4;
+    m_folderCoverFillDone.clear();
+    if (m_appLayoutMode == AppLayoutMode::Grid)
+        warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
+    else if (preferSingleRowPosters())
+        warmFolderPeeksAroundFocus(1);
+}
+
+void WiiUMenuApp::enterFrameTapLightPath(const char* reason) {
+    if (m_frameTapLightActive) {
+        syncFrameTapVisualLite();
+        return;
+    }
     m_frameTapLightActive = true;
 
-    // Focus ±4; no WaraWara / folder covers / neighbour hero preload. Posters
-    // and the focused hero stay unless frameTapArtSuppressed() (Battery Saver).
+    // Focus ±4; neighbour hero preload stays paused. Posters, focused hero,
+    // folder faces, and WaraWara stay unless frameTapArtSuppressed().
     // Cap also applies to grid. Cancel prefetch so soft-land cannot refill past it.
     m_iconStreamer.setPageCacheRadiusCap(kFrameTapLightBrowseRadius);
     m_iconStreamer.cancelShadowPrefetch();
@@ -12678,17 +14447,7 @@ void WiiUMenuApp::enterFrameTapLightPath(const char* reason) {
         }
     }
 
-    if (folderArtSuppressedByLite()) {
-        clearFolderCoversForFrameTapLight();
-    } else {
-        // Battery Saver keeps folder covers visible (bounded by the art trim).
-        m_pendingFolderCoverFill = true;
-        m_pendingFolderCoverNext = 0;
-        m_pendingFolderCoverSkipRadius = -1;
-        m_lastFolderCoverWarmPage = -1;
-        m_lastFolderPeekWarmFocus = -1;
-        m_folderCoverFillDelayFrames = 0;
-    }
+    syncFrameTapVisualLite();
     // Drop poster tiles → square icons while art is suppressed (soft art-kind flip).
     if (dropArt)
         syncSingleRowPosterPresentation(false);
@@ -12702,7 +14461,7 @@ void WiiUMenuApp::enterFrameTapLightPath(const char* reason) {
         const int pageSize = singleRow
             ? 1
             : std::max(1, m_grid->iconsPerPage());
-        m_iconStreamer.onPageChanged(page, pageSize, app().gpu(), app().renderer(),
+        streamerOnPageChanged(page, pageSize, app().gpu(), app().renderer(),
                                      m_grid->allIcons());
         // Eviction only unbinds slots — free GPU MemBlocks so FT can remount.
         m_iconStreamer.releaseUnusedGpuMemory();
@@ -12754,8 +14513,21 @@ void WiiUMenuApp::reclaimForFrameTapLaunch(const char* reason) {
     m_iconStreamer.setPageCacheRadiusCap(0);
     m_iconStreamer.cancelShadowPrefetch();
     m_iconStreamer.cancelPending();
-    clearFolderCoversForFrameTapLight();
-    releaseLeaveSplashGpu("ft-reclaim");
+    m_frameTapLightActive = true;
+    syncFrameTapVisualLite();
+    // NeedHeadroom on HOME return used to drop the leave cover (~0.2 MB) while
+    // FT asked for 42 MB. Keep that splash so a slow rebuild stays hidden.
+    if (needHeadroom && leaveSplashActive() && m_leaveSplashTex.valid()) {
+        if (m_fastReturnRequested) {
+            m_lowMemoryHomeReturn = true;
+            m_leaveSplashHoldRemaining = std::max(m_leaveSplashHoldRemaining,
+                                                  kCloseReturnSplashHoldDur);
+        }
+        DebugLog::log("[leave] splash kept during need-headroom lowMem=%d",
+                      m_lowMemoryHomeReturn ? 1 : 0);
+    } else {
+        releaseLeaveSplashGpu("ft-reclaim");
+    }
 
     if (m_steamGridDbBackdrop) {
         m_steamGridDbBackdrop->setPreloadPaused(true);
@@ -12776,7 +14548,7 @@ void WiiUMenuApp::reclaimForFrameTapLaunch(const char* reason) {
             const bool singleRow = m_appLayoutMode == AppLayoutMode::DynamicLine;
             const int page = singleRow ? keepApp : m_grid->currentPage();
             const int pageSize = singleRow ? 1 : std::max(1, m_grid->iconsPerPage());
-            m_iconStreamer.onPageChanged(page, pageSize, app().gpu(), app().renderer(),
+            streamerOnPageChanged(page, pageSize, app().gpu(), app().renderer(),
                                          m_grid->allIcons());
         }
     }
@@ -12788,7 +14560,6 @@ void WiiUMenuApp::reclaimForFrameTapLaunch(const char* reason) {
     m_fontSmall.trimCache(48, 768ull * 1024ull);
 #endif
 
-    m_frameTapLightActive = true;
     applyFrameTapLightHeadroom(true);
     // Drop poster pitch immediately — otherwise squares sit on poster spacing
     // (huge gaps) until restoreFrameTapLightBrowse runs.
@@ -12817,17 +14588,13 @@ void WiiUMenuApp::leaveFrameTapLightPath(const char* reason) {
         m_iconStreamer.startSoftLanding(2.0f, 2, 0.f, kFrameTapLightBrowseRadius);
     else
         m_iconStreamer.startSoftLanding(2.0f, 2, 1.75f, 3);
-    applyFrameTapLiteBackground(false);
+    m_ftVisualLite = true; // force refill even if Battery Saver was already off
+    syncFrameTapVisualLite();
     if (m_steamGridDbBackdrop) {
         m_steamGridDbBackdrop->setPreloadPaused(false);
         // Enter disabled heroes entirely — restore Settings preference here.
         m_steamGridDbBackdrop->setEnabled(m_config.steamGridDbEnabled);
     }
-    // Folder covers were suppressed in light — re-arm fill when viewer leaves.
-    m_pendingFolderCoverFill = true;
-    m_pendingFolderCoverNext = 0;
-    m_pendingFolderCoverSkipRadius = 4;
-    m_folderCoverFillDone.clear();
     // Restore single-row posters if Settings still wants them.
     syncSingleRowPosterPresentation(false);
     showFocusedSteamGridDbArtwork(true);
@@ -13100,7 +14867,9 @@ void WiiUMenuApp::applyBatterySaver(bool enabled) {
         m_ftHeadroomHoldActive = false;
         m_ftHeadroomHoldSec = 0.f;
         m_ftRemountBrowseRestored = false;
+        return;
     }
+    syncFrameTapVisualLite();
 }
 
 void WiiUMenuApp::tickDisplayMode() {
@@ -13133,7 +14902,7 @@ void WiiUMenuApp::restoreFrameTapLightBrowse(const char* reason) {
         const int pageSize = singleRow
             ? 1
             : std::max(1, m_grid->iconsPerPage());
-        m_iconStreamer.onPageChanged(page, pageSize, app().gpu(), app().renderer(),
+        streamerOnPageChanged(page, pageSize, app().gpu(), app().renderer(),
                                      m_grid->allIcons());
     }
     m_ftRemountBrowseRestored = true;
@@ -13145,6 +14914,12 @@ void WiiUMenuApp::restoreFrameTapLightBrowse(const char* reason) {
             m_steamGridDbBackdrop->setEnabled(m_config.steamGridDbEnabled);
         syncSingleRowPosterPresentation(false);
         showFocusedSteamGridDbArtwork(true);
+    }
+    syncFrameTapVisualLite();
+    // Art just came back — drip folder peeks instead of cold-filling this frame.
+    if (artBack && m_grid && !leaveSplashActive()) {
+        m_pendingFolderCoverFill = false;
+        m_folderCoverFillDelayFrames = std::max(m_folderCoverFillDelayFrames, 12);
     }
     DebugLog::log("[ft-light] restore browse radius=%d art=%d (%s)",
                   kFrameTapLightBrowseRadius, artBack ? 1 : 0, reason ? reason : "-");
@@ -13233,7 +15008,11 @@ void WiiUMenuApp::tickFrameTapLightPath(float dt) {
             const float grace = switchu::menu::heapShrunkForFrameTap()
                 ? kFtDonorMapBrowseGraceSec
                 : kFtRemountBrowseGraceSec;
-            if (m_ftHeadroomHoldSec >= grace)
+            // Don't dump ±4 neighbours + folder peeks onto D-pad frames.
+            // Wait until browsing settles, but never hold past grace+2s.
+            if (m_ftHeadroomHoldSec >= grace
+                && (!holdHomeBrowseHeavyWork()
+                    || m_ftHeadroomHoldSec >= grace + 2.0f))
                 restoreFrameTapLightBrowse("remount-grace");
         }
         if (m_ftHeadroomHoldSec >= kFtHeadroomHoldSec) {
@@ -13251,7 +15030,7 @@ void WiiUMenuApp::tickFrameTapLightPath(float dt) {
         // One hard reclaim per hold window. Re-ACK without destroy/reload so
         // icons do not flash (soak: restore±2 then hard-release 9 every ~0.5s).
         if (!m_ftHeadroomHoldActive) {
-            if (frameTapHeadroomCoveredWithoutReclaim(needMb)) {
+            if (prepareFrameTapHeadroom(needMb)) {
                 m_ftRemountBrowseRestored = true;
             } else {
                 reclaimForFrameTapLaunch("need-headroom");
@@ -13259,10 +15038,10 @@ void WiiUMenuApp::tickFrameTapLightPath(float dt) {
             }
             m_ftHeadroomHoldActive = true;
             m_ftHeadroomHoldSec = 0.f;
-        }
-        // Shrink Applet heap once free space exists (viewer/NeedHeadroom only).
-        if (!switchu::menu::heapShrunkForFrameTap())
+        } else if (!switchu::menu::heapShrunkForFrameTap()) {
+            // Hold already served; keep the later shrink-only retry.
             switchu::menu::tryShrinkHeapForFrameTapAggressive(needMb);
+        }
         std::uint32_t freeKb = 0;
 #ifdef NXUI_BACKEND_DEKO3D
         u64 total = 0, used = 0;
@@ -13273,11 +15052,21 @@ void WiiUMenuApp::tickFrameTapLightPath(float dt) {
         }
 #endif
         m_frameTapStatus.ackHeadroom(freeKb);
-        DebugLog::log("[ft-light] ACK-HEADROOM need=%uMB free=%uKB hold=%d headroom=%lluKB heap=%zuKB shrunk=%d",
-                      needMb, freeKb, m_ftHeadroomHoldActive ? 1 : 0,
-                      static_cast<unsigned long long>(app().gpu().allocationHeadroom() / 1024ull),
-                      switchu::menu::currentHeapSizeBytes() / 1024u,
-                      switchu::menu::heapShrunkForFrameTap() ? 1 : 0);
+        // FT re-asks ~every poll while NeedsHeadroom stays asserted. Logging
+        // each ACK hammered menu.log on the SD during the post-return window.
+        {
+            static auto s_lastAckLog = std::chrono::steady_clock::time_point{};
+            const auto now = std::chrono::steady_clock::now();
+            if (s_lastAckLog.time_since_epoch().count() == 0
+                || now - s_lastAckLog >= std::chrono::seconds(1)) {
+                s_lastAckLog = now;
+                DebugLog::log("[ft-light] ACK-HEADROOM need=%uMB free=%uKB hold=%d headroom=%lluKB heap=%zuKB shrunk=%d",
+                              needMb, freeKb, m_ftHeadroomHoldActive ? 1 : 0,
+                              static_cast<unsigned long long>(app().gpu().allocationHeadroom() / 1024ull),
+                              switchu::menu::currentHeapSizeBytes() / 1024u,
+                              switchu::menu::heapShrunkForFrameTap() ? 1 : 0);
+            }
+        }
     }
 
     const bool batterySaver = m_config.batterySaver;
@@ -13285,11 +15074,11 @@ void WiiUMenuApp::tickFrameTapLightPath(float dt) {
         || (m_frameTapLightActive && !batterySaver
             && m_frameTapViewerGoneSec < kFrameTapViewerGoneLeaveSec);
 
-    // QS / Theme Shop: lock Battery Saver ON and relabel while FT holds lite.
+    // Viewer no longer forces the lite look. Leave Battery Saver user-controlled.
     if (m_quickSettings)
-        m_quickSettings->setFrameTapLiteEngaged(viewer);
+        m_quickSettings->setFrameTapLiteEngaged(false);
     if (m_themeShop)
-        m_themeShop->setFrameTapLiteEngaged(viewer);
+        m_themeShop->setFrameTapLiteEngaged(false);
 
     if (wantLight && !m_frameTapLightActive) {
         const char* reason = batterySaver && !viewer ? "battery-saver"
@@ -13309,9 +15098,15 @@ void WiiUMenuApp::tickFrameTapLightPath(float dt) {
         // Launch/resume reclaim left focus-only outside a NeedHeadroom hold.
         restoreFrameTapLightBrowse("post-reclaim");
     }
+    syncFrameTapVisualLite();
 }
 
 void WiiUMenuApp::onUpdateAwake(float dt) {
+    m_actionHintsFrameValid = false;
+    // Touch can hide an overlay after pad dispatch. Drop a leftover consume
+    // so the next A/B is not swallowed.
+    m_overlayActionConsumed = false;
+    syncCursorMotionForInput();
     tickPendingCloseSoftwareTerminate();
 
     // Frame-budget meter for the perf log and debug overlay. Normalize by swap
@@ -13339,6 +15134,13 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
             m_folderColorSaveFolderId = 0;
             saveFoldersOrReport("folder_color");
             refreshFolderPeekComposite(fid);
+            const auto id = folderTitleId(fid);
+            if (switchu::siderail::holdsTitle(m_sideRail, id)) {
+                m_sideRailTitleIcons.erase(id);
+                m_sideRailTitleContrastMasks.erase(id);
+                m_sideRailTitleIconKeys.erase(id);
+                syncSideRailTitleIcons();
+            }
         }
     }
 
@@ -13471,6 +15273,8 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     if (app().input().isDown(nxui::Button::RStick)
         && !leaveSplashActive() && !m_lockViewActive
         && !(m_controllerTest && m_controllerTest->isActive())
+        && !(m_folderOptions && m_folderOptions->isActive()
+            && m_folderOptions->isSoftwareTab())
         && !(m_heroCustomize && m_heroCustomize->isActive()
             && m_heroCustomize->isAdjusting())
         && !(m_paletteCustomize && m_paletteCustomize->isActive()
@@ -13493,7 +15297,26 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     // Reading and decoding happens on a worker. Transfer at most one recent
     // widget texture to the GPU per frame so returning HOME remains smooth.
     pollRecentWidgetAssets();
+    pollLockArtPrefetch();
+    ensureLockArtPrefetch();
+    pollLaunchExpandPrefetch();
+    ensureLaunchExpandPrefetch();
     pollGameArtworkAssets();
+    // Under the opaque return cover, finish faces that are ready in RAM.
+    if (m_leaveSplashPhase == LeaveSplashPhase::Hold && m_deferredInitialAssetFrames == 0
+        && switchu::return_snapshot::active()) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(12);
+        for (int i = 0; i < 32 && std::chrono::steady_clock::now() < deadline; ++i) {
+            if (m_recentWidgetAssetReady)
+                break;
+            if (!m_gameArtworkReady) {
+                if (!m_gameArtworkFuture.valid()
+                    || m_gameArtworkFuture.wait_until(deadline) != std::future_status::ready)
+                    break;
+            }
+            pollGameArtworkAssets();
+        }
+    }
     syncFolderHeader();
 
 #ifdef NXUI_BACKEND_DEKO3D
@@ -13516,7 +15339,11 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
              m_fontSmall.cacheEntryCount() > kPressureEntriesPerFont ||
              m_fontNormal.cacheBytes() > kPressureBytesPerFont ||
              m_fontSmall.cacheBytes() > kPressureBytesPerFont);
-        if (requested || usefulPressureTrim) {
+        // waitIdle + trim is ~100ms. Keep it off navigation frames; memory
+        // pressure still trims immediately so Settings labels can allocate.
+        const bool browseBusy = holdHomeBrowseHeavyWork()
+            || app().input().hasUserActivity();
+        if ((requested || usefulPressureTrim) && !(browseBusy && !memoryPressure)) {
             DebugLog::log(
                 "[text-cache] maintenance requested=%d pressure=%d gpu=%llu/%llu text=%zu entries=%zu",
                 requested ? 1 : 0, memoryPressure ? 1 : 0,
@@ -13697,11 +15524,11 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         const bool paceWindow = m_returnPreloadPaceSec > 0.f
             || m_deferBackdropPreloadSec > 0.f
             || m_iconStreamer.softLandingActive();
-        // During a return/pace window pause neighbour hero warm outright —
-        // focused art still updates via showTitle above. Waiting for user
-        // activity let neighbour decodes run right as the user navigated.
+        const bool browsing = m_streamerIdleSec < 0.45f
+            || app().input().hasUserActivity();
         m_steamGridDbBackdrop->setPreloadPaused(
-            m_frameTapLightActive || paceWindow);
+            m_frameTapLightActive
+            || (paceWindow && browsing));
         // Hero decode finishes async — re-check contrast when art lands/clears.
         updateHeroAwareChrome();
     }
@@ -13734,32 +15561,38 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
             if (promoteBorrowedFolderPeeks(8) > 0)
                 applyFolderCoversToIcons(m_grid->focusedGlobalIndex(), 4);
         }
-        m_pendingNeighborArtBurst = false;
-        // Far folder peeks only — nearby warm radius already applied on commit.
-        m_pendingFolderCoverFill = true;
-        m_pendingFolderCoverNext = 0;
-        // Keep whatever skip radius the commit/sync path armed.
-        // No startBurst — neighbours often already warmed during the morph.
-        int page = 0, pageSize = 1;
-        if (m_appLayoutMode == AppLayoutMode::DynamicLine) {
-            page = std::max(0, m_grid->focusedGlobalIndex());
-            pageSize = 1;
-        } else {
-            page = m_grid->currentPage();
-            pageSize = std::max(1, m_grid->iconsPerPage());
-        }
-        m_iconStreamer.onPageChanged(page, pageSize, app().gpu(), app().renderer(),
-                                     m_grid->allIcons());
-        // Streamer page churn can drop folder faces; re-warm the visible set.
-        if (preferSingleRowPosters()) {
-            applyFolderCoversToIcons(m_grid->focusedGlobalIndex(), 4,
-                                     /*allowColdLoad=*/false);
+        // Keep the burst armed until borrowed peeks are owned. Recycling
+        // streamer slots while a folder stack still aliases them is a GPU
+        // use-after-free. Skip only the recycle this frame; the rest of the
+        // update must still run.
+        if (m_folderPeekBorrowed.empty()) {
+            m_pendingNeighborArtBurst = false;
+            // Far folder peeks only — nearby warm radius already applied on commit.
             m_pendingFolderCoverFill = true;
-            m_pendingFolderCoverSkipRadius = 0;
-        } else {
-            warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
-            m_pendingFolderCoverFill = true;
-            m_pendingFolderCoverSkipRadius = -1;
+            m_pendingFolderCoverNext = 0;
+            // Keep whatever skip radius the commit/sync path armed.
+            // No startBurst — neighbours often already warmed during the morph.
+            int page = 0, pageSize = 1;
+            if (m_appLayoutMode == AppLayoutMode::DynamicLine) {
+                page = std::max(0, m_grid->focusedGlobalIndex());
+                pageSize = 1;
+            } else {
+                page = m_grid->currentPage();
+                pageSize = std::max(1, m_grid->iconsPerPage());
+            }
+            streamerOnPageChanged(page, pageSize, app().gpu(), app().renderer(),
+                                         m_grid->allIcons());
+            // Streamer page churn can drop folder faces; re-warm the visible set.
+            if (preferSingleRowPosters()) {
+                applyFolderCoversToIcons(m_grid->focusedGlobalIndex(), 4,
+                                         /*allowColdLoad=*/false);
+                m_pendingFolderCoverFill = true;
+                m_pendingFolderCoverSkipRadius = 0;
+            } else {
+                warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
+                m_pendingFolderCoverFill = true;
+                m_pendingFolderCoverSkipRadius = -1;
+            }
         }
     }
 
@@ -13792,7 +15625,8 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         && !leaveSplashActive()
         // Never cold-load folder art mid-morph: the transition is exactly when
         // frames must stay cheap. The post-morph arm restarts the walk.
-        && !m_grid->isLayoutMorphing()) {
+        && !m_grid->isLayoutMorphing()
+        && !holdHomeBrowseHeavyWork()) {
         const int focus = m_grid->focusedGlobalIndex();
         const int budget = 1;
         prefetchFolderCoverDecodes(focus, 2);
@@ -14051,7 +15885,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         if (!slidingNow && m_iconGridSlideActive && m_deferredInitialAssetFrames == 0
             && m_layoutTransition.kind == LayoutTransitionKind::Idle
             && m_leaveSplashPhase != LeaveSplashPhase::Fade) {
-            m_iconStreamer.onPageChanged(streamPage, streamPageSize,
+            streamerOnPageChanged(streamPage, streamPageSize,
                                          app().gpu(), app().renderer(),
                                          m_grid->allIcons());
         }
@@ -14064,7 +15898,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
             streamPage, streamPageSize)
         && m_layoutTransition.kind == LayoutTransitionKind::Idle
         && m_leaveSplashPhase != LeaveSplashPhase::Fade) {
-        m_iconStreamer.onPageChanged(streamPage, streamPageSize,
+        streamerOnPageChanged(streamPage, streamPageSize,
                                      app().gpu(), app().renderer(),
                                      m_grid->allIcons());
     }
@@ -14161,16 +15995,26 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     // During Hold, drain immediately and load grid + sidebar under the opaque
     // cover so HOME/Close don't reveal empty tiles or blank side panel icons.
     if (m_deferredInitialAssetFrames > 0
-        && m_leaveSplashPhase != LeaveSplashPhase::Fade) {
+        && m_leaveSplashPhase != LeaveSplashPhase::Fade
+        && m_fastReturnStartupTick == 0) {
         if (m_leaveSplashPhase == LeaveSplashPhase::Hold)
             m_deferredInitialAssetFrames = 1;
         --m_deferredInitialAssetFrames;
         if (m_deferredInitialAssetFrames == 0) {
             DebugLog::log("[init] deferred initial icon/sidebar uploads start");
+            auto stageStart = std::chrono::steady_clock::now();
+            auto stageMs = [&stageStart]() {
+                const auto now = std::chrono::steady_clock::now();
+                const long ms = static_cast<long>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                    now - stageStart).count());
+                stageStart = now;
+                return ms;
+            };
             if (m_deferredStaticTextures) {
                 m_deferredStaticTextures = false;
                 loadStaticTextures();
             }
+            const long staticMs = stageMs();
             if (m_grid) {
                 int page = 0, pageSize = 1;
                 if (m_appLayoutMode == AppLayoutMode::DynamicLine) {
@@ -14180,22 +16024,77 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
                     page = m_grid->currentPage();
                     pageSize = std::max(1, m_grid->iconsPerPage());
                 }
-                m_iconStreamer.onPageChanged(page, pageSize,
+                streamerOnPageChanged(page, pageSize,
                                              app().gpu(), app().renderer(),
                                              m_grid->allIcons());
             }
+            const long gridMs = stageMs();
             // Hitch is fine under opaque Hold; empty sidebars after fade are not.
             reloadSidebarIcons();
             m_leaveSplashPendingSidebarReload = false;
+            DebugLog::log("[return] deferred uploads static=%ldms grid=%ldms sidebar=%ldms",
+                          staticMs, gridMs, stageMs());
             DebugLog::log("[init] deferred initial icon/sidebar uploads done");
+        }
+    }
+
+    if (m_returnSnapshotSettleSec > 0.f && m_deferredInitialAssetFrames == 0
+        && m_fastReturnStartupTick == 0 && !leaveSplashActive()) {
+        m_returnSnapshotSettleSec -= dt;
+        if (m_returnSnapshotSettleSec <= 0.f) {
+            m_returnSnapshotSaveWaiting = true;
+            m_returnSnapshotSaveFuture = m_threadPool.submit([]() {
+                switchu::return_snapshot::finish();
+            });
+        }
+    }
+    // Rewrite the snapshot only once music has resumed and close-return has
+    // settled, so the write doesn't compete with them for the SD card.
+    if (m_returnSnapshotSaveWaiting
+        && (!m_returnSnapshotSaveFuture.valid()
+            || m_returnSnapshotSaveFuture.wait_for(std::chrono::seconds(0)) == std::future_status::ready)) {
+        if (!switchu::return_snapshot::savePending()) {
+            m_returnSnapshotSaveWaiting = false;
+        } else {
+            const bool audioBusy = (m_audioInitPending && !m_launcher.appHasForeground())
+                || m_audioFuture.valid() || m_audioPlaybackRestorePending
+                || m_audioSeekAfterHoldoff || m_wakeMusicResumeFrames > 0
+                || (m_audioStarted && m_audio.seekInProgress());
+            const bool busy = audioBusy || m_themePresetScanFuture.valid() || heavyReturnPace()
+                || m_returnPreloadPaceSec > 0.f || leaveSplashActive();
+            m_returnSnapshotWaitSec += dt;
+            m_returnSnapshotQuietSec = busy ? 0.f : m_returnSnapshotQuietSec + dt;
+            if (m_returnSnapshotQuietSec >= 1.f || m_returnSnapshotWaitSec >= 30.f) {
+                m_returnSnapshotSaveWaiting = false;
+                if (audioBusy)
+                    switchu::return_snapshot::cancelSave();
+                else
+                    m_returnSnapshotSaveFuture = m_threadPool.submit([]() {
+                        switchu::return_snapshot::save();
+                    });
+            }
         }
     }
 
     // Warm the poster-presence cache off-thread once the first frames are out,
     // so the first grid<->row switch doesn't stat every title on the UI thread.
-    // Any return settle keeps SD free while browse soft-lands / paced preload runs.
-    const bool closeReturnSettling = m_returnPreloadPaceSec > 0.f
-        || m_iconStreamer.softLandingActive();
+    // Close-return keeps SD free while browse soft-lands / paced preload runs.
+    if (m_heavyAppExitReturn && !leaveSplashActive()
+        && m_returnPreloadPaceSec <= 0.f
+        && !m_iconStreamer.softLandingActive()) {
+        m_heavyAppExitReturn = false;
+        DebugLog::log("[leave] heavy app-exit settled");
+    }
+    if (m_lowMemoryHomeReturn && !leaveSplashActive()
+        && m_returnPreloadPaceSec <= 0.f
+        && !m_iconStreamer.softLandingActive()
+        && m_ftRemountBrowseRestored) {
+        m_lowMemoryHomeReturn = false;
+        DebugLog::log("[leave] low-memory HOME return settled");
+    }
+    const bool closeReturnSettling = heavyReturnPace()
+        && (m_returnPreloadPaceSec > 0.f || m_iconStreamer.softLandingActive()
+            || (m_lowMemoryHomeReturn && !m_ftRemountBrowseRestored));
     if (!m_posterPresenceWarmStarted && m_deferredInitialAssetFrames == 0
         && !leaveSplashActive() && m_model.count() > 0
         && !closeReturnSettling) {
@@ -14214,9 +16113,12 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
 
     // Pre-scan installed themes / icon packs off-thread once HOME has settled
     // (music restore done) so the first Theme Shop open doesn't walk the SD card.
+    pollThemePresetScan();
     if (!m_themeShopScanWarmStarted && m_posterPresenceWarmStarted
         && !m_audioPlaybackRestorePending && !m_audioSeekAfterHoldoff
-        && !m_allPresets.empty()) {
+        && !m_themePresetScanFuture.valid()
+        && !m_allPresets.empty()
+        && !m_lowMemoryHomeReturn) {
         if (m_themeShopScanWarmDelay > 0)
             --m_themeShopScanWarmDelay;
         else
@@ -14335,7 +16237,8 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         m_audioSeekAfterHoldoff = false;
     }
 
-    if (m_audioInitPending) {
+    // Keep the SD card free for the first HOME art on a fast return.
+    if (m_audioInitPending && m_deferredInitialAssetFrames == 0) {
         if (m_launcher.appHasForeground()) {
             if (!m_audioHeldLogged) {
                 m_audioHeldLogged = true;
@@ -14892,6 +16795,14 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
 
 // Legend entries for the current screen, plus the always-visible R3 "Info" chip.
 // With the legend hidden only Info remains.
+const std::vector<WiiUMenuApp::ActionHint>& WiiUMenuApp::cachedActionHints() {
+    if (!m_actionHintsFrameValid) {
+        m_actionHintsFrame = buildActionHints();
+        m_actionHintsFrameValid = true;
+    }
+    return m_actionHintsFrame;
+}
+
 std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildActionHints() {
     std::vector<ActionHint> hints = buildScreenActionHints();
     if (hints.empty())
@@ -14905,11 +16816,15 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildActionHints() {
         && m_heroCustomize->isAdjusting();
     const bool paletteAdjust = m_paletteCustomize && m_paletteCustomize->isActive()
         && m_paletteCustomize->isAdjusting();
+    // Software tab shortcuts live in the legend, so keep it open there too.
+    const bool folderSoftware = m_folderOptions && m_folderOptions->isActive()
+        && m_folderOptions->isSoftwareTab();
     // Controller Test: always expand Hold close / Touch test. L3/R3 are part of
     // the button grid here, so the Info toggle is unreachable / misleading —
     // a hidden legend soft-locks players who don't know to hold B.
     if (!m_config.actionHintsVisible
-        && !controllerTest && !screenSizeAdjust && !artworkAdjust && !paletteAdjust)
+        && !controllerTest && !screenSizeAdjust && !artworkAdjust && !paletteAdjust
+        && !folderSoftware)
         hints.clear();
     const bool textEntry = m_textEntry && m_textEntry->isActive();
     // Cap screen hints so Info (always last) is not dropped by kHintMaxItems.
@@ -14923,7 +16838,8 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildActionHints() {
     const bool skipInfo =
         artworkAdjust
         || controllerTest
-        || screenSizeAdjust;
+        || screenSizeAdjust
+        || folderSoftware;
     if (!skipInfo) {
         hints.push_back({buttonGlyph(nxui::Button::RStick),
                          nxui::I18n::instance().tr("hint.info", "Info")});
@@ -15193,6 +17109,20 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildScreenActionHints() {
     if (m_folderOptions && m_folderOptions->isActive()) {
         add(buttonGlyph(nxui::Button::B), i18n.tr("hint.back", "Back"));
         add(buttonGlyph(nxui::Button::A), i18n.tr("hint.select", "Select"));
+        if (m_folderOptions->isSoftwareTab()) {
+            if (m_folderOptions->softwareDropdownActive())
+                return hints;
+            add(buttonGlyph(nxui::Button::Y),
+                i18n.tr("folder.software_sort_short", "Sort"));
+            add(buttonGlyph(nxui::Button::ZL),
+                i18n.tr("folder.software_filter_short", "Filter"));
+            add(buttonGlyph(nxui::Button::ZR),
+                i18n.tr("folder.software_origin_short", "Type"));
+            add(buttonGlyph(nxui::Button::X), i18n.tr("hint.search", "Search"));
+            if (m_folderOptions->softwareSearchActive())
+                add(buttonGlyph(nxui::Button::Plus),
+                    i18n.tr("folder.software_clear", "Clear"));
+        }
         return hints;
     }
 
@@ -15351,7 +17281,7 @@ float WiiUMenuApp::hintCapsuleWidth(const std::string& icon, const std::string& 
 }
 
 void WiiUMenuApp::syncHintCapsules(float dt) {
-    std::vector<ActionHint> hints = buildActionHints();
+    std::vector<ActionHint> hints = cachedActionHints();
     // Keyboard may carry ~9 shortcuts + Info across two footer rows.
     const int cap = (m_textEntry && m_textEntry->isActive()) ? 11 : kHintMaxItems;
     if ((int)hints.size() > cap)
@@ -15814,7 +17744,7 @@ void WiiUMenuApp::renderActionHintBar(nxui::Renderer& ren) {
     drawSide(false, nRight);
 }
 void WiiUMenuApp::renderActionHintPanel(nxui::Renderer& ren) {
-    std::vector<ActionHint> hints = buildActionHints();
+    const std::vector<ActionHint>& hints = cachedActionHints();
     if (hints.empty())
         return;
 
@@ -15942,10 +17872,15 @@ nxui::Rect WiiUMenuApp::pageArrowRect(bool left) {
         const float cx = left ? leftGutterMid : rightGutterMid;
 
         // Folders: vertically mid on the plate. Home grid: just under the
-        // centred side-icon columns (not beside them).
-        const float cy = (m_openFolderId != 0)
+        // live side-rail columns so arrows stay aligned as rails grow/shrink.
+        float cy = (m_openFolderId != 0)
             ? contentMidY
-            : (m_homeLayout.sidebarBottomY() + 18.f + kPageArrowH * 0.5f);
+            : (portraitRailBottomY() + 18.f + kPageArrowH * 0.5f);
+        if (m_openFolderId == 0) {
+            const float minCy = portraitRailBottomY() + 8.f + kPageArrowH * 0.5f;
+            const float maxCy = m_homeLayout.pageIndicator().y - 8.f - kPageArrowH * 0.5f;
+            cy = std::max(minCy, std::min(cy, maxCy));
+        }
         return {cx - kPageArrowW * 0.5f, cy - kPageArrowH * 0.5f, kPageArrowW, kPageArrowH};
     }
 
@@ -16358,11 +18293,11 @@ void WiiUMenuApp::reloadGiftTexture() {
                     image.rgba.data(), image.width, image.height);
         }
         if (!loaded)
-            loaded = m_giftTex.loadFromFile(
+            loaded = switchu::icons::loadPlainTexture(m_giftTex,
                 app().gpu(), app().renderer(), kGiftImagePath, 256);
     }
     if (!loaded)
-        m_giftTex.loadFromFile(app().gpu(), app().renderer(), bundled, 256);
+        switchu::icons::loadPlainTexture(m_giftTex, app().gpu(), app().renderer(), bundled, 256);
     rebindGiftTextures();
 }
 
@@ -16584,6 +18519,17 @@ void WiiUMenuApp::unwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
 }
 
 void WiiUMenuApp::finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
+    // Side-rail unwrap passes icon=nullptr. Bind the matching HOME tile so the
+    // title pill, poster frame, and line layout still refresh in place.
+    if (!icon && m_grid) {
+        for (const auto& candidate : m_grid->allIcons()) {
+            if (candidate && candidate->titleId() == titleId) {
+                icon = candidate.get();
+                break;
+            }
+        }
+    }
+
     if (!m_giftStore.unwrap(titleId)) {
         // Already cleared (e.g. Open all raced a single unwrap) — still refresh UI.
         if (!icon)
@@ -16591,8 +18537,48 @@ void WiiUMenuApp::finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
     }
 
     const int idx = findTitleIndex(titleId);
-    const std::string realTitle = (idx >= 0 && idx < m_model.count())
+    std::string realTitle = (idx >= 0 && idx < m_model.count())
         ? m_model.at(idx).title : std::string{};
+    // Rail pins are exclusive of the HOME model, so the catalog is the fallback.
+    if (realTitle.empty()) {
+        for (const auto& app : m_allApps) {
+            if (app.titleId == titleId && !app.title.empty()) {
+                realTitle = app.title;
+                break;
+            }
+        }
+    }
+
+    auto refreshUnwrappedTitlePill = [this](std::uint64_t unwrappedId,
+                                            const std::string& title) {
+        if (!m_titlePill || title.empty() || unwrappedId == 0)
+            return;
+        auto* current = focusManager().current();
+        if (!current)
+            return;
+        // Match by title id: the wrap animation can finish after the focused
+        // widget pointer no longer equals the tile that started unwrap.
+        if (current->tag() == "glossy_icon") {
+            if (static_cast<GlossyIcon*>(current)->titleId() != unwrappedId)
+                return;
+            m_titlePill->setText(title);
+            m_titlePill->setVisible(true);
+            return;
+        }
+        if (!isRailButton(current))
+            return;
+        int side = -1, slot = -1;
+        if (!resolveFocusedRailSlot(side, slot) || slot < 0)
+            return;
+        const auto& railSide = side == 0 ? m_sideRail.left : m_sideRail.right;
+        if (static_cast<std::size_t>(slot) >= railSide.size())
+            return;
+        const auto& slotData = railSide[static_cast<std::size_t>(slot)];
+        if (!slotData.isTitle() || slotData.titleId != unwrappedId)
+            return;
+        m_titlePill->setText(title);
+        m_titlePill->setVisible(true);
+    };
 
     // Larger saved spans need a layout rebuild once the wrap lifts.
     const bool needsReflow = [&]() {
@@ -16609,6 +18595,7 @@ void WiiUMenuApp::finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
             applyDisplayModel(buildRootFolderModel(), titleId, false, {}, true);
             paceShelfAfterOverlayClose();
         }
+        refreshUnwrappedTitlePill(titleId, realTitle);
         return;
     }
 
@@ -16634,6 +18621,7 @@ void WiiUMenuApp::finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
         if (!realTitle.empty()) {
             icon->setTitle(realTitle);
             icon->setAccessibilityLabel(realTitle);
+            refreshUnwrappedTitlePill(titleId, realTitle);
         }
         auto& i18n = nxui::I18n::instance();
         icon->setAccessibilityRole(i18n.tr("accessibility.roles.game", "game"));
@@ -16642,10 +18630,10 @@ void WiiUMenuApp::finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
                 icon->setAccessibilityHint(m_config.pageEdgeJumpHold
                     ? i18n.tr(
                         "accessibility.hints.game_launchable_rewrap_edge",
-                        "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page.")
+                        "A to launch. Plus for options. Hold Plus for actions. Hold Minus to rewrap as a gift. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page.")
                     : i18n.tr(
                         "accessibility.hints.game_launchable_rewrap",
-                        "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page."));
+                        "A to launch. Plus for options. Hold Plus for actions. Hold Minus to rewrap as a gift. Y to move. ZL or ZR to change page."));
             } else {
                 icon->setAccessibilityHint(m_config.pageEdgeJumpHold
                     ? i18n.tr(
@@ -16669,7 +18657,10 @@ void WiiUMenuApp::finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
         }
         icon->startAppear(0.f);
         if (m_grid) {
-            m_iconStreamer.reloadTitle(titleId, m_grid->currentPage(),
+            // Single-row caches strip geometry; a 1×1 Gift that unwraps into a
+            // poster stayed square until focus moved.
+            m_grid->invalidateLineLayout();
+            streamerReloadTitle(titleId, m_grid->currentPage(),
                                        m_grid->iconsPerPage(),
                                        app().gpu(), app().renderer(),
                                        m_grid->allIcons());
@@ -16681,6 +18672,9 @@ void WiiUMenuApp::finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
         m_sideRailTitleIconKeys.erase(titleId);
         syncSideRailTitleIcons();
     }
+    // Rail unwrap binds the HOME tile (or none). Refresh after the rail label
+    // so the focused pin does not keep showing "Gift" until focus moves.
+    refreshUnwrappedTitlePill(titleId, realTitle);
 }
 
 void WiiUMenuApp::unwrapAllGifts() {
@@ -16702,6 +18696,22 @@ void WiiUMenuApp::unwrapAllGifts() {
     m_sideRailTitleContrastMasks.clear();
     m_sideRailTitleIconKeys.clear();
     syncSideRailTitleIcons();
+    if (m_titlePill) {
+        auto* current = focusManager().current();
+        if (current && current->tag() == "glossy_icon") {
+            auto* icon = static_cast<GlossyIcon*>(current);
+            if (icon->titleId() != 0 && !icon->title().empty()) {
+                m_titlePill->setText(icon->title());
+                m_titlePill->setVisible(true);
+            }
+        } else if (current && isRailButton(current)) {
+            if (AppletButton* btn = static_cast<AppletButton*>(current);
+                btn && !btn->label().empty()) {
+                m_titlePill->setText(btn->label());
+                m_titlePill->setVisible(true);
+            }
+        }
+    }
     paceShelfAfterOverlayClose();
 }
 
@@ -17258,7 +19268,7 @@ bool WiiUMenuApp::flipDynamicLinePage(int dir) {
     if (m_editMode)
         followSingleRowEditFocus(best);
 
-    m_iconStreamer.onPageChanged(best, 1, app().gpu(), app().renderer(),
+    streamerOnPageChanged(best, 1, app().gpu(), app().renderer(),
                                  m_grid->allIcons());
     m_audio.playSfx(Sfx::PageChange);
     kickPageArrow(dir);
@@ -17322,12 +19332,54 @@ bool WiiUMenuApp::snapGridRowEdge(int dir) {
     if (m_editMode)
         m_editTargetIndex = target;
 
-    m_iconStreamer.onPageChanged(page, perPage, app().gpu(), app().renderer(),
+    streamerOnPageChanged(page, perPage, app().gpu(), app().renderer(),
                                  m_grid->allIcons());
     m_audio.playSfx(Sfx::PageChange);
     kickPageArrow(dir);
     updateCursor();
     return true;
+}
+
+void WiiUMenuApp::retargetEditDropAfterPageFlip(int page) {
+    if (!m_editMode || !m_grid || m_editTargetIndex < 0)
+        return;
+    const int perPage = std::max(1, m_grid->iconsPerPage());
+    const int sourcePage = m_editSourceIndex >= 0
+        ? m_editSourceIndex / perPage : -1;
+    if (page == sourcePage && m_editSourceIndex >= 0) {
+        m_editTargetIndex = m_editSourceIndex;
+    } else {
+        const auto size = m_editHeldTitleId != 0
+            ? layoutSlotSpan(m_editHeldTitleId)
+            : switchu::widgets::WidgetSize{1, 1};
+        std::vector<std::uint64_t> slots = viewLayoutSlots();
+        if (m_editHeldTitleId != 0)
+            std::replace(slots.begin(), slots.end(), m_editHeldTitleId,
+                         std::uint64_t{0});
+        const int local = m_editTargetIndex % perPage;
+        int cand = page * perPage + local;
+        if (cand >= m_model.count())
+            cand = std::max(0, m_model.count() - 1);
+        int drop = layoutDropAnchorFor(slots, cand, size);
+        if (drop < 0 || drop / perPage != page) {
+            drop = -1;
+            const int pageEnd = std::min(page * perPage + perPage,
+                                         static_cast<int>(slots.size()));
+            for (int i = page * perPage; i < pageEnd; ++i) {
+                if (!layoutFitsAt(slots, i, size))
+                    continue;
+                drop = i;
+                break;
+            }
+        }
+        m_editTargetIndex = drop >= 0 ? drop : cand;
+    }
+    if (m_editGhostIcon && m_editTargetIndex >= 0) {
+        m_editGhostTargetRect = m_grid->gridSpanRect(
+            m_editTargetIndex,
+            m_editGhostIcon->gridSpanColumns(),
+            m_editGhostIcon->gridSpanRows());
+    }
 }
 
 bool WiiUMenuApp::flipPage(int dir) {
@@ -17348,15 +19400,17 @@ bool WiiUMenuApp::flipPage(int dir) {
             return snapGridRowEdge(dir);
         }
     }
-    if (m_editMode && m_editTargetIndex >= 0) {
-        const int perPage = std::max(1, m_grid->iconsPerPage());
-        m_editTargetIndex = p * perPage + (m_editTargetIndex % perPage);
-        if (m_editTargetIndex >= m_model.count())
-            m_editTargetIndex = std::max(0, m_model.count() - 1);
-    }
+    if (m_editMode && m_editTargetIndex >= 0)
+        retargetEditDropAfterPageFlip(p);
     m_grid->startPageTransition(p, dir);
     m_audio.playSfx(Sfx::PageChange);
     kickPageArrow(dir);
+    if (m_editMode) {
+        const int perPage = std::max(1, m_grid->iconsPerPage());
+        streamerOnPageChanged(p, perPage, app().gpu(), app().renderer(),
+                              m_grid->allIcons());
+    }
+    updateCursor();
     return true;
 }
 
@@ -17405,7 +19459,7 @@ bool WiiUMenuApp::jumpToPageEdge(int dir) {
             focusManager().setFocus(focused);
         if (m_editMode)
             followSingleRowEditFocus(target);
-        m_iconStreamer.onPageChanged(target, 1, app().gpu(), app().renderer(),
+        streamerOnPageChanged(target, 1, app().gpu(), app().renderer(),
                                      m_grid->allIcons());
         m_audio.playSfx(Sfx::PageChange);
         kickPageArrow(dir);
@@ -17422,19 +19476,9 @@ bool WiiUMenuApp::jumpToPageEdge(int dir) {
     const int cur = m_grid->currentPage();
     if (target == cur)
         return false;
-    if (m_editMode && m_editTargetIndex >= 0) {
-        const int perPage = std::max(1, m_grid->iconsPerPage());
-        m_editTargetIndex = target * perPage + (m_editTargetIndex % perPage);
-        if (m_editTargetIndex >= m_model.count())
-            m_editTargetIndex = std::max(0, m_model.count() - 1);
-    }
+    if (m_editMode && m_editTargetIndex >= 0)
+        retargetEditDropAfterPageFlip(target);
     m_grid->startPageTransition(target, dir < 0 ? -1 : 1);
-    if (m_editMode && m_editGhostIcon && m_editTargetIndex >= 0) {
-        m_editGhostTargetRect = m_grid->gridSpanRect(
-            m_editTargetIndex,
-            m_editGhostIcon->gridSpanColumns(),
-            m_editGhostIcon->gridSpanRows());
-    }
     m_audio.playSfx(Sfx::PageChange);
     kickPageArrow(dir);
     return true;
@@ -17608,7 +19652,7 @@ void WiiUMenuApp::onRender(nxui::Renderer& ren) {
     }
 
     if (m_touchHitIndex >= 0 && !m_touchOnFocused && app().input().isTouching()) {
-        auto icons = m_grid->pageIcons();
+        const auto& icons = m_grid->pageIcons();
         if (m_touchHitIndex < (int)icons.size()) {
             nxui::Rect r = icons[m_touchHitIndex]->focusRect();
             float cr = icons[m_touchHitIndex]->cornerRadius();
@@ -17621,7 +19665,9 @@ void WiiUMenuApp::onRender(nxui::Renderer& ren) {
     if (m_themeRenderDebugFrames > 0) {
         nxui::Widget* focus = focusManager().current();
         nxui::Widget* focusParent = focus ? focus->parent() : nullptr;
-        std::vector<GlossyIcon*> pageIcons = m_grid ? m_grid->pageIcons() : std::vector<GlossyIcon*>();
+        const std::vector<GlossyIcon*> emptyPageIcons;
+        const std::vector<GlossyIcon*>& pageIcons =
+            m_grid ? m_grid->pageIcons() : emptyPageIcons;
         GlossyIcon* firstPageIcon = pageIcons.empty() ? nullptr : pageIcons.front();
         const nxui::Texture* firstTexture = firstPageIcon ? firstPageIcon->texture() : nullptr;
 

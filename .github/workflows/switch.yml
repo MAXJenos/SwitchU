@@ -89,6 +89,11 @@ jobs:
             xmake f --yes -p cross -m "${{ matrix.mode }}" -a aarch64 --toolchain=devkita64 -vD --root
           fi
 
+      - name: Verify Chinese keyboard and artwork file handling
+        run: |
+          g++ -std=c++20 -Iprojects/menu/src tests/pinyin_words_test.cpp projects/menu/src/settings/PinyinData.cpp -o /tmp/pinyin && /tmp/pinyin
+          g++ -std=c++20 -Iprojects/menu/src tests/artwork_io_test.cpp -o /tmp/art_io && /tmp/art_io
+
       - name: Check hero motion
         run: g++ -std=c++20 -Iprojects/menu/src tests/hero_motion_test.cpp -o /tmp/hero_motion && /tmp/hero_motion
 
@@ -99,7 +104,7 @@ jobs:
         run: g++ -std=c++20 -O2 -Iprojects/menu/src tests/optimize_test.cpp -lz -o /tmp/check_opt && /tmp/check_opt
 
       - name: Build SwitchU
-        run: xmake -vD --root
+        run: xmake -vD -k --root
 
       - name: Save Atmosphere-libs cache
         if: matrix.variant == 'sysmodule' && github.ref == 'refs/heads/master' && steps.atmo-cache.outputs.cache-hit != 'true'

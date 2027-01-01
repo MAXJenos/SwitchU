@@ -37,6 +37,7 @@
 #include "steamgriddb/SteamGridDbManager.hpp"
 #include "steamgriddb/ArtworkCache.hpp"
 #include "steamgriddb/ArtworkSlots.hpp"
+#include "steamgriddb/BlockCompress.hpp"
 #include "settings/SettingsScreen.hpp"
 #include "settings/GameOptionsScreen.hpp"
 #include "settings/SteamGridDbPickerScreen.hpp"
@@ -54,6 +55,7 @@
 #include "core/SideRail.hpp"
 #include "core/FolderStore.hpp"
 #include "core/GiftWrapStore.hpp"
+#include "core/TitleNameStore.hpp"
 #include "core/FolderPeekComposite.hpp"
 #include "core/WidgetStore.hpp"
 #include "core/ThemePreset.hpp"
@@ -143,6 +145,7 @@ private:
     // Track cursor movement direction between focused tiles/chrome for the
     // cursor-linked hero slide effect.
     void updateHeroSwitchDirectionFromFocus(nxui::Widget* focused);
+    bool applyFolderGridLayout(std::uint32_t folderId, int columns, int rows);
     void reflowHomeGrid();
     void reflowHomeShell();
     int activeGridColumns() const;
@@ -154,11 +157,10 @@ private:
     const std::vector<std::uint64_t>& viewLayoutSlots() const;
     /// Landscape slots, separate portrait slots, or the linked portrait view.
     std::vector<std::uint64_t>& mutableLayoutSlots();
-    void refreshDerivedPortraitLayout();
+    void refreshDerivedPortraitLayout(bool forceRebuildFromLandscape = false);
     void ensurePortraitLayoutEditable();
-    /// Write a linked portrait edit back into the landscape slots. Does not
-    /// turn Separate Portrait Layout on.
-    void projectLinkedPortraitLayout();
+    /// Write linked portrait slots into landscape (spatial). Save uses force.
+    void projectLinkedPortraitLayout(bool force = false);
     void setSeparatePortraitLayout(bool enabled);
     bool isTitleOnLandscapeHome(std::uint64_t titleId) const;
     bool isTitleOnPortraitHome(std::uint64_t titleId) const;
@@ -208,6 +210,8 @@ private:
     std::shared_ptr<GlossyIcon> makeDisplayIcon(const AppEntry& entry);
     nxui::Rect folderTileRect(std::uint32_t folderId) const;
     void snapCursorToFocus();
+    bool touchPointerActive();
+    void syncCursorMotionForInput();
     void syncEditJiggle();
     void syncPageIndicator();
     void flipPageFromEdge(int dir);
@@ -228,6 +232,8 @@ private:
     void setHideSideRails(bool hidden);
     bool sideRailsShown() const;
     void applySideRailVisibility();
+    // Live portrait rail bottom so page arrows follow 1–5 occupied slots.
+    float portraitRailBottomY() const;
     void reloadGiftTexture();
     void rebindGiftTextures();
     bool hasCustomGiftImage() const;
@@ -247,8 +253,11 @@ private:
     void renderRewrapHoldProgress(nxui::Renderer& ren);
     std::uint64_t focusedRewappableTitleId();
     // Soft-land streamer + paced hero preload after focus dumps back onto the
-    // poster shelf (folder / keyboard / SGDB / settings leave).
+    // poster shelf (folder / keyboard / SGDB / settings leave / HOME return).
     void paceShelfAfterOverlayClose();
+    // True while D-pad / recent focus motion should keep folder fills and
+    // game-artwork GPU uploads off the navigation frames.
+    bool holdHomeBrowseHeavyWork();
     nxui::Rect folderPanelRect() const;
     // Re-anchor open-folder glass + title after leave-splash / layout settles.
     void refreshOpenFolderChrome();
@@ -257,8 +266,14 @@ private:
     void syncFolderHeader();
     void createFolder(int targetSlot = -1);
     void showAddContextMenu(int targetSlot, const nxui::Rect& anchor);
-    // Touch hold on a HOME tile: compact popup (Move / Rewrap / Options).
+    // Touch hold / hold Plus: compact popup for tiles, folders, and rail buttons.
     void showTileHoldContextMenu();
+    void showRailHoldContextMenu();
+    void showHoldActionMenu();
+    void renameTitle(std::uint64_t titleId);
+    void confirmDeleteSoftware(std::uint64_t titleId, const std::string& title,
+                               bool closeGameOptionsOnSuccess);
+    void confirmDeleteFolder(std::uint32_t folderId);
     // Album button: default action (Applet / Full RAM / Menu), popup, and settings.
     void handleAlbumAction();
     void launchAlbumAppletMode();
@@ -292,6 +307,11 @@ private:
     void refreshRecentActivityDuration();
     void ensureRecentWidgetAssets(std::uint64_t titleId);
     void pollRecentWidgetAssets();
+    void ensureLockArtPrefetch();
+    void pollLockArtPrefetch();
+    void ensureLaunchExpandPrefetch();
+    void pollLaunchExpandPrefetch();
+    bool consumeLaunchExpandPrefetch(std::uint64_t titleId, const std::string& path);
     void syncRecentWidgetTextures();
     /// Queue tall/wide face decode. `forceReload` re-decodes even when a face
     /// is already resident (Tile Size change) without dropping the old GPU
@@ -302,9 +322,14 @@ private:
     void syncGameArtworkTextures(std::uint64_t titleId);
     switchu::widgets::WidgetSize gameGridSize(std::uint64_t titleId,
                                                AppLayoutMode mode) const;
+    // Preferred tile footprint saved in layout.json (before view demotion).
+    switchu::widgets::WidgetSize layoutStorageSpan(std::uint64_t titleId) const;
     // Footprint a title occupies in the grid layout. Widgets carry their own
     // size; games may be configured as 2x1, 4x2, 2x2, or 2x3 tiles.
     switchu::widgets::WidgetSize layoutSlotSpan(std::uint64_t titleId) const;
+    // Live HOME span after grid-fit demotion. Artwork decode must follow this,
+    // not the saved 2×2 / 2×3 preference, or a reflowed 2×1 stays blank.
+    switchu::widgets::WidgetSize artworkFaceSize(std::uint64_t titleId) const;
     // Anchor cell of the tile covering `cell`, or -1 when the cell is free.
     int layoutSpanAnchorFor(int cell) const;
     int layoutSpanAnchorFor(const std::vector<std::uint64_t>& slots, int cell) const;
@@ -355,6 +380,9 @@ private:
     void updateLeaveSplashHandoff(float dt);
     bool leaveSplashActive() const;
     void renameFolder(std::uint32_t folderId);
+    std::string catalogTitleFor(std::uint64_t titleId) const;
+    std::string displayTitleFor(std::uint64_t titleId, const std::string& catalogTitle) const;
+    void applyTitleDisplayName(std::uint64_t titleId);
     void showFolderContextMenu(std::uint32_t folderId);
     bool saveFoldersOrReport(const char* operation);
     void createTextEntry();
@@ -393,6 +421,7 @@ private:
     // Re-push artwork rows to whichever options screen shows this title / folder.
     void refreshArtworkOptions(std::uint64_t titleId);
     void refreshGameOptionsHeaderIcon(std::uint64_t titleId);
+    void refreshFolderOptionsHeaderIcon();
     void onArtworkCropSaved(std::uint64_t titleId, bool posterPresentation = false,
                             bool railPresentation = false);
     void showArtworkToast(const std::string& msg, float seconds = 2.6f);
@@ -457,6 +486,7 @@ private:
     };
     std::vector<ActionHint> buildActionHints();
     std::vector<ActionHint> buildScreenActionHints();
+    const std::vector<ActionHint>& cachedActionHints();
 
     struct HintCapsule {
         std::string icon;
@@ -468,6 +498,8 @@ private:
         float swapT  = 1.f;                // 0..1
     };
     std::vector<HintCapsule> m_hintCapsules;
+    std::vector<ActionHint> m_actionHintsFrame;
+    bool m_actionHintsFrameValid = false;
     void  syncHintCapsules(float dt);
     float hintCapsuleWidth(const std::string& icon, const std::string& label);
     void renderActionHintBar(nxui::Renderer& ren);
@@ -494,6 +526,7 @@ private:
     nxui::Rect deletePageButtonRect() const;
     void kickPageArrow(int dir);
     bool flipPage(int dir);
+    void retargetEditDropAfterPageFlip(int page);
     // Hold ZL/ZR: first / last page (or shelf ends in single-row).
     // Skips last-page ZR when add-page owns that hold.
     bool jumpToPageEdge(int dir);
@@ -521,9 +554,9 @@ private:
     int   m_editEdgeHoldDir = 0; // -1 left, +1 right, 0 idle
     bool  m_editEdgeHoldPaged = false;
     bool  m_editEdgeHoldArmed = false;
-    // Hold Plus (Start) on an unwrapped title → rewrap with Add Page-style ring.
-    // m_rewrapPressSec tracks raw Plus time; ring progress starts only after
-    // kHomeChordTapMaxSec so a tap that opens options never paints the gift ring.
+    // Hold Minus (Select) on an unwrapped title → rewrap with Add Page-style ring.
+    // m_rewrapPressSec tracks raw Minus time; ring progress starts only after
+    // kHomeChordTapMaxSec so a tap that switches view never paints the gift ring.
     float m_rewrapHold = 0.f;
     float m_rewrapPressSec = 0.f;
     std::uint64_t m_rewrapHoldTitleId = 0;
@@ -550,6 +583,17 @@ private:
     /// Decode borrowed peeks into m_folderPeekCache (budgeted) so streamer
     /// poster swaps cannot overwrite folder stacks mid-display.
     int promoteBorrowedFolderPeeks(int maxPromotions);
+    /// Promote a few borrows, then allow streamer recycle only when none remain.
+    bool streamerMayRecycleTextures();
+    void streamerOnPageChanged(int currentPage, int iconsPerPage,
+                               nxui::GpuDevice& gpu, nxui::Renderer& ren,
+                               const std::vector<std::shared_ptr<GlossyIcon>>& allIcons);
+    void streamerForceReload(int currentPage, int iconsPerPage,
+                             nxui::GpuDevice& gpu, nxui::Renderer& ren,
+                             const std::vector<std::shared_ptr<GlossyIcon>>& allIcons);
+    void streamerReloadTitle(std::uint64_t titleId, int currentPage, int iconsPerPage,
+                             nxui::GpuDevice& gpu, nxui::Renderer& ren,
+                             const std::vector<std::shared_ptr<GlossyIcon>>& allIcons);
     std::uint64_t resolveFolderCoverTitleId(const switchu::folders::Folder& folder,
                                             bool preferPoster) const;
     bool preferSingleRowPosters() const;
@@ -562,7 +606,7 @@ private:
     // one-folder-per-frame fill instead of stalling the view toggle.
     void applyFolderCoversToIcons(int centerIndex = -1, int radius = -1,
                                   bool allowColdLoad = true);
-    // FT light / Battery Saver: drop peeks/composites/covers on folder tiles.
+    // Battery Saver / Frame Tap reclaim: drop peeks/composites/covers.
     void clearFolderCoversForFrameTapLight();
     bool folderTileNeedsArt(int index) const;
     void markFolderCoverFilled(int index);
@@ -653,8 +697,12 @@ private:
     void restoreFrameTapLightBrowse(const char* reason);
     void enterFrameTapLightPath(const char* reason);
     void leaveFrameTapLightPath(const char* reason);
-    // WaraWara shapes off while lite; theme wallpaper stays.
+    // WaraWara shapes off while Battery Saver / reclaim holds art down.
+    // Idle Frame Tap viewing keeps the animation.
     void applyFrameTapLiteBackground(bool lite);
+    // Folder faces + WaraWara follow frameTapArtSuppressed(), not the
+    // viewer light path itself.
+    void syncFrameTapVisualLite();
     // Persist + sync QS/Theme Shop; enter/leave lite when FT viewer is not holding it.
     void applyBatterySaver(bool enabled);
     void applyConsoleBatteryStatus(int percent, bool charging);
@@ -693,6 +741,9 @@ private:
     void pushGeoDisplayToScreen();
     void createControllerTest();
     void reloadThemePresets();
+    void loadStartupThemePresets();
+    void ensureAllThemePresets();
+    void pollThemePresetScan();
     // rebuildTab=false: update selection/tints without rebuildCurrentTab (Apply path).
     // forceEntries=false (Theme Shop open path) skips the SD-heavy theme / icon-pack
     // entry scans when nothing they depend on has changed since the last build.
@@ -737,6 +788,10 @@ private:
     void applySideRailState(bool rebuildGrid = false);
     void remountSidebarButtons();
     void syncSideRailTitleIcons();
+    // Drop rail pins whose titles left the catalog (uninstall / ejected card).
+    bool pruneMissingSideRailTitles();
+    // Remount after a pin drop, otherwise just restyle gift faces.
+    void refreshSideRailAfterCatalog();
     IconStreamer::DecodedIcon decodeRailTitleFace(std::uint64_t titleId) const;
     void setEditRailSlotsVisible(bool show);
     bool setEditTargetRail(int side, int slotIndex);
@@ -750,6 +805,13 @@ private:
     void showSystemRailOptions(switchu::siderail::SystemId sysId);
     void showRailTitleOptions(std::uint64_t titleId, nxui::Texture* icon);
     void bindGameOptionsFolderControls(std::uint64_t titleId, bool railPin);
+    // Shared Game Options / Folder Options membership write. Game Options locks
+    // the last location; Folder Options restores HOME when this folder was last.
+    bool setTitleFolderMembership(std::uint32_t folderId, std::uint64_t titleId,
+                                  bool member, bool restoreHomeIfLast);
+    void bindFolderOptionsSoftwareControls(std::uint32_t folderId);
+    void fillFolderSoftwareCatalog(std::uint32_t folderId);
+    void queryFolderSoftwarePlayStats(bool lastPlayed, bool playtime);
     void openAppliedIconPackTint();
     void fillSideRailSystemVisibility(GameOptionsScreen::GameInfo& game) const;
     void bindSideRailSystemVisibility();
@@ -811,6 +873,10 @@ private:
     bool folderArtSuppressedByLite() const;
     // NeedHeadroom that free memory already covers (logs when true).
     bool frameTapHeadroomCoveredWithoutReclaim(std::uint32_t needMb) const;
+    // Shrink unused heap first, then test whether free memory covers FT.
+    // A heavy title can leave ~80 MB free; returning the unused tail often
+    // covers 42 MB + margin without dropping cards, art, or the leave splash.
+    bool prepareFrameTapHeadroom(std::uint32_t needMb);
     // Present at start: a connected viewer always gets the hard reclaim again.
     static constexpr const char* kFtViewerReclaimFlag =
         "sdmc:/config/SwitchU/ft_viewer_reclaim";
@@ -853,6 +919,8 @@ private:
     switchu::services::AutoThemeService m_autoTheme;
     switchu::services::FrameTapStatus m_frameTapStatus;
     bool                     m_frameTapLightActive = false;
+    // Last applied folder/WaraWara lite look. Tracks frameTapArtSuppressed().
+    bool                     m_ftVisualLite = false;
     // Focus ±4 while a viewer is connected: every card the single row shows
     // (pitch 158 px on 1280) has its art; ~8 posters of 600 KB extra.
     static constexpr int     kFrameTapLightBrowseRadius = 4;
@@ -929,6 +997,16 @@ private:
     ThemeColorSet            m_activeColors;
     nxui::ThemeMode          m_activeMode = nxui::ThemeMode::Light;
     std::vector<ThemePreset> m_allPresets;
+    std::string              m_themePresetFingerprint;
+    // True while m_allPresets only holds the themes HOME needs at startup.
+    bool                     m_themePresetsPartial = false;
+    struct ThemePresetScan {
+        std::string fingerprint;
+        std::vector<ThemePreset> presets;
+        std::vector<switchu::lockfonts::Entry> themeFonts;
+    };
+    std::shared_ptr<ThemePresetScan> m_themePresetScan;
+    std::future<void>        m_themePresetScanFuture;
     ThemePreset              m_effectivePreset;
 
     std::shared_ptr<WaraWaraBackground> m_background;
@@ -955,6 +1033,10 @@ private:
     /// Options header 1x1 face. Owned here so artwork-thumb rebuilds and
     /// streamer reloads cannot leave the chip pointing at a freed texture.
     std::unique_ptr<nxui::Texture> m_gameOptionsHeaderIcon;
+    /// Folder-options header cover. Owned here so folder-cover cache clears
+    /// cannot leave the preview pointing at a freed texture.
+    std::unique_ptr<nxui::Texture> m_folderOptionsHeaderIcon;
+    std::uint64_t m_folderOptionsCoverTitleId = 0;
     std::unique_ptr<nxui::Texture> m_customizeThumbs[4];
     std::string m_customizeThumbPaths[4];
     /// path + mtime/size fingerprint — same path with new bytes must reload.
@@ -990,7 +1072,8 @@ private:
     void syncLockAuthToThemeShop();
     void beginLockAuthEnroll(int mode);
     void beginLockAuthDisable();
-    bool gateLockAuthSettingsChange(std::function<void()> afterVerify);
+    bool gateLockAuthSettingsChange(std::function<void()> afterVerify,
+                                    bool force = false);
     void handleLockAuthDone(switchu::lockauth::LockAuthOverlay::PendingAction action);
     void promptLockAuthPassword();
     void handleLockAuthPasswordAccepted(const std::string& value);
@@ -1037,6 +1120,7 @@ private:
     nxui::Rect m_folderHeaderRest{410.f, 78.f, 460.f, 58.f};
 
     AudioManager m_audio;
+    std::uint64_t m_qsPlaylistRevision = 0;
     AccessibilityManager m_accessibility;
     std::future<void>    m_audioFuture;
     std::future<void>    m_configSaveFuture;
@@ -1086,6 +1170,7 @@ private:
     nxui::ThreadPool m_threadPool{2};
     SidebarManager  m_sidebar;
     switchu::siderail::State m_sideRail = switchu::siderail::makeDefaultState();
+    bool m_sideRailNeedsRemount = false;
     /// Owned GPU faces for title pins (AppletButton holds raw pointers).
     std::unordered_map<std::uint64_t, std::unique_ptr<nxui::Texture>> m_sideRailTitleIcons;
     /// Adaptive-contrast twins for colour rail title/system override faces.
@@ -1132,6 +1217,11 @@ private:
     // Same-frame A after edit place: icon action exits edit, then bubbled root
     // A would arm Activate and open/launch the tile — suppress that press.
     bool m_editPlacementConsumedA = false;
+    // Same-frame B after folder leave: icon action closes the folder and keeps
+    // move mode, then bubbled root B would cancel the grab — suppress that press.
+    bool m_editConsumedB = false;
+    // Overlay A/B hides the menu before bubbled root sees the same press.
+    bool m_overlayActionConsumed = false;
     int  m_editSourceIndex   = -1;
     int  m_editTargetIndex   = -1;
     int  m_editOriginRootSlot = -1;
@@ -1186,6 +1276,7 @@ private:
         std::uint8_t* pixels = nullptr;
         int w = 0;
         int h = 0;
+        steamgriddb::artwork::CompressedImage compressed;
         ~FolderCoverPrefetch() { if (pixels) std::free(pixels); }
     };
     std::unordered_map<std::uint64_t, std::shared_ptr<FolderCoverPrefetch>>
@@ -1197,6 +1288,7 @@ private:
         std::uint32_t folderId = 0;
         switchu::folders::Folder folderSnapshot{};
         switchu::folders::peek_composite::BakedImage image;
+        steamgriddb::artwork::CompressedImage compressed;
         std::atomic<bool> cancelled{false};
         bool failed = false;
         long elapsedMs = 0;
@@ -1212,6 +1304,8 @@ private:
     std::unordered_set<std::uint64_t> m_folderPeekBorrowed;
     switchu::folders::FolderStore m_folderStore;
     switchu::gifts::GiftWrapStore m_giftStore;
+    switchu::names::TitleNameStore m_titleNameStore;
+    std::unordered_map<std::uint64_t, std::string> m_catalogTitles;
     switchu::widgets::WidgetStore m_widgetStore;
     std::uint64_t m_recentWidgetAssetTitleId = 0;
     std::uint64_t m_recentWidgetLoadedTitleId = 0;
@@ -1222,6 +1316,8 @@ private:
         std::uint64_t titleId = 0;
         steamgriddb::artwork::DecodedImage hero;
         steamgriddb::artwork::DecodedImage logo;
+        steamgriddb::artwork::CompressedImage heroCompressed;
+        steamgriddb::artwork::CompressedImage logoCompressed;
         IconStreamer::DecodedIcon icon;
         std::atomic<bool> cancelled{false};
         std::int64_t elapsedMs = 0;
@@ -1230,10 +1326,38 @@ private:
     std::shared_ptr<RecentWidgetAssetDecodeState> m_recentWidgetAssetReady;
     std::future<void> m_recentWidgetAssetFuture;
     int m_recentWidgetAssetUploadStage = 0;
+    struct LockArtPrefetchState {
+        std::uint64_t titleId = 0;
+        std::vector<std::uint8_t> hero;
+        steamgriddb::artwork::CompressedImage heroCompressed;
+        int heroW = 0;
+        int heroH = 0;
+        std::vector<std::uint8_t> icon;
+        int iconW = 0;
+        int iconH = 0;
+        std::atomic<bool> cancelled{false};
+        std::atomic<bool> done{false};
+    };
+    std::shared_ptr<LockArtPrefetchState> m_lockArtPrefetch;
+    std::future<void> m_lockArtPrefetchFuture;
+    struct LaunchExpandPrefetchState {
+        std::uint64_t titleId = 0;
+        std::string path;
+        std::vector<std::uint8_t> rgba;
+        steamgriddb::artwork::CompressedImage compressed;
+        int w = 0;
+        int h = 0;
+        std::atomic<bool> cancelled{false};
+        std::atomic<bool> done{false};
+    };
+    std::shared_ptr<LaunchExpandPrefetchState> m_launchExpandPrefetch;
+    std::future<void> m_launchExpandPrefetchFuture;
     struct GameArtworkTextures {
         std::unique_ptr<nxui::Texture> hero;
         std::unique_ptr<nxui::Texture> logo;
         std::unique_ptr<nxui::Texture> poster;
+        bool decodedWide = false;
+        bool decodedTall = false;
     };
     std::unordered_map<std::uint64_t, GameArtworkTextures> m_gameArtwork;
     struct GameArtworkDecodeState {
@@ -1243,6 +1367,9 @@ private:
         steamgriddb::artwork::DecodedImage hero;
         steamgriddb::artwork::DecodedImage logo;
         steamgriddb::artwork::DecodedImage poster;
+        steamgriddb::artwork::CompressedImage heroCompressed;
+        steamgriddb::artwork::CompressedImage logoCompressed;
+        steamgriddb::artwork::CompressedImage posterCompressed;
         std::atomic<bool> cancelled{false};
         std::int64_t elapsedMs = 0;
     };
@@ -1258,6 +1385,9 @@ private:
         std::shared_ptr<GlossyIcon> icon;
     };
     std::unordered_map<std::uint64_t, RetainedImagePin> m_retainedImagePins;
+    // HOME tiles kept alive while a folder is open so close can put the same
+    // textured icons back instead of flashing an empty grid.
+    std::unordered_map<std::uint64_t, std::shared_ptr<GlossyIcon>> m_parkedHomeIcons;
     int m_widgetAssetPage = -1;
     bool m_widgetAssetsWereSliding = false;
     std::vector<std::uint8_t> m_widgetAssetCurrentScratch;
@@ -1274,6 +1404,9 @@ private:
     // Last page the user was on inside a given folder (restored on reopen).
     std::uint32_t m_folderResumePageId = 0;
     int m_folderResumePage = 0;
+    // HOME page when a folder was opened; rail closes restore this because
+    // the pin is not a grid tile that focusTitle can jump back to.
+    int m_homePageBeforeFolder = 0;
     std::uint64_t m_folderOpenFocusTitleId = 0;
     /// Leave-splash folder restore deferred until HUD/layers exist (frosted capture).
     std::uint32_t m_leaveRestoreFolderId = 0;
@@ -1386,6 +1519,18 @@ private:
     std::uint64_t m_gameOptionsTitleId = 0;
     bool m_gameOptionsMembershipChanged = false;
     std::uint32_t m_folderOptionsId = 0;
+    bool m_folderOptionsMembershipChanged = false;
+    bool m_pdmQueryReady = false;
+    struct FolderSoftwarePlayCache {
+        bool lastPlayedLoaded = false;
+        bool playtimeLoaded = false;
+        std::uint64_t playtimeSeconds = 0;
+        std::uint32_t lastPlayedMinutes = 0xFFFFFFFFu;
+    };
+    std::unordered_map<std::uint64_t, FolderSoftwarePlayCache> m_folderSoftwarePlayCache;
+    bool m_folderSoftwarePlayStatsLogging = false;
+    std::uint64_t m_folderSoftwarePlayStatsStartTick = 0;
+    int m_folderSoftwarePlayStatsTotal = 0;
     nxui::Widget* m_contextMenuReturnFocus = nullptr;
     nxui::Widget* m_homeLayoutMenuReturnFocus = nullptr;
     nxui::Widget* m_dialogReturnFocus = nullptr;
@@ -1408,6 +1553,11 @@ private:
     int  m_updateBootCheckDelayFrames = 0;
     int  m_updateBootInternetChecks = 0;
     bool m_deferredStaticTextures = false;
+    float m_returnSnapshotSettleSec = 0.f;
+    std::future<void> m_returnSnapshotSaveFuture;
+    bool  m_returnSnapshotSaveWaiting = false;
+    float m_returnSnapshotQuietSec = 0.f;
+    float m_returnSnapshotWaitSec = 0.f;
     int  m_deferredProfileFrames = 0;
     struct DeferredProfileList {
         std::vector<AccountUid> uids;
@@ -1433,6 +1583,8 @@ private:
     nxui::Texture m_leaveSplashTex;
     /// Poster uploaded for launch zoom when the grid tile shows icon/wide art.
     nxui::Texture m_launchPosterTex;
+    /// Uncropped parent art for the optional Expand launch style.
+    nxui::Texture m_launchExpandTex;
     enum class LeaveSplashPhase { None, Hold, Fade };
     LeaveSplashPhase m_leaveSplashPhase = LeaveSplashPhase::None;
     float m_leaveSplashHoldRemaining = 0.f;
@@ -1452,8 +1604,11 @@ private:
     static constexpr float kCloseReturnSplashFadeDur = 0.24f;
     // After min hold, keep cover up until visible tiles + sidebar have art.
     static constexpr float kLeaveSplashIconWaitMaxSec = 0.90f;
+    bool heavyReturnPace() const {
+        return m_heavyAppExitReturn || m_lowMemoryHomeReturn;
+    }
     float leaveSplashHoldDur() const {
-        return m_heavyAppExitReturn ? kCloseReturnSplashHoldDur : kLeaveSplashHoldDur;
+        return heavyReturnPace() ? kCloseReturnSplashHoldDur : kLeaveSplashHoldDur;
     }
     float leaveSplashFadeDur() const {
         return m_heavyAppExitReturn ? kCloseReturnSplashFadeDur : kLeaveSplashFadeDur;
@@ -1511,6 +1666,9 @@ private:
     bool m_fastReturnRequested = false;
     // True for AppletReturn after the title fully exited (not HOME suspend).
     bool m_heavyAppExitReturn = false;
+    // HOME suspend return that still had to reclaim for Frame Tap headroom.
+    // Keeps splash/pacing conservative without changing the normal zoom path.
+    bool m_lowMemoryHomeReturn = false;
     bool m_startLocked = false; // MenuStartMode::LockScreen with suspended game
     bool m_startupBoot = false;
     bool m_parentalLockActive = false; // PlayGuard / stock pctl play-timer lockout

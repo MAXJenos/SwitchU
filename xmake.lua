@@ -6,7 +6,7 @@ add_repositories("switch-repo https://github.com/PoloNX/switch-repo.git")
 includes("toolchain/*.lua")
 add_rules("mode.debug", "mode.release")
 
-local version = "1.6.1"
+local version = "1.6.2"
 local version_define = string.format('SWITCHU_VERSION="%s"', version)
 
 set_version(version)
@@ -58,6 +58,7 @@ target("nxui")
         add_files("lib/nxui/src/core/Texture_sdl2.cpp")
     else
         add_defines("NXUI_BACKEND_DEKO3D", {public = true})
+        add_defines("STBI_NEON")
         add_files("lib/nxui/src/core/GpuDevice.cpp")
         add_files("lib/nxui/src/core/Renderer.cpp")
         add_files("lib/nxui/src/core/Texture.cpp")

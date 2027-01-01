@@ -1,15 +1,16 @@
 #include "FolderPeekComposite.hpp"
 
 #include "launcher/AppListLoader.hpp"
+#include "steamgriddb/ArtworkCache.hpp"
 #include "steamgriddb/SteamGridDbManager.hpp"
 #include "core/DebugLog.hpp"
 
 #include <nxui/core/ImageDecode.hpp>
-#include <nxui/third_party/stb/stb_image.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -276,9 +277,25 @@ std::string cachePath(std::uint32_t folderId) {
     return std::string(kCacheDir) + "/" + name;
 }
 
+std::string compressedCachePath(std::uint32_t folderId) {
+    char name[64];
+    std::snprintf(name, sizeof(name), "%08X.2x3.%dx%d.bc7-cache",
+                  folderId, kWidth, kHeight);
+    return std::string(kCacheDir) + "/" + name;
+}
+
+std::uint32_t headerHash(const Header& header) {
+    const std::uint32_t hash = steamgriddb::artwork::hashBytes(
+        reinterpret_cast<const std::uint8_t*>(&header), sizeof(header));
+    return hash != 0 ? hash : 1u;
+}
+
 void remove(std::uint32_t folderId) {
+    steamgriddb::artwork::dropPendingCompressedWrites(compressedCachePath(folderId));
     std::error_code ec;
     std::filesystem::remove(cachePath(folderId), ec);
+    ec.clear();
+    std::filesystem::remove(compressedCachePath(folderId), ec);
 }
 
 bool save(const Folder& folder, const BakedImage& image) {
@@ -290,6 +307,9 @@ bool save(const Folder& folder, const BakedImage& image) {
 
     std::error_code ec;
     std::filesystem::create_directories(kCacheDir, ec);
+    steamgriddb::artwork::dropPendingCompressedWrites(compressedCachePath(folder.id));
+    std::error_code staleEc;
+    std::filesystem::remove(compressedCachePath(folder.id), staleEc);
 
     Header header{};
     fillHeader(header, folder, memberTitleIds(folder));
@@ -335,6 +355,32 @@ bool load(const Folder& folder, BakedImage& out) {
     out.width = kWidth;
     out.height = kHeight;
     return true;
+}
+
+bool loadCompressed(const Folder& folder, steamgriddb::artwork::CompressedImage& out) {
+    out = {};
+    if (folder.id == 0)
+        return false;
+    std::ifstream in(cachePath(folder.id), std::ios::binary);
+    if (!in)
+        return false;
+    Header header{};
+    in.read(reinterpret_cast<char*>(&header), sizeof(header));
+    if (!in || !headerMatches(header, folder, memberTitleIds(folder)))
+        return false;
+    out = steamgriddb::artwork::loadCompressedFile(
+        compressedCachePath(folder.id), 0, headerHash(header));
+    return !out.blocks.empty() && out.width == kWidth && out.height == kHeight;
+}
+
+void saveCompressed(const Folder& folder,
+                    const steamgriddb::artwork::CompressedImage& compressed) {
+    if (folder.id == 0 || compressed.blocks.empty())
+        return;
+    Header header{};
+    fillHeader(header, folder, memberTitleIds(folder));
+    steamgriddb::artwork::persistCompressedFile(
+        compressedCachePath(folder.id), 0, compressed, headerHash(header));
 }
 
 BakedImage bake(const Folder& folder) {
@@ -392,23 +438,21 @@ BakedImage bake(const Folder& folder) {
         if (i < peekCount) {
             const std::uint64_t titleId = titles[static_cast<std::size_t>(i)];
             const auto data = AppListLoader::loadIconData(titleId, false);
-            int w = 0, h = 0, ch = 0;
+            int w = 0, h = 0;
             std::uint8_t* raw = nullptr;
-            if (!data.empty()
-                && stbi_info_from_memory(data.data(), static_cast<int>(data.size()),
-                                         &w, &h, &ch)
-                && nxui::image::sizeAllowed(w, h, "(folder peek)")) {
-                nxui::image::BigDecode one(w, h);
-                raw = stbi_load_from_memory(data.data(), static_cast<int>(data.size()),
-                                            &w, &h, &ch, 4);
+            if (!data.empty()) {
+                // Cells are ~100 px; shrink during decode instead of holding a
+                // full NACP/SGDB face just to blit it into the mosaic.
+                raw = nxui::image::decodeMemory(
+                    data.data(), data.size(), std::max(cell * 2, 64), w, h);
             }
             if (raw && w > 0 && h > 0) {
                 blitScaledRounded(raw, w, h, out.rgba.data(), kWidth, kHeight,
                                   dx, dy, cell, cell, rad);
-                stbi_image_free(raw);
+                std::free(raw);
             } else {
                 if (raw)
-                    stbi_image_free(raw);
+                    std::free(raw);
                 fillRounded(out.rgba.data(), kWidth, kHeight, dx, dy, cell, cell, rad,
                             accentR, accentG, accentB, 128);
             }

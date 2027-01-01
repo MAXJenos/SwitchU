@@ -1,5 +1,9 @@
 #include "AdaptiveIconLoad.hpp"
 
+#include "core/ReturnSnapshot.hpp"
+#include <cstdio>
+
+#include <nxui/core/ImageDecode.hpp>
 #include <nxui/third_party/stb/stb_image.h>
 
 #include <algorithm>
@@ -436,16 +440,17 @@ bool decodeMaybeAdaptiveIcon(const std::string& path,
     if (path.empty())
         return false;
 
-    int w = 0, h = 0, ch = 0;
-    std::uint8_t* data = stbi_load(path.c_str(), &w, &h, &ch, 4);
+    int w = 0, h = 0;
+    // Shrink during decode so a large pack/preview PNG does not keep a full
+    // RGBA buffer only to nearest-neighbour it down immediately after.
+    std::uint8_t* data = nxui::image::decodeFile(path.c_str(), maxSide, w, h);
     if (!data || w <= 0 || h <= 0) {
         if (data)
-            stbi_image_free(data);
+            std::free(data);
         return false;
     }
 
     std::uint8_t* owned = data;
-    bool stbiOwned = true;
     if (maxSide > 0 && (w > maxSide || h > maxSide)) {
         const float scale = std::min(static_cast<float>(maxSide) / w,
                                      static_cast<float>(maxSide) / h);
@@ -463,9 +468,8 @@ bool decodeMaybeAdaptiveIcon(const std::string& path,
                                 4u);
                 }
             }
-            stbi_image_free(data);
+            std::free(data);
             owned = scaled;
-            stbiOwned = false;
             w = dw;
             h = dh;
         }
@@ -484,10 +488,7 @@ bool decodeMaybeAdaptiveIcon(const std::string& path,
         out.adaptive = false;
         out.meanLuma = 0.f;
         out.rgba.assign(owned, owned + static_cast<std::size_t>(w) * h * 4u);
-        if (stbiOwned)
-            stbi_image_free(owned);
-        else
-            std::free(owned);
+        std::free(owned);
         return true;
     }
 
@@ -528,10 +529,7 @@ bool decodeMaybeAdaptiveIcon(const std::string& path,
 
         out.adaptive = false;
         out.rgba.assign(owned, owned + static_cast<std::size_t>(w) * h * 4u);
-        if (stbiOwned)
-            stbi_image_free(owned);
-        else
-            std::free(owned);
+        std::free(owned);
         return !out.rgba.empty();
     }
 
@@ -539,10 +537,7 @@ bool decodeMaybeAdaptiveIcon(const std::string& path,
         normalizeToTintableMask(owned, w, h, mono.meanLuma);
         out.adaptive = true;
         out.rgba.assign(owned, owned + static_cast<std::size_t>(w) * h * 4u);
-        if (stbiOwned)
-            stbi_image_free(owned);
-        else
-            std::free(owned);
+        std::free(owned);
         return true;
     }
 
@@ -555,10 +550,7 @@ bool decodeMaybeAdaptiveIcon(const std::string& path,
         }
         out.adaptive = false;
         out.rgba.assign(owned, owned + static_cast<std::size_t>(w) * h * 4u);
-        if (stbiOwned)
-            stbi_image_free(owned);
-        else
-            std::free(owned);
+        std::free(owned);
         return !out.rgba.empty();
     }
 
@@ -571,11 +563,31 @@ bool decodeMaybeAdaptiveIcon(const std::string& path,
 
     out.adaptive = false;
     out.rgba.assign(owned, owned + static_cast<std::size_t>(w) * h * 4u);
-    if (stbiOwned)
-        stbi_image_free(owned);
-    else
-        std::free(owned);
+    std::free(owned);
     return !out.rgba.empty();
+}
+
+bool loadPlainTexture(nxui::Texture& out, nxui::GpuDevice& gpu, nxui::Renderer& ren,
+                      const std::string& path, int maxSide) {
+    namespace snap = switchu::return_snapshot;
+    if (!snap::active())
+        return out.loadFromFile(gpu, ren, path, maxSide);
+    const std::uint64_t stamp = snap::fileStamp(path);
+    const std::string key = path + "|plain|" + std::to_string(maxSide);
+    snap::Rgba cached;
+    if (snap::getRgba(key, stamp, cached))
+        return out.loadFromPixels(gpu, ren, cached.pixels.data(), cached.w, cached.h);
+    int w = 0, h = 0;
+    std::uint8_t* data = stamp ? nxui::image::decodeFile(path.c_str(), maxSide, w, h) : nullptr;
+    if (!data)
+        return out.loadFromFile(gpu, ren, path, maxSide);
+    cached.w = w;
+    cached.h = h;
+    cached.pixels.assign(data, data + static_cast<std::size_t>(w) * h * 4u);
+    snap::putRgba(key, stamp, cached);
+    const bool ok = out.loadFromPixels(gpu, ren, data, w, h);
+    std::free(data);
+    return ok;
 }
 
 bool loadMaybeAdaptiveIcon(nxui::Texture& out,
@@ -593,8 +605,44 @@ bool loadMaybeAdaptiveIcon(nxui::Texture& out,
         *outMeanLuma = 0.5f;
 
     DecodedAdaptiveIcon decoded;
-    if (!decodeMaybeAdaptiveIcon(path, decoded, maxSide, hslAdjust, outContrastMask != nullptr))
-        return false;
+    namespace snap = switchu::return_snapshot;
+    std::string snapKey;
+    std::uint64_t snapStamp = 0;
+    bool fromSnapshot = false;
+    if (snap::active() && !path.empty()) {
+        char params[128];
+        const HslAdjust hsl = hslAdjust ? *hslAdjust : HslAdjust{};
+        std::snprintf(params, sizeof(params), "|ui|%d|%d|%d|%.4f|%.4f|%.4f|%d|%d",
+                      maxSide, outContrastMask ? 1 : 0, hslAdjust && hsl.enabled ? 1 : 0,
+                      hsl.hue, hsl.sat, hsl.light, hsl.flatten ? 1 : 0, hsl.grayscale ? 1 : 0);
+        snapKey = path + params;
+        snapStamp = snap::fileStamp(path);
+        snap::Rgba cached;
+        if (snap::getRgba(snapKey, snapStamp, cached)
+            && (cached.extra.empty() || cached.extra.size() == cached.pixels.size())) {
+            decoded.w = cached.w;
+            decoded.h = cached.h;
+            decoded.adaptive = (cached.flags & 1u) != 0;
+            decoded.meanLuma = cached.value;
+            decoded.rgba = std::move(cached.pixels);
+            decoded.contrastMask = std::move(cached.extra);
+            fromSnapshot = true;
+        }
+    }
+    if (!fromSnapshot) {
+        if (!decodeMaybeAdaptiveIcon(path, decoded, maxSide, hslAdjust, outContrastMask != nullptr))
+            return false;
+        if (snapStamp != 0) {
+            snap::Rgba entry;
+            entry.w = decoded.w;
+            entry.h = decoded.h;
+            entry.flags = decoded.adaptive ? 1u : 0u;
+            entry.value = decoded.meanLuma;
+            entry.pixels = decoded.rgba;
+            entry.extra = decoded.contrastMask;
+            snap::putRgba(snapKey, snapStamp, entry);
+        }
+    }
 
     if (outMeanLuma)
         *outMeanLuma = decoded.meanLuma;
@@ -618,8 +666,17 @@ struct ColourProbeEntry {
     std::filesystem::file_time_type mtime{};
     bool colour = false;
 };
+struct MeanHslProbeEntry {
+    std::uintmax_t size = 0;
+    std::filesystem::file_time_type mtime{};
+    float h = 0.f;
+    float s = 0.45f;
+    float l = 0.55f;
+    bool ok = false;
+};
 std::mutex g_colourProbeMutex;
 std::unordered_map<std::string, ColourProbeEntry> g_colourProbeCache;
+std::unordered_map<std::string, MeanHslProbeEntry> g_meanHslProbeCache;
 
 } // namespace
 
@@ -641,18 +698,22 @@ bool probeIconLooksColour(const std::string& path) {
             return it->second.colour;
     }
 
-    int w = 0, h = 0, ch = 0;
-    std::uint8_t* data = stbi_load(path.c_str(), &w, &h, &ch, 4);
+    int w = 0, h = 0;
+    // Colour-vs-mono only samples pixels; 128 px is enough and avoids a full
+    // decode of a large custom icon just to classify it.
+    std::uint8_t* data = nxui::image::decodeFile(path.c_str(), 128, w, h);
     if (!data || w <= 0 || h <= 0) {
         if (data)
-            stbi_image_free(data);
+            std::free(data);
         return false;
     }
     const MonoStats stats = sampleMonochrome(data, w, h);
-    stbi_image_free(data);
+    std::free(data);
     const bool colour = !stats.mono;
     if (haveStamp) {
         std::lock_guard<std::mutex> lock(g_colourProbeMutex);
+        if (g_colourProbeCache.size() >= 256)
+            g_colourProbeCache.clear();
         g_colourProbeCache[path] = ColourProbeEntry{size, mtime, colour};
     }
     return colour;
@@ -664,15 +725,60 @@ bool probeIconMeanHsl(const std::string& path, float& outH, float& outS, float& 
     outL = 0.55f;
     if (path.empty())
         return false;
-    int w = 0, h = 0, ch = 0;
-    std::uint8_t* data = stbi_load(path.c_str(), &w, &h, &ch, 4);
-    if (!data || w <= 0 || h <= 0) {
-        if (data)
-            stbi_image_free(data);
-        return false;
+
+    std::error_code stampEc;
+    const std::uintmax_t size = std::filesystem::file_size(path, stampEc);
+    const bool haveSize = !stampEc;
+    stampEc.clear();
+    const auto mtime = std::filesystem::last_write_time(path, stampEc);
+    const bool haveStamp = haveSize && !stampEc;
+    if (haveStamp) {
+        std::lock_guard<std::mutex> lock(g_colourProbeMutex);
+        const auto it = g_meanHslProbeCache.find(path);
+        if (it != g_meanHslProbeCache.end()
+            && it->second.size == size && it->second.mtime == mtime) {
+            outH = it->second.h;
+            outS = it->second.s;
+            outL = it->second.l;
+            return it->second.ok;
+        }
     }
-    const bool ok = sampleMeanHsl(data, w, h, outH, outS, outL);
-    stbi_image_free(data);
+
+    namespace snap = switchu::return_snapshot;
+    const bool useSnap = haveSize && size > 0 && snap::active();
+    const std::string snapKey = useSnap ? path + "|hsl" : std::string();
+    snap::Blob cached;
+    bool ok = false;
+    if (useSnap && snap::get(snapKey, size, cached) && cached.size() == sizeof(float) * 4) {
+        float v[4];
+        std::memcpy(v, cached.data(), sizeof(v));
+        outH = v[0];
+        outS = v[1];
+        outL = v[2];
+        ok = v[3] != 0.f;
+    } else {
+        int w = 0, h = 0;
+        std::uint8_t* data = nxui::image::decodeFile(path.c_str(), 128, w, h);
+        if (!data || w <= 0 || h <= 0) {
+            if (data)
+                std::free(data);
+            return false;
+        }
+        ok = sampleMeanHsl(data, w, h, outH, outS, outL);
+        std::free(data);
+        if (useSnap) {
+            const float v[4] = {outH, outS, outL, ok ? 1.f : 0.f};
+            snap::Blob blob(sizeof(v));
+            std::memcpy(blob.data(), v, sizeof(v));
+            snap::put(snapKey, size, blob);
+        }
+    }
+    if (haveStamp) {
+        std::lock_guard<std::mutex> lock(g_colourProbeMutex);
+        if (g_meanHslProbeCache.size() >= 256)
+            g_meanHslProbeCache.clear();
+        g_meanHslProbeCache[path] = MeanHslProbeEntry{size, mtime, outH, outS, outL, ok};
+    }
     return ok;
 }
 

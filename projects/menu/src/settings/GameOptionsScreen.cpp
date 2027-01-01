@@ -229,8 +229,19 @@ void GameOptionsScreen::buildTabs() {
     }
 
     Tab data;
-    data.name = i18n.tr("game.data_management", "Data Management");
+    data.name = i18n.tr("game.data_management", "Data");
     data.glyph = TabGlyph::Storage;
+
+    {
+        SettingItem rename;
+        rename.label = i18n.tr("game.rename", "Rename");
+        rename.buttonLabel = i18n.tr("button.rename", "Rename");
+        rename.description = i18n.tr(
+            "game.rename_desc", "Change the name shown on HOME.");
+        rename.type = ItemType::Action;
+        rename.onChange = [this](SettingItem&) { if (m_renameCb) m_renameCb(); };
+        data.items.push_back(std::move(rename));
+    }
 
     if (m_game.canMove) {
         SettingItem move;
@@ -240,6 +251,49 @@ void GameOptionsScreen::buildTabs() {
         move.type = ItemType::Action;
         move.onChange = [this](SettingItem&) { if (m_moveCb) m_moveCb(); };
         data.items.push_back(std::move(move));
+    }
+
+    SettingItem erase;
+    if (m_game.iconOnly) {
+        erase.label = i18n.tr("game.remove_icon_only", "移除图标");
+        erase.buttonLabel = i18n.tr("button.remove", "移除");
+        erase.description = i18n.tr("game.remove_icon_only_desc",
+            "从桌面移除此游戏仅保留的图标。");
+        erase.type = ItemType::Action;
+        erase.destructive = true;
+    } else {
+        erase.label = i18n.tr("game.delete_software", "Delete Software");
+        erase.buttonLabel = i18n.tr("button.uninstall", "Uninstall");
+        erase.description = m_game.gameCard
+            ? i18n.tr("game.delete_gamecard_unavailable", "Game card software cannot be deleted from the console.")
+            : i18n.tr("game.delete_software_desc", "Delete software from the console.");
+        erase.type = m_game.gameCard ? ItemType::Info : ItemType::Action;
+        erase.destructive = !m_game.gameCard;
+    }
+    erase.onChange = [this](SettingItem&) { if (m_deleteSoftwareCb) m_deleteSoftwareCb(); };
+    data.items.push_back(std::move(erase));
+    if (!m_game.gameCard && !m_game.iconOnly) {
+        SettingItem keepIcon;
+        keepIcon.label = i18n.tr("game.delete_data_keep_icon", "删除数据（保留图标）");
+        keepIcon.buttonLabel = i18n.tr("button.delete", "删除");
+        keepIcon.description = i18n.tr("game.delete_data_keep_icon_desc",
+            "删除游戏数据，只在桌面保留图标（显示为未安装）。");
+        keepIcon.type = ItemType::Action;
+        keepIcon.destructive = true;
+        keepIcon.onChange = [this](SettingItem&) {
+            if (m_deleteDataCb) m_deleteDataCb();
+        };
+        data.items.push_back(std::move(keepIcon));
+    }
+
+    if (m_game.suspended) {
+        SettingItem close;
+        close.label = i18n.tr("game.close_title", "Close software");
+        close.buttonLabel = i18n.tr("button.close", "Close");
+        close.description = i18n.tr("game.close_desc", "Close the running software. Unsaved progress may be lost.");
+        close.type = ItemType::Action;
+        close.onChange = [this](SettingItem&) { if (m_closeSoftwareCb) m_closeSoftwareCb(); };
+        data.items.push_back(std::move(close));
     }
 
     {
@@ -305,7 +359,7 @@ void GameOptionsScreen::buildTabs() {
         // One short line — a newline + shortcut used to ellipsize oddly under indent.
         rewrap.description = i18n.tr(
             "game.rewrap_gift_desc",
-            "Wrap on HOME. Hold Plus to rewrap.");
+            "Wrap on HOME. Hold Minus to rewrap.");
         rewrap.type = ItemType::Action;
         rewrap.wellGroup = 1;
         rewrap.compactRow = true;
@@ -315,71 +369,7 @@ void GameOptionsScreen::buildTabs() {
         };
         data.items.push_back(std::move(rewrap));
     }
-
-    if (m_game.suspended) {
-        SettingItem close;
-        close.label = i18n.tr("game.close_title", "Close software");
-        close.buttonLabel = i18n.tr("button.close", "Close");
-        close.description = i18n.tr("game.close_desc", "Close the running software. Unsaved progress may be lost.");
-        close.type = ItemType::Action;
-        close.onChange = [this](SettingItem&) { if (m_closeSoftwareCb) m_closeSoftwareCb(); };
-        data.items.push_back(std::move(close));
-    }
-
-    SettingItem erase;
-    if (m_game.iconOnly) {
-        erase.label = i18n.tr("game.remove_icon_only", "移除图标");
-        erase.buttonLabel = i18n.tr("button.remove", "移除");
-        erase.description = i18n.tr("game.remove_icon_only_desc",
-            "从桌面移除此游戏仅保留的图标。");
-        erase.type = ItemType::Action;
-        erase.destructive = true;
-    } else {
-        erase.label = i18n.tr("game.delete_software", "Delete Software");
-        erase.buttonLabel = i18n.tr("button.uninstall", "Uninstall");
-        erase.description = m_game.gameCard
-            ? i18n.tr("game.delete_gamecard_unavailable", "Game card software cannot be deleted from the console.")
-            : i18n.tr("game.delete_software_desc", "Delete software from the console.");
-        erase.type = m_game.gameCard ? ItemType::Info : ItemType::Action;
-        erase.destructive = !m_game.gameCard;
-    }
-    erase.onChange = [this](SettingItem&) { if (m_deleteSoftwareCb) m_deleteSoftwareCb(); };
-    data.items.push_back(std::move(erase));
-    if (!m_game.gameCard && !m_game.iconOnly) {
-        SettingItem keepIcon;
-        keepIcon.label = i18n.tr("game.delete_data_keep_icon", "删除数据（保留图标）");
-        keepIcon.buttonLabel = i18n.tr("button.delete", "删除");
-        keepIcon.description = i18n.tr("game.delete_data_keep_icon_desc",
-            "删除游戏数据，只在桌面保留图标（显示为未安装）。");
-        keepIcon.type = ItemType::Action;
-        keepIcon.destructive = true;
-        keepIcon.onChange = [this](SettingItem&) {
-            if (m_deleteDataCb) m_deleteDataCb();
-        };
-        data.items.push_back(std::move(keepIcon));
-    }
     m_tabs.push_back(std::move(data));
-
-    if (m_game.canResize) {
-        Tab tile;
-        tile.name = i18n.tr("game.tile_size_title", "Tile Size");
-        tile.glyph = TabGlyph::TileSize;
-        settings::artwork::appendTileSizeItems(
-            tile.items, m_game.sizeIndex,
-            [this](int index) {
-                m_game.sizeIndex = index;
-                if (m_resizeCb) m_resizeCb(m_game.sizeIndex);
-            },
-            m_tileSizePreview,
-            [this](bool enabled) {
-                m_tileSizePreview = enabled;
-                if (m_tileSizePreviewCb)
-                    m_tileSizePreviewCb(enabled);
-                rebuildTabsPreservingFocus();
-            },
-            m_gridColumns, m_gridRows);
-        m_tabs.push_back(std::move(tile));
-    }
 
     Tab artwork;
     artwork.name = i18n.tr("game.artwork_tab", "Artwork");
@@ -407,6 +397,27 @@ void GameOptionsScreen::buildTabs() {
             artwork.items, state, callbacks, /*iconOnly=*/false, m_game.railArtwork);
     }
     m_tabs.push_back(std::move(artwork));
+
+    if (m_game.canResize) {
+        Tab tile;
+        tile.name = i18n.tr("game.tile_size_title", "Tile Size");
+        tile.glyph = TabGlyph::TileSize;
+        settings::artwork::appendTileSizeItems(
+            tile.items, m_game.sizeIndex,
+            [this](int index) {
+                m_game.sizeIndex = index;
+                if (m_resizeCb) m_resizeCb(m_game.sizeIndex);
+            },
+            m_tileSizePreview,
+            [this](bool enabled) {
+                m_tileSizePreview = enabled;
+                if (m_tileSizePreviewCb)
+                    m_tileSizePreviewCb(enabled);
+                rebuildTabsPreservingFocus();
+            },
+            m_gridColumns, m_gridRows);
+        m_tabs.push_back(std::move(tile));
+    }
 
     if (m_game.sideRailChrome) {
         Tab rail;
@@ -660,7 +671,7 @@ void GameOptionsScreen::buildTabs() {
         m_tabs.push_back(std::move(foldersTab));
     }
 
-    // Information last — metadata after the everyday Data / Tile / SteamGridDB / Folders tabs.
+    // Information last — metadata after Data / Artwork / Tile Size / Folders.
     Tab info;
     info.name = i18n.tr("game.information", "Information");
     info.glyph = TabGlyph::About;

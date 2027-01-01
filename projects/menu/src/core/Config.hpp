@@ -82,12 +82,25 @@ struct AppConfig {
     // Album sidebar button default: 0 = Applet Mode, 1 = Full RAM, 2 = Show menu,
     // 3 = Nintendo Album.
     int   albumAction = 2;
-    // Close Software without leaving HOME. Off by default: the safe path exits
-    // the menu first. Fast close can freeze on some setups.
-    bool  fastCloseSoftware = false;
+    // Close Software without leaving HOME. On by default. Turn off for the
+    // safer path that exits the menu first, if fast close freezes on a setup.
+    bool  fastCloseSoftware = true;
+    // 0 = current tile zoom, 1 = expand: fade the tile border and open the crop
+    // into the source image. Default keeps the current launch.
+    int   launchAnimationStyle = 0;
     // Game Options -> Folders tab sort: 0=A-Z, 1=Z-A, 2=Selected first,
     // 3=Most titles, 4=Fewest titles, 5=Created.
     int   folderListSort = 0;
+    // Folder Options -> Add/Remove Software: 0=A-Z, 1=Z-A, 2=Selected first,
+    // 3=Last played, 4=Total play time, 5=Publisher.
+    int   folderSoftwareSort = 0;
+    // 0=All, 1=In this folder, 2=Not in this folder, 3=Downloaded only.
+    int   folderSoftwareFilter = 0;
+    // 0=All, 1=Official, 2=Homebrew.
+    int   folderSoftwareOrigin = 0;
+    // 2 = Folder Options Management/Appearance/Artwork/Tile Size/Software
+    // and Game Options Data/Artwork/Tile Size/Folders/Information.
+    int   overlayTabLayoutVersion = 0;
     // When set to a release tag, skip nagging until a newer tag appears.
     std::string dismissedUpdateVersion;
     bool  accessibilityEnabled = true;
@@ -275,6 +288,9 @@ struct AppConfig {
     double      autoThemeGeoLat = 0.0;       // degrees, north positive
     double      autoThemeGeoLon = 0.0;       // degrees, east positive
     std::string autoThemeGeoCity;            // human-readable resolved location
+
+    int configSchemaVersion = 0;
+    bool migrationSavePending = false;
 
     bool load();
 

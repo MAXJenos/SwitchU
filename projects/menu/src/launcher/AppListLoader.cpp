@@ -1,5 +1,7 @@
 #include "AppListLoader.hpp"
+#include "core/ChunkedIo.hpp"
 #include "core/DebugLog.hpp"
+#include "core/ReturnSnapshot.hpp"
 #include "steamgriddb/SteamGridDbManager.hpp"
 #include "smi_commands.hpp"
 #include <switch.h>
@@ -94,16 +96,26 @@ void queryApplicationViews(const std::vector<switchu::ns::ExtApplicationRecord>&
 }
 #endif
 
-bool fetchDaemonCatalog(std::vector<PendingApp>& out, bool prefetchIcons) {
+unsigned long loaderElapsedMs(uint64_t startTick) {
+    return static_cast<unsigned long>(
+        armTicksToNs(armGetSystemTick() - startTick) / 1'000'000ULL);
+}
+
+bool fetchDaemonCatalog(std::vector<PendingApp>& out, bool prefetchIcons,
+                        bool leanCatalog) {
 #ifdef SWITCHU_MENU
     std::vector<switchu::menu::smi_cmd::AppEntry> catalog;
-    Result rc = switchu::menu::smi_cmd::getAppList(catalog, prefetchIcons);
+    switchu::menu::smi_cmd::AppCatalogReadStats stats{};
+    Result rc = switchu::menu::smi_cmd::getAppList(catalog, prefetchIcons, &stats);
     if (R_FAILED(rc) || catalog.empty()) {
         DebugLog::log("[loader] daemon catalog unavailable rc=0x%X count=%d",
                       rc, (int)catalog.size());
         return false;
     }
+    DebugLog::log("[loader] catalog read bytes=%u count=%u read_ms=%lu parse_ms=%lu",
+                  stats.bytes, stats.count, stats.readMs, stats.parseMs);
 
+    const uint64_t convertStart = armGetSystemTick();
     char tidBuf[17];
     out.clear();
     out.reserve(catalog.size());
@@ -144,7 +156,8 @@ bool fetchDaemonCatalog(std::vector<PendingApp>& out, bool prefetchIcons) {
         // field is only consumed by SteamGridDB searches, which resolve it
         // lazily (AppEntry::steamGridDbTitle) from the same .meta file.
         bool metaRead = false;
-        if (needsMetadata && switchu::control_cache::readMeta(ent.titleId, meta)) {
+        if (needsMetadata && !leanCatalog
+            && switchu::control_cache::readMeta(ent.titleId, meta)) {
             metaRead = true;
             a.englishTitle = meta.english_name;
             if (meta.name[0] != '\0')
@@ -171,11 +184,13 @@ bool fetchDaemonCatalog(std::vector<PendingApp>& out, bool prefetchIcons) {
     if (out.empty())
         return false;
 
-    DebugLog::log("[loader] loaded %d apps from daemon catalog", (int)out.size());
+    DebugLog::log("[loader] loaded %d apps from daemon catalog convert_ms=%lu lean=%d",
+                  (int)out.size(), loaderElapsedMs(convertStart), leanCatalog ? 1 : 0);
     return true;
 #else
     (void)out;
     (void)prefetchIcons;
+    (void)leanCatalog;
     return false;
 #endif
 }
@@ -220,7 +235,8 @@ void registerEntries(std::vector<PendingApp>& apps,
 
 }
 
-void AppListLoader::fetchApps(std::vector<PendingApp>& output, bool prefetchIcons) {
+void AppListLoader::fetchApps(std::vector<PendingApp>& output, bool prefetchIcons,
+                              bool leanCatalog) {
     char tidBuf[17];
     output.clear();
 
@@ -268,7 +284,7 @@ void AppListLoader::fetchApps(std::vector<PendingApp>& output, bool prefetchIcon
     DebugLog::log("[loader] generated %d dummy apps", kDummyCount);
 
 #else
-    if (fetchDaemonCatalog(output, prefetchIcons)) {
+    if (fetchDaemonCatalog(output, prefetchIcons, leanCatalog)) {
         DebugLog::log("[loader] fetched %d apps via daemon catalog",
                       (int)output.size());
         return;
@@ -367,17 +383,23 @@ std::vector<uint8_t> AppListLoader::loadIconData(uint64_t titleId, bool preferPo
         return iconData;
 
 #ifdef SWITCHU_MENU
-    auto readFile = [](const std::string& path, std::vector<uint8_t>& out) -> bool {
-        for (int attempt = 0; attempt < 2; ++attempt) {
-            std::ifstream custom(path, std::ios::binary);
-            if (!custom.is_open())
-                return false;
-            out.assign(std::istreambuf_iterator<char>(custom),
-                       std::istreambuf_iterator<char>());
-            if (!out.empty())
-                return true;
+    const bool onReturn = switchu::return_snapshot::active();
+    auto readFile = [onReturn](const std::string& path, std::vector<uint8_t>& out) -> bool {
+        if (onReturn && switchu::return_snapshot::fileStamp(path) == 0)
+            return false;
+        std::ifstream custom(path, std::ios::binary | std::ios::ate);
+        if (!custom.is_open())
+            return false;
+        const std::streamoff size = custom.tellg();
+        if (size <= 0 || size > (64ll << 20))
+            return false;
+        custom.seekg(0);
+        out.resize(static_cast<std::size_t>(size));
+        if (!switchu::io::readChunked(custom, out.data(), out.size())) {
+            out.clear();
+            return false;
         }
-        return false;
+        return true;
     };
     if (preferPoster && readFile(SteamGridDbManager::posterPath(titleId), iconData))
         return iconData;
@@ -390,7 +412,8 @@ std::vector<uint8_t> AppListLoader::loadIconData(uint64_t titleId, bool preferPo
         return iconData;
     if (readFile(SteamGridDbManager::iconPath(titleId), iconData))
         return iconData;
-    iconData = switchu::control_cache::readIcon(titleId);
+    if (!onReturn || switchu::return_snapshot::fileStamp(switchu::control_cache::iconPath(titleId)) != 0)
+        iconData = switchu::control_cache::readIcon(titleId);
     if (iconData.empty())
         iconData = loadControlDataIconFallback(titleId);
 #endif
@@ -400,8 +423,9 @@ std::vector<uint8_t> AppListLoader::loadIconData(uint64_t titleId, bool preferPo
 
 
 void AppListLoader::load(GridModel& model, IconStreamer& streamer) {
+    const uint64_t fetchStart = armGetSystemTick();
     try {
-        fetchApps(m_pending, m_prefetchIcons);
+        fetchApps(m_pending, m_prefetchIcons, m_leanCatalog);
     } catch (const std::exception& ex) {
         DebugLog::log("[loader] synchronous load failed: %s", ex.what());
         m_pending.clear();
@@ -409,9 +433,18 @@ void AppListLoader::load(GridModel& model, IconStreamer& streamer) {
         DebugLog::log("[loader] synchronous load failed: unknown exception");
         m_pending.clear();
     }
+    const unsigned long fetchMs = loaderElapsedMs(fetchStart);
+
+    const uint64_t layoutStart = armGetSystemTick();
     if (m_pendingTransform)
         m_pendingTransform(m_pending);
+    const unsigned long layoutMs = loaderElapsedMs(layoutStart);
+
+    const uint64_t registerStart = armGetSystemTick();
     registerEntries(m_pending, model, streamer);
+    DebugLog::log("[loader] catalog stages fetch_ms=%lu layout_ms=%lu register_ms=%lu apps=%d",
+                  fetchMs, layoutMs, loaderElapsedMs(registerStart),
+                  (int)m_pending.size());
     m_pending.clear();
 }
 
@@ -429,9 +462,10 @@ void AppListLoader::startAsync(nxui::ThreadPool& pool) {
     auto state = std::make_shared<AsyncLoadState>();
     m_asyncState = state;
     const bool prefetchIcons = m_prefetchIcons;
-    m_future = pool.submit([state, prefetchIcons]() {
+    const bool leanCatalog = m_leanCatalog;
+    m_future = pool.submit([state, prefetchIcons, leanCatalog]() {
         try {
-            fetchApps(state->pending, prefetchIcons);
+            fetchApps(state->pending, prefetchIcons, leanCatalog);
         } catch (...) {
             state->error = std::current_exception();
             state->pending.clear();

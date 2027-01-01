@@ -43,6 +43,7 @@ public:
     bool wrap(std::uint64_t titleId);
     // Drop wrap state without forgetting seen (feature toggled off).
     bool clearGifts();
+    bool forget(std::uint64_t titleId);
 
 private:
     std::unordered_set<std::uint64_t> m_seen;

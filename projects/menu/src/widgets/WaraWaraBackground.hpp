@@ -118,6 +118,8 @@ private:
 
     Config m_config;
     std::vector<Shape> m_shapes;
+    std::vector<nxui::Vec2> m_shiftSavedPos;
+    std::vector<float> m_shiftSavedSize;
     nxui::Texture m_backgroundImage;
     bool m_darkReveal = false, m_revealing = false;
     float m_wallpaperFade = 1.f;

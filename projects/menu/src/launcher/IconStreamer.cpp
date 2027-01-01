@@ -4,14 +4,19 @@
 #include "launcher/AppListLoader.hpp"
 #include "steamgriddb/ArtworkCache.hpp"
 #include "steamgriddb/ArtworkSlots.hpp"
+#include "steamgriddb/BlockCompress.hpp"
 #include "steamgriddb/SteamGridDbManager.hpp"
+#include <nxui/core/ImageDecode.hpp>
 #include <nxui/third_party/stb/stb_image.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <future>
 #include <limits>
+#include <system_error>
 #include <unordered_map>
 
 namespace {
@@ -43,11 +48,8 @@ IconStreamer::DecodedIcon decodeSquareFace(std::uint64_t titleId, int cols, int 
         cropped = true;
         presentation = SteamGridDbManager::slotPresentation(titleId, 1, 1);
     }
-    // Custom 2×2 art opens in Fill. Without a saved crop the shelf still has
-    // to fill the tile, or the cropper preview and HOME disagree.
-    const bool customLarge = large && !path.empty();
-    if (!cropped && !customLarge)
-        return out;
+    // Any custom face file fills its tile (1×1 parent / 2×2 child) even before
+    // a crop is saved — shelf and cropper must agree.
     if (!cropped) {
         presentation.fill = true;
         presentation.focusX = 0.5f;
@@ -61,14 +63,46 @@ IconStreamer::DecodedIcon decodeSquareFace(std::uint64_t titleId, int cols, int 
     const int width = large ? 320 : 256;
     const int height = std::max(64, static_cast<int>(std::lround(
         static_cast<double>(width) / static_cast<double>(std::max(0.2f, aspect)))));
-    auto decoded = steamgriddb::artwork::decode(
+    auto cached = steamgriddb::artwork::loadCompressed(
         path, width, height, presentation.fill,
         presentation.focusX, presentation.focusY, presentation.activeZoom());
+    if (!cached.blocks.empty()) {
+        out.blocks = std::move(cached.blocks);
+        out.w = cached.width;
+        out.h = cached.height;
+        out.gpuW = cached.gpuWidth;
+        out.gpuH = cached.gpuHeight;
+        out.blockFormat = cached.format == steamgriddb::artwork::BlockFormat::Bc1
+            ? nxui::Texture::BlockFormat::Bc1
+            : nxui::Texture::BlockFormat::Bc7;
+        out.compressed = true;
+        return out;
+    }
+    auto decoded = steamgriddb::artwork::decode(
+        path, width, height, presentation.fill,
+        presentation.focusX, presentation.focusY, presentation.activeZoom(),
+        /*writeCache=*/false);
     if (decoded.rgba.empty())
         return out;
     out.rgba = std::move(decoded.rgba);
     out.w = decoded.width;
     out.h = decoded.height;
+    IconStreamer::compressDecodedIcon(out, titleId, large ? "square2" : "square");
+    if (out.compressed) {
+        steamgriddb::artwork::CompressedImage persisted;
+        persisted.format = out.blockFormat == nxui::Texture::BlockFormat::Bc1
+            ? steamgriddb::artwork::BlockFormat::Bc1
+            : steamgriddb::artwork::BlockFormat::Bc7;
+        persisted.width = out.w;
+        persisted.height = out.h;
+        persisted.gpuWidth = out.gpuW;
+        persisted.gpuHeight = out.gpuH;
+        persisted.blocks = out.blocks;
+        steamgriddb::artwork::persistCompressed(
+            path, width, height, presentation.fill,
+            presentation.focusX, presentation.focusY, presentation.activeZoom(),
+            persisted);
+    }
     return out;
 }
 
@@ -77,27 +111,157 @@ IconStreamer::DecodedIcon decodePosterFromCache(std::uint64_t titleId) {
     if (titleId == 0 || !SteamGridDbManager::hasPoster(titleId))
         return out;
     const std::string path = SteamGridDbManager::posterPath(titleId);
-    // Posters default to Fill (cover crop) instead of legacy letterbox Fit.
-    // Once the user saves a Poster crop, bake that presentation instead.
-    steamgriddb::artwork::DecodedImage decoded;
-    if (SteamGridDbManager::hasPosterPresentation(titleId)) {
-        const auto presentation = SteamGridDbManager::posterPresentation(titleId);
-        decoded = steamgriddb::artwork::decode(
+    // Unsaved posters use the same center-fill crop as the custom editor.
+    steamgriddb::artwork::CompressedImage cached;
+    auto presentation = SteamGridDbManager::hasPosterPresentation(titleId)
+        ? SteamGridDbManager::posterPresentation(titleId)
+        : SteamGridDbManager::HeroPresentation{};
+    {
+        cached = steamgriddb::artwork::loadCompressed(
             path, kPosterFitMaxW, kPosterFitMaxH, presentation.fill,
             presentation.focusX, presentation.focusY, presentation.activeZoom());
-    } else {
+    }
+    if (!cached.blocks.empty()) {
+        out.blocks = std::move(cached.blocks);
+        out.w = cached.width;
+        out.h = cached.height;
+        out.gpuW = cached.gpuWidth;
+        out.gpuH = cached.gpuHeight;
+        out.blockFormat = cached.format == steamgriddb::artwork::BlockFormat::Bc1
+            ? nxui::Texture::BlockFormat::Bc1
+            : nxui::Texture::BlockFormat::Bc7;
+        out.compressed = true;
+        return out;
+    }
+    steamgriddb::artwork::DecodedImage decoded;
+    {
         decoded = steamgriddb::artwork::decode(
-            path, kPosterFitMaxW, kPosterFitMaxH, /*fill=*/true, 0.5f, 0.5f, 1.f);
+            path, kPosterFitMaxW, kPosterFitMaxH, presentation.fill,
+            presentation.focusX, presentation.focusY, presentation.activeZoom(),
+            /*writeCache=*/false);
     }
     if (decoded.rgba.empty())
         return out;
     out.rgba = std::move(decoded.rgba);
     out.w = decoded.width;
     out.h = decoded.height;
+    IconStreamer::compressDecodedIcon(out, titleId, "poster");
+    if (out.compressed) {
+        steamgriddb::artwork::CompressedImage persisted;
+        persisted.format = out.blockFormat == nxui::Texture::BlockFormat::Bc1
+            ? steamgriddb::artwork::BlockFormat::Bc1
+            : steamgriddb::artwork::BlockFormat::Bc7;
+        persisted.width = out.w;
+        persisted.height = out.h;
+        persisted.gpuWidth = out.gpuW;
+        persisted.gpuHeight = out.gpuH;
+        persisted.blocks = out.blocks;
+        {
+            steamgriddb::artwork::persistCompressed(
+                path, kPosterFitMaxW, kPosterFitMaxH, presentation.fill,
+                presentation.focusX, presentation.focusY, presentation.activeZoom(),
+                persisted);
+        }
+    }
     return out;
 }
 
 } // namespace
+
+namespace {
+
+std::string catalogIconBc7Path(std::uint64_t titleId, const char* kind) {
+    char name[96];
+    std::snprintf(name, sizeof(name), "%016llX.%s.bc7-cache",
+                  static_cast<unsigned long long>(titleId),
+                  kind && kind[0] ? kind : "icon");
+    return std::string("sdmc:/config/SwitchU/icon_bc7/") + name;
+}
+
+IconStreamer::DecodedIcon decodedFromBlocks(
+    steamgriddb::artwork::CompressedImage cached) {
+    IconStreamer::DecodedIcon out{};
+    out.blocks = std::move(cached.blocks);
+    out.w = cached.width;
+    out.h = cached.height;
+    out.gpuW = cached.gpuWidth;
+    out.gpuH = cached.gpuHeight;
+    out.blockFormat = cached.format == steamgriddb::artwork::BlockFormat::Bc1
+        ? nxui::Texture::BlockFormat::Bc1
+        : nxui::Texture::BlockFormat::Bc7;
+    out.compressed = true;
+    return out;
+}
+
+} // namespace
+
+IconStreamer::DecodedIcon IconStreamer::decodeIconDataCached(
+    std::uint64_t titleId, const std::vector<uint8_t>& data, const char* kind) {
+    DecodedIcon out{};
+    if (titleId == 0 || data.empty())
+        return out;
+    const std::uint32_t hash = steamgriddb::artwork::hashBytes(data.data(), data.size());
+    const std::string cachePath = catalogIconBc7Path(titleId, kind);
+    auto cached = steamgriddb::artwork::loadCompressedFile(
+        cachePath, data.size(), hash);
+    if (!cached.blocks.empty())
+        return decodedFromBlocks(std::move(cached));
+
+    out = decodeIconData(data);
+    compressDecodedIcon(out, titleId, kind);
+    if (out.compressed) {
+        steamgriddb::artwork::CompressedImage persisted;
+        persisted.format = out.blockFormat == nxui::Texture::BlockFormat::Bc1
+            ? steamgriddb::artwork::BlockFormat::Bc1
+            : steamgriddb::artwork::BlockFormat::Bc7;
+        persisted.width = out.w;
+        persisted.height = out.h;
+        persisted.gpuWidth = out.gpuW;
+        persisted.gpuHeight = out.gpuH;
+        persisted.blocks = out.blocks;
+        steamgriddb::artwork::persistCompressedFile(
+            cachePath, data.size(), persisted, hash);
+    }
+    return out;
+}
+
+void IconStreamer::compressDecodedIcon(DecodedIcon& icon, std::uint64_t titleId,
+                                       const char* kind) {
+    if (icon.rgba.empty() || icon.w <= 0 || icon.h <= 0 || icon.compressed)
+        return;
+    auto compressed = steamgriddb::artwork::compressRgba(
+        icon.rgba.data(), icon.w, icon.h);
+    if (compressed.blocks.empty())
+        return;
+    icon.blocks = std::move(compressed.blocks);
+    icon.gpuW = compressed.gpuWidth;
+    icon.gpuH = compressed.gpuHeight;
+    icon.blockFormat = compressed.format == steamgriddb::artwork::BlockFormat::Bc1
+        ? nxui::Texture::BlockFormat::Bc1
+        : nxui::Texture::BlockFormat::Bc7;
+    icon.compressed = true;
+    DebugLog::log("[face-bc] title=0x%016lX kind=%s format=%s %dx%d gpu=%dx%d rgba=%zu bc=%zu alpha=%d",
+                  static_cast<unsigned long>(titleId),
+                  kind ? kind : "face",
+                  compressed.format == steamgriddb::artwork::BlockFormat::Bc1 ? "bc1" : "bc7",
+                  icon.w, icon.h, icon.gpuW, icon.gpuH,
+                  icon.rgba.size(), icon.blocks.size(),
+                  steamgriddb::artwork::rgbaHasTransparency(
+                      icon.rgba.data(), icon.w, icon.h) ? 1 : 0);
+}
+
+bool IconStreamer::uploadDecodedIcon(nxui::Texture& texture, nxui::GpuDevice& gpu,
+                                     nxui::Renderer& ren, const DecodedIcon& decoded) {
+    if (decoded.compressed && !decoded.blocks.empty()) {
+        if (texture.loadFromCompressed(gpu, ren, decoded.blocks.data(), decoded.blocks.size(),
+                                       decoded.gpuW, decoded.gpuH, decoded.blockFormat))
+            return true;
+        DebugLog::log("[face-bc] compressed upload failed; falling back to RGBA");
+    }
+    if (decoded.rgba.empty())
+        return false;
+    return texture.loadFromPixels(gpu, ren, decoded.rgba.data(), decoded.w, decoded.h);
+}
 
 
 void IconStreamer::init(int appCount) {
@@ -129,6 +293,8 @@ bool IconStreamer::setPreferPosterArt(bool preferPoster) {
     if (m_preferPosterArt == preferPoster)
         return false;
     m_preferPosterArt = preferPoster;
+    // Keep parked HOME faces: folder default-view can flip poster vs square
+    // for the duration of the folder, then close restores the HOME kind.
     softInvalidateArt();
     return true;
 }
@@ -137,6 +303,10 @@ bool IconStreamer::isArtStale(int appIndex) const {
     return appIndex >= 0
         && appIndex < static_cast<int>(m_artStale.size())
         && m_artStale[static_cast<std::size_t>(appIndex)] != 0;
+}
+
+bool IconStreamer::wantsPoster(uint64_t titleId) const {
+    return m_preferPosterArt || (m_preferPosterQuery && m_preferPosterQuery(titleId));
 }
 
 void IconStreamer::setTitleId(int appIndex, uint64_t titleId) {
@@ -193,6 +363,8 @@ void IconStreamer::clear() {
     m_lastIconsPerPage = -1;
     m_pinnedIndex = -1;
     m_preferPosterArt = false;
+    m_parkedSlots.clear();
+    m_parkedPreferPoster = false;
 }
 
 void IconStreamer::cancelPending() {
@@ -221,6 +393,8 @@ bool IconStreamer::swapIndices(int a, int b) {
         std::swap(m_compressed[a], m_compressed[b]);
     if (a < (int)m_titleIds.size() && b < (int)m_titleIds.size())
         std::swap(m_titleIds[a], m_titleIds[b]);
+    if (a < (int)m_artStale.size() && b < (int)m_artStale.size())
+        std::swap(m_artStale[a], m_artStale[b]);
 
     if (a < (int)m_appToSlot.size() && b < (int)m_appToSlot.size()) {
         int slotA = m_appToSlot[a];
@@ -247,6 +421,42 @@ bool IconStreamer::swapIndices(int a, int b) {
     return true;
 }
 
+void IconStreamer::parkBoundTextures() {
+    clearParkedTextures();
+    m_parkedPreferPoster = m_preferPosterArt;
+    int parked = 0;
+    for (int slotIndex = 0; slotIndex < (int)m_pool.size(); ++slotIndex) {
+        auto& slot = m_pool[(size_t)slotIndex];
+        if (!slot || slot->appIndex < 0 || slot->appIndex >= (int)m_titleIds.size())
+            continue;
+        const int appIndex = slot->appIndex;
+        const uint64_t titleId = m_titleIds[(size_t)appIndex];
+        if (titleId == 0 || !slot->texture.valid())
+            continue;
+        ParkedSlot parkedSlot;
+        parkedSlot.slot = std::move(slot);
+        parkedSlot.slot->appIndex = -1;
+        parkedSlot.stale = isArtStale(appIndex);
+        if (!parkedSlot.stale && appIndex < (int)m_compressed.size())
+            parkedSlot.compressed = m_compressed[(size_t)appIndex];
+        m_parkedSlots[titleId] = std::move(parkedSlot);
+        m_pool[(size_t)slotIndex] = std::make_unique<TexSlot>();
+        ++parked;
+    }
+    m_freeSlots.clear();
+    for (int i = 0; i < (int)m_pool.size(); ++i)
+        m_freeSlots.push_back(i);
+    std::fill(m_appToSlot.begin(), m_appToSlot.end(), -1);
+    if (parked > 0)
+        DebugLog::log("[streamer] parked HOME faces count=%d poster=%d",
+                      parked, m_parkedPreferPoster ? 1 : 0);
+}
+
+void IconStreamer::clearParkedTextures() {
+    m_parkedSlots.clear();
+    m_parkedPreferPoster = false;
+}
+
 void IconStreamer::reconcileTitleIds(const std::vector<uint64_t>& titleIds) {
     const std::vector<uint64_t> oldTitleIds = m_titleIds;
     const int oldPinnedIndex = m_pinnedIndex;
@@ -261,6 +471,7 @@ void IconStreamer::reconcileTitleIds(const std::vector<uint64_t>& titleIds) {
     }
 
     std::vector<int> newAppToSlot(titleIds.size(), -1);
+    std::vector<uint8_t> newArtStale(titleIds.size(), 0);
     m_freeSlots.clear();
     for (int slotIndex = 0; slotIndex < (int)m_pool.size(); ++slotIndex) {
         auto& slot = m_pool[(size_t)slotIndex];
@@ -283,6 +494,8 @@ void IconStreamer::reconcileTitleIds(const std::vector<uint64_t>& titleIds) {
         auto next = newIndexByTitle.find(titleId);
         if (next != newIndexByTitle.end()
             && newAppToSlot[(size_t)next->second] < 0) {
+            if (isArtStale(slot->appIndex) || slot->poster != wantsPoster(titleId))
+                newArtStale[(size_t)next->second] = 1;
             slot->appIndex = next->second;
             newAppToSlot[(size_t)next->second] = slotIndex;
             continue;
@@ -306,10 +519,45 @@ void IconStreamer::reconcileTitleIds(const std::vector<uint64_t>& titleIds) {
             newCompressed[(size_t)next->second] = std::move(m_compressed[(size_t)oldIndex]);
     }
 
+    int restored = 0;
+    if (!m_parkedSlots.empty() && m_parkedPreferPoster == m_preferPosterArt) {
+        for (int i = 0; i < (int)titleIds.size(); ++i) {
+            const uint64_t titleId = titleIds[(size_t)i];
+            if (titleId == 0 || newAppToSlot[(size_t)i] >= 0)
+                continue;
+            auto parked = m_parkedSlots.find(titleId);
+            if (parked == m_parkedSlots.end() || !parked->second.slot
+                || !parked->second.slot->texture.valid())
+                continue;
+            int slotIndex = -1;
+            if (!m_freeSlots.empty()) {
+                slotIndex = m_freeSlots.back();
+                m_freeSlots.pop_back();
+            } else {
+                slotIndex = (int)m_pool.size();
+                m_pool.push_back(std::make_unique<TexSlot>());
+            }
+            parked->second.slot->appIndex = i;
+            if (parked->second.stale || parked->second.slot->poster != wantsPoster(titleId))
+                newArtStale[(size_t)i] = 1;
+            m_pool[(size_t)slotIndex] = std::move(parked->second.slot);
+            newAppToSlot[(size_t)i] = slotIndex;
+            if (!newArtStale[(size_t)i] && newCompressed[(size_t)i].empty()
+                && !parked->second.compressed.empty())
+                newCompressed[(size_t)i] = std::move(parked->second.compressed);
+            m_parkedSlots.erase(parked);
+            ++restored;
+        }
+        if (m_parkedSlots.empty())
+            m_parkedPreferPoster = false;
+        if (restored > 0)
+            DebugLog::log("[streamer] restored parked HOME faces count=%d", restored);
+    }
+
     m_titleIds = titleIds;
     m_compressed = std::move(newCompressed);
     m_appToSlot = std::move(newAppToSlot);
-    m_artStale.assign(titleIds.size(), 0);
+    m_artStale = std::move(newArtStale);
     m_pinnedIndex = -1;
     if (pinnedTitle != 0) {
         auto next = newIndexByTitle.find(pinnedTitle);
@@ -437,7 +685,10 @@ IconStreamer::DecodedIcon IconStreamer::decodeIconData(const std::vector<uint8_t
     DecodedIcon out{};
     if (data.empty()) return out;
 
-    int w, h, ch;
+    int w = 0, h = 0, ch = 0;
+    if (!nxui::image::checkSize(data.data(), data.size(), w, h))
+        return out;
+    nxui::image::BigDecode one(w, h);
     uint8_t* raw = stbi_load_from_memory(data.data(), (int)data.size(),
                                          &w, &h, &ch, 4);
     if (!raw) return out;
@@ -760,8 +1011,16 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
             return;
         }
         if (validSlot) {
-            if (i < (int)allIcons.size())
+            if (i < (int)allIcons.size()) {
                 allIcons[i]->setTexture(&m_pool[slotIdx]->texture);
+                // A 2x2 override must not follow the title into a 1x1 cell.
+                const auto& slot = *m_pool[slotIdx];
+                const bool largeSquare = !slot.poster && allIcons[i]
+                    && allIcons[i]->gridSpanColumns() == 2
+                    && allIcons[i]->gridSpanRows() == 2;
+                if (slot.largeSquare != largeSquare && i < (int)m_artStale.size())
+                    m_artStale[(size_t)i] = 1;
+            }
         } else {
             if (slotIdx >= 0 && slotIdx < (int)m_pool.size() && m_pool[slotIdx]) {
                 m_pool[slotIdx]->appIndex = -1;
@@ -853,7 +1112,7 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
 
         if (state->cancelled.load())
             return true;
-        if (state->failed || state->decoded.rgba.empty()) {
+        if (state->failed || state->decoded.empty()) {
             markFailedTitle(titleId);
             DebugLog::log("[streamer] decode failed title=0x%016lX",
                           static_cast<unsigned long>(titleId));
@@ -879,9 +1138,11 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
                     icon->setTexture(nullptr);
             }
         }
-        if (slot.texture.loadFromPixels(gpu, ren, decoded.rgba.data(), decoded.w, decoded.h)) {
+        if (uploadDecodedIcon(slot.texture, gpu, ren, decoded)) {
             slot.appIndex = appIndex;
             slot.titleId = titleId;
+            slot.poster = state->poster;
+            slot.largeSquare = state->largeSquare;
             m_appToSlot[(size_t)appIndex] = poolIdx;
             if (appIndex < (int)m_artStale.size())
                 m_artStale[(size_t)appIndex] = 0;
@@ -1014,10 +1275,8 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
             compressed = std::move(m_compressed[(size_t)appIndex]);
 
         auto state = std::make_shared<DecodeState>();
-        IconDataLoader loader = m_iconLoader;
-        PreferPosterQuery preferQuery = m_preferPosterQuery;
-        const bool preferPoster = m_preferPosterArt
-            || (preferQuery && preferQuery(titleId));
+        const bool hasLoader = static_cast<bool>(m_iconLoader);
+        const bool preferPoster = wantsPoster(titleId);
         // 2x2 tiles honour the optional 2x2 override; every other span (and the
         // lock screen) keeps the shared 1x1 face.
         const bool largeSquare = !preferPoster && appIndex < (int)allIcons.size()
@@ -1026,42 +1285,48 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
             && allIcons[(size_t)appIndex]->gridSpanRows() == 2;
         const int spanCols = largeSquare ? 2 : 1;
         const int spanRows = largeSquare ? 2 : 1;
-        auto work = [state, titleId, loader, preferPoster, largeSquare,
+        state->poster = preferPoster;
+        state->largeSquare = largeSquare;
+        auto work = [state, titleId, hasLoader, preferPoster, largeSquare,
                      spanCols, spanRows,
                      compressed = std::move(compressed)]() mutable {
             if (state->cancelled.load())
                 return;
             if (!preferPoster) {
                 state->decoded = decodeSquareFace(titleId, spanCols, spanRows);
-                if (!state->decoded.rgba.empty())
+                if (!state->decoded.empty())
                     return;
             }
             if (largeSquare) {
                 compressed = AppListLoader::loadIconData(titleId, false, 2, 2);
                 if (!compressed.empty()) {
-                    state->decoded = IconStreamer::decodeIconData(compressed);
-                    state->failed = state->decoded.rgba.empty();
+                    state->decoded = IconStreamer::decodeIconDataCached(
+                        titleId, compressed, "icon2");
+                    state->failed = state->decoded.empty();
                     return;
                 }
             }
             if (preferPoster) {
                 state->decoded = decodePosterFromCache(titleId);
-                if (!state->decoded.rgba.empty())
+                if (!state->decoded.empty())
                     return;
                 // Wrong-kind square bytes must not win over a missing poster
                 // fallback — reload via the loader (which may still prefer poster).
                 compressed.clear();
             }
-            if (compressed.empty() && loader)
-                compressed = loader(titleId);
+            // Use the kind chosen at schedule time; the loader may observe a
+            // layout flip that has not been committed to the streamer yet.
+            if (compressed.empty() && hasLoader)
+                compressed = AppListLoader::loadIconData(titleId, preferPoster);
             if (state->cancelled.load())
                 return;
             if (compressed.empty()) {
                 state->failed = true;
                 return;
             }
-            state->decoded = IconStreamer::decodeIconData(compressed);
-            state->failed = state->decoded.rgba.empty();
+            state->decoded = IconStreamer::decodeIconDataCached(
+                titleId, compressed, "icon");
+            state->failed = state->decoded.empty();
         };
 
         PendingDecode decode;
@@ -1108,6 +1373,7 @@ void IconStreamer::forceReload(int currentPage, int iconsPerPage,
     // because a forceReload typically follows a full GPU reset.
     m_pool.clear();
     m_freeSlots.clear();
+    clearParkedTextures();
     cancelPending();
     m_pendingDecodes.clear();
     m_failedTitleIds.clear();
@@ -1152,14 +1418,29 @@ void IconStreamer::startShadowPrefetch(bool preferPoster,
         auto state = entry.state;
         const bool titlePreferPoster = preferPoster
             || (preferQuery && preferQuery(titleId));
-        auto work = [state, titleId, loader, titlePreferPoster]() {
+        entry.poster = titlePreferPoster;
+        auto work = [state, titleId, titlePreferPoster]() {
             const auto started = std::chrono::steady_clock::now();
             if (state->cancelled.load())
                 return;
             const char* source = "jpeg";
+            if (!titlePreferPoster) {
+                state->decoded = decodeSquareFace(titleId, 1, 1);
+                if (!state->decoded.empty()) {
+                    DebugLog::log("[layout-prefetch] shadow decode title=%016lX "
+                                  "source=square-crop %dx%d in %ldms",
+                                  static_cast<unsigned long>(titleId),
+                                  state->decoded.w, state->decoded.h,
+                                  static_cast<long>(std::chrono::duration_cast<
+                                      std::chrono::milliseconds>(
+                                      std::chrono::steady_clock::now() - started)
+                                                        .count()));
+                    return;
+                }
+            }
             if (titlePreferPoster) {
                 state->decoded = decodePosterFromCache(titleId);
-                if (!state->decoded.rgba.empty()) {
+                if (!state->decoded.empty()) {
                     source = SteamGridDbManager::hasPosterPresentation(titleId)
                         ? "poster-crop" : "poster-fill";
                     DebugLog::log("[layout-prefetch] shadow decode title=%016lX "
@@ -1173,7 +1454,7 @@ void IconStreamer::startShadowPrefetch(bool preferPoster,
                     return;
                 }
             }
-            auto compressed = loader(titleId);
+            auto compressed = AppListLoader::loadIconData(titleId, titlePreferPoster);
             if (state->cancelled.load())
                 return;
             if (compressed.empty()) {
@@ -1182,8 +1463,9 @@ void IconStreamer::startShadowPrefetch(bool preferPoster,
                               static_cast<unsigned long>(titleId));
                 return;
             }
-            state->decoded = IconStreamer::decodeIconData(compressed);
-            state->failed = state->decoded.rgba.empty();
+            state->decoded = IconStreamer::decodeIconDataCached(
+                titleId, compressed, "icon");
+            state->failed = state->decoded.empty();
             DebugLog::log("[layout-prefetch] shadow decode title=%016lX source=%s "
                           "%dx%d failed=%d in %ldms",
                           static_cast<unsigned long>(titleId), source,
@@ -1227,7 +1509,7 @@ void IconStreamer::pumpShadowPrefetch(nxui::GpuDevice& gpu, nxui::Renderer& ren)
             entry.uploaded = true;
             continue;
         }
-        entry.failed = entry.state->failed || entry.state->decoded.rgba.empty();
+        entry.failed = entry.state->failed || entry.state->decoded.empty();
         if (!entry.failed)
             entry.decoded = std::move(entry.state->decoded);
         entry.decodedReady = true;
@@ -1246,20 +1528,21 @@ void IconStreamer::pumpShadowPrefetch(nxui::GpuDevice& gpu, nxui::Renderer& ren)
             break;
         if (!entry.decodedReady || entry.failed || entry.uploaded)
             continue;
-        if (entry.decoded.rgba.empty()) {
+        if (entry.decoded.empty()) {
             entry.failed = true;
             entry.uploaded = true;
             continue;
         }
         auto tex = std::make_unique<nxui::Texture>();
-        if (!tex->loadFromPixels(gpu, ren, entry.decoded.rgba.data(),
-                                 entry.decoded.w, entry.decoded.h)) {
+        if (!uploadDecodedIcon(*tex, gpu, ren, entry.decoded)) {
             entry.failed = true;
             entry.uploaded = true;
             continue;
         }
         entry.decoded.rgba.clear();
         entry.decoded.rgba.shrink_to_fit();
+        entry.decoded.blocks.clear();
+        entry.decoded.blocks.shrink_to_fit();
         entry.texture = std::move(tex);
         entry.uploaded = true;
         DebugLog::log("[layout-prefetch] shadow upload title=%016lX ok",
@@ -1292,7 +1575,10 @@ void IconStreamer::installShadowPrefetch(
 
     // Destination preference is now live; drop stale bytes so we never re-bind
     // the previous art kind for these titles.
-    m_preferPosterArt = m_shadowPreferPoster;
+    if (m_preferPosterArt != m_shadowPreferPoster) {
+        cancelShadowPrefetch();
+        return;
+    }
     for (auto& bytes : m_compressed)
         bytes.clear();
 
@@ -1324,11 +1610,66 @@ void IconStreamer::installShadowPrefetch(
         found->second->texture.reset();
         slot.appIndex = appIndex;
         slot.titleId = titleId;
+        slot.poster = found->second->poster;
+        slot.largeSquare = false;
         if (appIndex < (int)m_appToSlot.size())
             m_appToSlot[(size_t)appIndex] = poolIdx;
-        if (appIndex < (int)m_artStale.size())
-            m_artStale[(size_t)appIndex] = 0;
+        if (appIndex < (int)m_artStale.size()) {
+            const auto& icon = allIcons[(size_t)appIndex];
+            const bool needsLarge = !slot.poster && icon->gridSpanColumns() == 2
+                && icon->gridSpanRows() == 2;
+            m_artStale[(size_t)appIndex] = needsLarge ? 1 : 0;
+        }
         allIcons[(size_t)appIndex]->setTexture(&slot.texture);
+    }
+
+    // Hand an unfinished shadow decode to the normal queue instead of
+    // decoding and compressing the same face a second time.
+    for (auto& entry : m_shadowPrefetch) {
+        if (entry.failed || entry.uploaded || entry.poster != m_preferPosterArt)
+            continue;
+        const auto found = std::find(m_titleIds.begin(), m_titleIds.end(), entry.titleId);
+        if (found == m_titleIds.end())
+            continue;
+        const int appIndex = static_cast<int>(found - m_titleIds.begin());
+        if (appIndex >= (int)allIcons.size() || !allIcons[(size_t)appIndex])
+            continue;
+        const auto& icon = allIcons[(size_t)appIndex];
+        if (!entry.poster && icon->gridSpanColumns() == 2 && icon->gridSpanRows() == 2)
+            continue;
+        if (appIndex < (int)m_appToSlot.size() && m_appToSlot[(size_t)appIndex] >= 0
+            && !isArtStale(appIndex))
+            continue;
+
+        PendingDecode decode;
+        decode.titleId = entry.titleId;
+        if (entry.decodedReady) {
+            if (entry.decoded.empty())
+                continue;
+            decode.state = std::make_shared<DecodeState>();
+            decode.state->decoded = std::move(entry.decoded);
+            std::promise<void> completed;
+            decode.future = completed.get_future();
+            completed.set_value();
+        } else if (entry.state && entry.future.valid()) {
+            decode.state = std::move(entry.state);
+            decode.future = std::move(entry.future);
+        } else {
+            continue;
+        }
+        decode.state->poster = entry.poster;
+        decode.state->largeSquare = false;
+        m_pendingDecodes.erase(
+            std::remove_if(m_pendingDecodes.begin(), m_pendingDecodes.end(),
+                [&decode](const PendingDecode& pending) {
+                    if (pending.titleId != decode.titleId)
+                        return false;
+                    if (pending.state)
+                        pending.state->cancelled.store(true);
+                    return true;
+                }),
+            m_pendingDecodes.end());
+        m_pendingDecodes.push_back(std::move(decode));
     }
 
     cancelShadowPrefetch();
@@ -1339,6 +1680,10 @@ void IconStreamer::installShadowPrefetch(
 void IconStreamer::invalidateTitleArt(uint64_t titleId) {
     if (titleId == 0)
         return;
+    if (auto parked = m_parkedSlots.find(titleId); parked != m_parkedSlots.end()) {
+        parked->second.stale = true;
+        parked->second.compressed.clear();
+    }
     const auto found = std::find(m_titleIds.begin(), m_titleIds.end(), titleId);
     if (found == m_titleIds.end())
         return;
@@ -1360,6 +1705,10 @@ void IconStreamer::reloadTitle(
     uint64_t titleId, int currentPage, int iconsPerPage,
     nxui::GpuDevice& gpu, nxui::Renderer& ren,
     const std::vector<std::shared_ptr<GlossyIcon>>& allIcons) {
+    if (auto parked = m_parkedSlots.find(titleId); parked != m_parkedSlots.end()) {
+        parked->second.stale = true;
+        parked->second.compressed.clear();
+    }
     const auto found = std::find(m_titleIds.begin(), m_titleIds.end(), titleId);
     if (found == m_titleIds.end()) return;
     const int appIndex = static_cast<int>(found - m_titleIds.begin());

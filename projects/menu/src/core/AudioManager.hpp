@@ -61,7 +61,9 @@ public:
     bool initialize();
     void shutdown();
 
-    bool loadTrack(const std::string& path, const std::string& albumFolder = {});
+    bool loadTrack(const std::string& path, const std::string& albumFolder = {},
+                   bool rebuildShuffle = true);
+    void refreshShuffleOrder();
     void clearTracks();
     void applyPlaylistOrder(const std::vector<std::string>& orderedKeys);
     void setFolderCover(const std::string& albumFolder, std::vector<uint8_t> bytes);
@@ -72,6 +74,7 @@ public:
     std::vector<std::string> playlistFilenames() const;
     std::vector<std::string> playlistOrderKeys() const;
     bool hasAlbumFolders() const;
+    std::uint64_t playlistRevision();
     const std::vector<uint8_t>* trackCoverArt(int index) const;
     const std::vector<uint8_t>* folderCoverArt(const std::string& albumFolder) const;
 
@@ -121,6 +124,7 @@ public:
     /// No-ops while warm-up frames remain or nothing is pending.
     void updateDeferredSeek();
     bool hasDeferredSeek() const { return m_deferredSeekSeconds >= 0.f; }
+    bool seekInProgress() const { return m_deferredSeekSeconds >= 0.f || m_seekWorkerActive; }
 
     /// Current track's playlist key, or empty if none.
     std::string currentTrackKey() const;
@@ -134,6 +138,7 @@ public:
     void loadSfx(Sfx id, const std::string& path);
     void clearSfx();
     void playSfx(Sfx id);
+    void flushPendingSfx();
     void loadNamedSfx(const std::string& id, const std::string& path, float volumeScale = 1.f);
     void playNamedSfx(const std::string& id);
     void setSfxVolume(float vol);
@@ -156,6 +161,9 @@ private:
     float sanitizeResumeSeekUnlocked(float positionSeconds) const;
     void finishSeekWorkerIfReady();
     void joinSeekWorker();
+    bool ensureTrackLoadedUnlocked(int index);
+    void evictLoadedExceptUnlocked(int keepIndex, int keepIndex2 = -1);
+    void preloadNextTrackIfPending();
     bool currentTrackFileExistsUnlocked() const;
     bool currentTrackIsMp3Unlocked() const;
     static std::string cleanedFilenameTitle(const std::string& filename);
@@ -170,6 +178,8 @@ private:
     std::vector<MusicTrackInfo> m_trackInfos;
     std::unordered_map<std::string, std::vector<uint8_t>> m_folderCovers;
     std::vector<int> m_shuffleOrder;
+    bool  m_hasAlbumFolders = false;
+    std::uint64_t m_playlistRevision = 1;
     int   m_current = 0;
     float m_volume  = 0.5f;
     float m_musicFade = 1.f;
@@ -187,10 +197,16 @@ private:
     MusicRepeatMode m_repeat = MusicRepeatMode::All;
     bool  m_initialized = false;
     bool  m_suppressFinishedHook = false;
+    // Mixer callback only flags the advance; Mix_LoadMUS runs on the UI thread.
+    std::atomic<bool> m_advanceFromHook{false};
+    bool  m_preloadNextPending = false;
 
     std::mutex m_sfxMutex;
     std::unordered_map<int, Mix_Chunk*> m_sfx;
     std::unordered_map<std::string, Mix_Chunk*> m_namedSfx;
     std::unordered_map<std::string, float> m_namedSfxVolumeScales;
     float m_sfxVolume = 0.7f;
+    int m_pendingSfx = -1;
+    void playSfxUnlocked(Sfx id);
+    bool shouldDeferSfxUnlocked() const;
 };
