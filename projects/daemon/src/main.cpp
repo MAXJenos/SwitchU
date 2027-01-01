@@ -343,9 +343,11 @@ static constexpr uint64_t kMenuEarlyExitNs = 10'000'000'000ULL;
 // Happy-path settle before Album launch. Idle stays snappy; suspended titles
 // get a short vi/layer quiet window. Longer settle is only on soft retry.
 static constexpr uint64_t kHomeMenuSettleNsIdle = 80'000'000ULL;        // ~80ms
-// A foreground notification can precede the title releasing its VI layer.
-// Keep the longer settle only for the game-to-HOME handoff, still overridable.
-static constexpr uint64_t kHomeMenuSettleNsSuspendedDefault = 300'000'000ULL;
+// Was a fixed 300ms: with ChangeIntoForeground already in hand it is pure
+// latency on every HOME press. 100ms default; sdmc:/config/SwitchU/home_settle_ms
+// (plain integer, 0-1000) overrides it so the value can be A/B tested on device
+// without a rebuild. A bad value only costs the existing gfx-fail relaunch path.
+static constexpr uint64_t kHomeMenuSettleNsSuspendedDefault = 100'000'000ULL;
 static constexpr const char* kHomeSettleOverridePath = "sdmc:/config/SwitchU/home_settle_ms";
 static uint64_t g_homeMenuSettleNsSuspended = kHomeMenuSettleNsSuspendedDefault;
 static constexpr uint64_t kHomeMenuGfxFailSettleNs = 2'500'000'000ULL; // 2.5s before sole relaunch

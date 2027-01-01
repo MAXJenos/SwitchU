@@ -799,11 +799,15 @@ bool WiiUMenuApp::presentInitialFrame(nxui::Renderer& ren) {
     if (!m_fastReturnRequested)
         return false;
 
+    // This runs inside the very first GPU frame, before onCreate. The
+    // captured frame is already RGBA. Keep compression and block transfers
+    // out of this handoff, just as on the Lock path above.
+    switchu::home_trace::mark("initial-frame");
     LeaveFrameImage image;
     if (LeaveFrameCache::load(m_leaveSession, image) && image.valid()
-        && steamgriddb::artwork::uploadRgbaBc7(
-               m_leaveSplashTex, app().gpu(), ren,
-               image.rgba.data(), image.width, image.height, "leave")) {
+        && m_leaveSplashTex.loadFromPixels(app().gpu(), ren,
+                                           image.rgba.data(), image.width, image.height)) {
+        switchu::home_trace::mark("rgba-uploaded");
         // Close Software / app-exit AppletReturn: frosted cover only — no 1.02×
         // punch so it feels like the menu never left. Launch / HOME suspend keep zoom.
         const float punch = m_heavyAppExitReturn ? 1.f : 1.02f;
@@ -827,6 +831,7 @@ bool WiiUMenuApp::presentInitialFrame(nxui::Renderer& ren) {
         return true;
     }
 
+    switchu::home_trace::mark("initial-frame-fallback");
     // No cached frame — stay neutral dark instead of flashing blue.
     ren.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.015f, 0.015f, 0.02f, 1.f));
     m_leaveSplashDrawn = true;
@@ -1107,6 +1112,10 @@ bool WiiUMenuApp::saveLeaveFrame(nxui::Renderer& ren) {
 }
 
 void WiiUMenuApp::onAfterPresent(nxui::Renderer& ren) {
+    if (switchu::home_trace::path) {
+        switchu::home_trace::mark("live-frame-presented");
+        switchu::home_trace::end();
+    }
     // Upload layout-prefetch textures after HOME has painted so GPU work
     // doesn't stall the first post-toggle frames.
     if (m_layoutTransition.kind == LayoutTransitionKind::PrefetchThenMorph) {
@@ -19657,8 +19666,6 @@ void WiiUMenuApp::onRender(nxui::Renderer& ren) {
         const auto elapsedMs = static_cast<unsigned long>(
             armTicksToNs(armGetSystemTick() - m_fastReturnStartupTick) / 1'000'000ULL);
         DebugLog::log("[first-frame] fast HOME return rendered in %lums", elapsedMs);
-        switchu::home_trace::mark("first-frame-recorded");
-        switchu::home_trace::end();
         m_fastReturnStartupTick = 0;
     }
     if (m_returnFadeTimer > 0.f) {
