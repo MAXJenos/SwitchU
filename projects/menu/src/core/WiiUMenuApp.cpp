@@ -1114,6 +1114,9 @@ bool WiiUMenuApp::saveLeaveFrame(nxui::Renderer& ren) {
 void WiiUMenuApp::onAfterPresent(nxui::Renderer& ren) {
     if (switchu::home_trace::path) {
         switchu::home_trace::mark("live-frame-presented");
+        if (switchu::return_snapshot::active())
+            switchu::home_trace::mark(switchu::return_snapshot::diskHits()
+                ? "snapshot-hit" : "snapshot-warming");
         switchu::home_trace::end();
     }
     // Upload layout-prefetch textures after HOME has painted so GPU work
@@ -1495,13 +1498,16 @@ bool WiiUMenuApp::onCreate() {
     };
     DebugLog::log("[init] onCreate enter");
 #ifdef SWITCHU_MENU
-    std::future<void> snapshotPrefetch;
     switchu::home_trace::mark("activity-create");
-    // A suspended game still holds filesystem and applet resources. Use the
-    // leave frame + streamed tiles directly, without joining a snapshot reader.
-    // Applet returns with no game resident can still use the snapshot.
-    if (m_fastReturnRequested && !m_startLocked && m_launcher.suspendedTitleId() == 0)
-        snapshotPrefetch = m_threadPool.submit([]() { switchu::return_snapshot::prefetch(); });
+    // initialize() has presented the direct RGBA leave frame. Do not wait
+    // on the snapshot worker before building HOME, even on slow cards.
+    if (!m_startLocked && (m_fastReturnRequested || m_launcher.suspendedTitleId() != 0)) {
+        const auto generation = switchu::return_snapshot::begin();
+        (void)m_threadPool.submit([generation]() {
+            switchu::return_snapshot::prefetch(generation);
+        });
+        m_returnSnapshotSettleSec = 0.2f;
+    }
 #endif
     // FT's NeedHeadroom 2s window starts as soon as 100D is up — handshake
     // here before catalog/streamer fill so cold boot / first HOME can ACK.
@@ -1627,13 +1633,6 @@ bool WiiUMenuApp::onCreate() {
         m_fastReturnRequested = leanBoot;
     const bool fastReturn = leanBoot;
     m_fastReturnStartupTick = fastReturn ? initStartTick : 0;
-#ifdef SWITCHU_MENU
-    if (snapshotPrefetch.valid()) {
-        try { snapshotPrefetch.get(); } catch (...) {}
-        switchu::return_snapshot::begin();
-        m_returnSnapshotSettleSec = 0.2f;
-    }
-#endif
     // Cold boot used to read every title's .meta + icon (~1.6s for 170 titles)
     // before the first frame. With the Lock view greeting boot the grid is
     // covered for a moment anyway, so stream icons in like the fast-return path
@@ -1803,6 +1802,7 @@ bool WiiUMenuApp::onCreate() {
 }
 
 bool WiiUMenuApp::quiesceWritersForPowerAction() {
+    switchu::return_snapshot::cancelSave();
     // Power actions do not destroy the activity first, so explicitly wait for
     // every SD writer owned by the menu. Keep the futures valid where normal
     // UI completion code still consumes their results.

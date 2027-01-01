@@ -12,10 +12,11 @@ namespace switchu::return_snapshot {
 
 using Blob = std::vector<std::uint8_t>;
 
-// Read the snapshot ahead of time on a worker.
-void prefetch();
-// Adopt the finished prefetch and start recording what this return uses.
-void begin();
+// Start recording immediately. The worker may install a valid snapshot
+// later, but only for this return and only until the first invalidation.
+std::uint32_t begin();
+void prefetch(std::uint32_t generation);
+unsigned diskHits();
 bool active();
 
 bool get(const std::string& key, std::uint64_t stamp, Blob& out);

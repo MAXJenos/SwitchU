@@ -103,6 +103,12 @@ jobs:
       - name: Verify manager transfers, interruptions and failed SD writes
         run: g++ -std=c++20 -O2 -Iprojects/menu/src tests/optimize_test.cpp -lz -o /tmp/check_opt && /tmp/check_opt
 
+      - name: Test asynchronous HOME snapshot loading and recovery
+        shell: bash
+        run: |
+          g++ -std=c++20 -O2 -pthread -Itests/host -Iprojects/menu/src tests/return_snapshot_test.cpp projects/menu/src/core/ReturnSnapshot.cpp -lz -o /tmp/check_snapshot
+          (cd "$(mktemp -d)" && timeout 30 /tmp/check_snapshot)
+
       - name: Build SwitchU
         run: xmake -vD --root
 

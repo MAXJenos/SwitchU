@@ -22,7 +22,7 @@ namespace {
 
 constexpr const char* kPath = "sdmc:/config/SwitchU/return_snapshot.bin";
 constexpr std::uint32_t kMagic = 0x53525553; // "SURS"
-constexpr std::uint32_t kVersion = 4;
+constexpr std::uint32_t kVersion = 5;
 constexpr std::size_t kMaxBytes = 8u * 1024u * 1024u;
 constexpr std::size_t kMaxEntryBytes = 2u * 1024u * 1024u;
 constexpr std::uint32_t kMaxEntries = 512;
@@ -33,7 +33,7 @@ struct FileHeader {
     std::uint32_t magic = kMagic;
     std::uint32_t version = kVersion;
     std::uint32_t count = 0;
-    std::uint32_t reserved = 0;
+    std::uint32_t payloadCrc = 0;
 };
 
 struct EntryHeader {
@@ -71,7 +71,7 @@ struct State {
     std::map<std::string, Entry> recorded;
     std::map<std::string, Entry> pending;
     std::size_t recordedBytes = 0;
-    int hits = 0;
+    std::atomic<unsigned> hits{0};
     bool invalidated = false;
     std::vector<std::string> diskKeys;
     bool diskKnown = false;
@@ -102,10 +102,14 @@ void readFile(std::map<std::string, Entry>& out) {
     Blob bytes(static_cast<std::size_t>(size) - sizeof(header));
     if (bytes.empty() || !switchu::io::readChunked(in, bytes.data(), bytes.size()))
         return;
+    if (header.payloadCrc != crc32(0, bytes.data(), static_cast<uInt>(bytes.size())))
+        return;
     std::size_t offset = 0;
     std::size_t total = 0;
     std::map<std::string, Entry> parsed;
     for (std::uint32_t i = 0; i < header.count; ++i) {
+        if (g_cancelSave.load() || !active())
+            return;
         EntryHeader e;
         if (bytes.size() - offset < sizeof(e))
             return;
@@ -136,9 +140,11 @@ void readFile(std::map<std::string, Entry>& out) {
                                                       bytes.begin() + offset + e.dataSize);
         }
         offset += e.dataSize;
-        parsed[std::move(key)] = std::move(entry);
+        if (!parsed.emplace(std::move(key), std::move(entry)).second)
+            return;
     }
-    out = std::move(parsed);
+    if (offset == bytes.size())
+        out = std::move(parsed);
 }
 
 void record(State& s, const std::string& key, std::uint64_t stamp, std::shared_ptr<const Blob> data,
@@ -159,37 +165,47 @@ void record(State& s, const std::string& key, std::uint64_t stamp, std::shared_p
 
 } // namespace
 
-namespace {
-std::map<std::string, Entry> g_prefetched;
-}
-
-void prefetch() {
-    const auto started = std::chrono::steady_clock::now();
-    readFile(g_prefetched);
-    DebugLog::log("[return] snapshot prefetch %ldms",
-                  static_cast<long>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                      std::chrono::steady_clock::now() - started).count()));
-}
-
-void begin() {
-    std::size_t bytes = 0;
-    for (const auto& [key, entry] : g_prefetched)
-        bytes += entry.data->size();
+std::uint32_t begin() {
     State& s = state();
     std::lock_guard<std::mutex> lock(s.mutex);
-    s.loaded.swap(g_prefetched);
-    g_prefetched.clear();
-    s.diskKeys.clear();
-    for (const auto& [key, entry] : s.loaded)
-        s.diskKeys.push_back(key);
-    s.diskKnown = true;
+    ++s.generation;
+    s.loaded.clear();
     s.recorded.clear();
+    s.pending.clear();
+    s.diskKeys.clear();
+    s.diskKnown = false;
     s.recordedBytes = 0;
     s.hits = 0;
     s.invalidated = false;
+    g_cancelSave.store(false);
     g_active.store(true);
-    DebugLog::log("[return] snapshot read entries=%zu kb=%zu", s.loaded.size(), bytes / 1024);
+    return s.generation;
 }
+
+void prefetch(std::uint32_t generation) {
+    if (!active() || g_cancelSave.load())
+        return;
+    // Never hold the lookup mutex while reading SD or decompressing data.
+    // A cache miss before publication takes the normal image loading path.
+    std::map<std::string, Entry> incoming;
+    readFile(incoming);
+    std::vector<std::string> keys;
+    keys.reserve(incoming.size());
+    for (const auto& item : incoming)
+        keys.push_back(item.first);
+    State& s = state();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (!active() || g_cancelSave.load() || s.generation != generation || s.diskKnown)
+        return;
+    s.loaded.swap(incoming);
+    s.diskKeys.swap(keys);
+    s.diskKnown = true;
+}
+
+unsigned diskHits() {
+    return state().hits.load(std::memory_order_relaxed);
+}
+
 bool active() {
     return g_active.load(std::memory_order_relaxed);
 }
@@ -198,23 +214,39 @@ bool get(const std::string& key, std::uint64_t stamp, Blob& out) {
     if (!active())
         return false;
     State& s = state();
-    std::lock_guard<std::mutex> lock(s.mutex);
-    auto it = s.loaded.find(key);
-    if (it == s.loaded.end() || it->second.stamp != stamp)
-        return false;
-    out = *it->second.data;
-    ++s.hits;
-    record(s, key, stamp, it->second.data, it->second.packed);
+    std::shared_ptr<const Blob> data;
+    {
+        std::lock_guard<std::mutex> lock(s.mutex);
+        if (!active())
+            return false;
+        // A fresh decode can beat the prefetch. Never replace that entry
+        // with older disk data, even when both source files have equal size.
+        auto fresh = s.recorded.find(key);
+        if (fresh != s.recorded.end()) {
+            if (fresh->second.stamp != stamp)
+                return false;
+            data = fresh->second.data;
+        } else {
+            auto it = s.loaded.find(key);
+            if (it == s.loaded.end() || it->second.stamp != stamp)
+                return false;
+            data = it->second.data;
+            ++s.hits;
+            record(s, key, stamp, data, it->second.packed);
+        }
+    }
+    out = *data;
     return true;
 }
 
 void put(const std::string& key, std::uint64_t stamp, const Blob& data) {
-    if (!active())
+    if (!active() || data.empty() || data.size() > kMaxEntryBytes)
         return;
+    auto copy = std::make_shared<const Blob>(data);
     State& s = state();
     std::lock_guard<std::mutex> lock(s.mutex);
-    if (g_active.load())
-        record(s, key, stamp, std::make_shared<const Blob>(data));
+    if (active())
+        record(s, key, stamp, std::move(copy));
 }
 
 void forgetDirs() {
@@ -242,7 +274,7 @@ bool finish() {
                 ++added;
                 addedBytes += entry.data->size();
             } else if (it->second.stamp != entry.stamp
-                       || it->second.data->size() != entry.data->size()) {
+                       || (it->second.data != entry.data && *it->second.data != *entry.data)) {
                 changed = true;
                 break;
             }
@@ -250,10 +282,12 @@ bool finish() {
         if (added > 6 || addedBytes > 512u * 1024u || s.loaded.size() > s.recorded.size() + 12)
             changed = true;
     }
-    DebugLog::log("[return] snapshot done hits=%d recorded=%zu kb=%zu rewrite=%d",
-                  s.hits, s.recorded.size(), s.recordedBytes / 1024, changed ? 1 : 0);
+    DebugLog::log("[return] snapshot done hits=%u recorded=%zu kb=%zu rewrite=%d",
+                  diskHits(), s.recorded.size(), s.recordedBytes / 1024, changed ? 1 : 0);
     released.swap(s.loaded);
-    if (changed && !s.recorded.empty())
+    // A slow or cancelled read must not replace a good snapshot with a
+    // partial recording. A missing/corrupt file completes with diskKnown set.
+    if (changed && s.diskKnown && !g_cancelSave.load() && !s.recorded.empty())
         s.pending = std::move(s.recorded);
     unused.swap(s.recorded);
     s.recordedBytes = 0;
@@ -303,6 +337,7 @@ bool writePaced(const std::string& path, const Blob& bytes) {
         if (offset + n < bytes.size())
             std::this_thread::sleep_for(std::chrono::milliseconds(kWriteGapMs));
     }
+    if (ok) ok = R_SUCCEEDED(fsFileFlush(&file));
     fsFileClose(&file);
     return ok;
 #else
@@ -376,6 +411,9 @@ void save() {
         append(key.data(), key.size());
         append(body->data(), body->size());
     }
+    header.payloadCrc = crc32(0, bytes.data() + sizeof(header),
+                              static_cast<uInt>(bytes.size() - sizeof(header)));
+    std::memcpy(bytes.data(), &header, sizeof(header));
     entries.clear();
 
     const std::string tmp = std::string(kPath) + ".tmp";
@@ -385,7 +423,7 @@ void save() {
         return;
     }
     std::lock_guard<std::mutex> lock(s.mutex);
-    if (generation != s.generation) {
+    if (g_cancelSave.load() || generation != s.generation) {
         std::filesystem::remove(tmp, ec);
         return;
     }
@@ -559,7 +597,9 @@ bool getRgba(const std::string& key, std::uint64_t stamp, Rgba& out) {
 }
 
 void putRgba(const std::string& key, std::uint64_t stamp, const Rgba& in) {
-    if (stamp == 0 || !active() || in.w <= 0 || in.h <= 0
+    if (stamp == 0 || !active() || in.w <= 0 || in.h <= 0 || in.w > 2048 || in.h > 2048
+        || in.pixels.size() > kMaxEntryBytes - sizeof(RgbaHeader)
+        || in.extra.size() > kMaxEntryBytes - sizeof(RgbaHeader) - in.pixels.size()
         || in.pixels.size() != static_cast<std::size_t>(in.w) * in.h * 4u)
         return;
     RgbaHeader h;
