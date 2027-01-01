@@ -5,10 +5,8 @@
 #include <istream>
 #include <ostream>
 
-// Chunked SD transfers keep any one worker from holding a session for the
-// whole length of a multi-megabyte file. The menu opens 3 fs sessions
-// (__nx_fs_num_sessions in main.cpp, matching the libnx default); chunks
-// still help when all three are busy.
+// Keep individual transfers bounded so other workers can use the shared
+// filesystem session between chunks of a multi-megabyte file.
 namespace switchu::io {
 
 constexpr std::size_t kChunkBytes = 128 * 1024;

@@ -3,6 +3,7 @@
 #include "UiMetrics.hpp"
 #include "icons/IconPackManager.hpp"
 #include <switchu/sd_commit.hpp>
+#include <switchu/home_trace.hpp>
 #include "widgets/GlossyIcon.hpp"
 #include "widgets/FolderPalette.hpp"
 #include "widgets/LockClockFonts.hpp"
@@ -1486,7 +1487,11 @@ bool WiiUMenuApp::onCreate() {
     DebugLog::log("[init] onCreate enter");
 #ifdef SWITCHU_MENU
     std::future<void> snapshotPrefetch;
-    if ((m_fastReturnRequested || m_launcher.suspendedTitleId() != 0) && !m_startLocked)
+    switchu::home_trace::mark("activity-create");
+    // A suspended game still holds filesystem and applet resources. Use the
+    // leave frame + streamed tiles directly, without joining a snapshot reader.
+    // Applet returns with no game resident can still use the snapshot.
+    if (m_fastReturnRequested && !m_startLocked && m_launcher.suspendedTitleId() == 0)
         snapshotPrefetch = m_threadPool.submit([]() { switchu::return_snapshot::prefetch(); });
 #endif
     // FT's NeedHeadroom 2s window starts as soon as 100D is up — handshake
@@ -1674,9 +1679,11 @@ bool WiiUMenuApp::onCreate() {
     });
 
 
+    switchu::home_trace::mark("load-resources");
     DebugLog::log("[init] loadResources...");
     loadResources();
     DebugLog::log("[init] loadResources done at %lums", initElapsedMs());
+    switchu::home_trace::mark("build-grid");
     DebugLog::log("[init] buildGrid...");
     buildGrid();
     DebugLog::log("[init] buildGrid done at %lums", initElapsedMs());
@@ -1737,7 +1744,8 @@ bool WiiUMenuApp::onCreate() {
     DebugLog::log("[init] async notifications via AppletStorage only");
     {
         const std::uint64_t readyStartTick = armGetSystemTick();
-        switchu::menu::smi_cmd::menuReady();
+        const Result readyRc = switchu::menu::smi_cmd::menuReady();
+        switchu::home_trace::mark("menu-ready", readyRc);
         DebugLog::log("[init] smi menuReady push=%lums tick_ms=%lu",
                       static_cast<unsigned long>(
                           armTicksToNs(armGetSystemTick() - readyStartTick) / 1'000'000ULL),
@@ -19649,6 +19657,8 @@ void WiiUMenuApp::onRender(nxui::Renderer& ren) {
         const auto elapsedMs = static_cast<unsigned long>(
             armTicksToNs(armGetSystemTick() - m_fastReturnStartupTick) / 1'000'000ULL);
         DebugLog::log("[first-frame] fast HOME return rendered in %lums", elapsedMs);
+        switchu::home_trace::mark("first-frame-recorded");
+        switchu::home_trace::end();
         m_fastReturnStartupTick = 0;
     }
     if (m_returnFadeTimer > 0.f) {

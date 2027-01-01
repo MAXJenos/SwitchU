@@ -8,6 +8,7 @@
 #include <switchu/control_cache.hpp>
 #include <switchu/ns_ext.hpp>
 #include <switchu/file_log.hpp>
+#include <switchu/home_trace.hpp>
 #include <switchu/sd_commit.hpp>
 #include <switchu/pctl_honor.hpp>
 #include <switch/applets/pctlauth.h>
@@ -342,11 +343,9 @@ static constexpr uint64_t kMenuEarlyExitNs = 10'000'000'000ULL;
 // Happy-path settle before Album launch. Idle stays snappy; suspended titles
 // get a short vi/layer quiet window. Longer settle is only on soft retry.
 static constexpr uint64_t kHomeMenuSettleNsIdle = 80'000'000ULL;        // ~80ms
-// Was a fixed 300ms: with ChangeIntoForeground already in hand it is pure
-// latency on every HOME press. 100ms default; sdmc:/config/SwitchU/home_settle_ms
-// (plain integer, 0-1000) overrides it so the value can be A/B tested on device
-// without a rebuild. A bad value only costs the existing gfx-fail relaunch path.
-static constexpr uint64_t kHomeMenuSettleNsSuspendedDefault = 100'000'000ULL;
+// A foreground notification can precede the title releasing its VI layer.
+// Keep the longer settle only for the game-to-HOME handoff, still overridable.
+static constexpr uint64_t kHomeMenuSettleNsSuspendedDefault = 300'000'000ULL;
 static constexpr const char* kHomeSettleOverridePath = "sdmc:/config/SwitchU/home_settle_ms";
 static uint64_t g_homeMenuSettleNsSuspended = kHomeMenuSettleNsSuspendedDefault;
 static constexpr uint64_t kHomeMenuGfxFailSettleNs = 2'500'000'000ULL; // 2.5s before sole relaunch
@@ -1753,6 +1752,7 @@ static bool takeForegroundFromRunningApp(const char* source) {
 
     const uint64_t startedAt = armGetSystemTick();
     Result fgRc = appletRequestToGetForeground();
+    switchu::home_trace::mark("foreground-requested", fgRc);
     switchu::FileLog::log("[%s] RequestToGetForeground rc=0x%X elapsed=%lums",
                           source, fgRc,
                           static_cast<unsigned long>(
@@ -1829,6 +1829,7 @@ static Result launchPendingHomeMenu() {
     if (!g_pendingHomeMenuLaunch)
         return 0;
 
+    switchu::home_trace::mark("handoff-complete");
     const char* source = g_pendingHomeMenuSource ? g_pendingHomeMenuSource : "home";
     const uint64_t startedAt = g_pendingHomeMenuStartedAt;
     const smi::MenuStartMode mode = g_pendingHomeMenuMode;
@@ -1866,7 +1867,10 @@ static Result launchPendingHomeMenu() {
     g_menuRelaunchCooldown = 0;
     noteMenuLaunch(source);
     const uint64_t launchStartedAt = armGetSystemTick();
+    switchu::home_trace::mark("launch-start");
     const Result rc = daemon::menu_la::launch(mode, status);
+    switchu::home_trace::mark("launch-returned", rc);
+    switchu::home_trace::end();
     const uint64_t launchDoneAt = armGetSystemTick();
     switchu::FileLog::log(
         "[%s] HOME menu launch mode=%u rc=0x%X foreground_wait=%lums launch=%lums total=%lums",
@@ -2052,7 +2056,9 @@ static void openMenuFromHome(const char* source) {
     }
 
     if (daemon::app::isRunning() && daemon::app::hasForeground()) {
+        switchu::home_trace::beginHost();
         if (!takeForegroundFromRunningApp(source)) {
+            switchu::home_trace::end();
             switchu::FileLog::log("[%s] HOME aborted: foreground request failed", source);
             return;
         }
@@ -4491,6 +4497,7 @@ int main(int argc, char* argv[]) {
 
     appletLoadAndApplyIdlePolicySettings();
 
+    std::remove(switchu::home_trace::armPath); // stale arm only, preserve both reports
     loadHomeSettleOverride();
 
     // Cold boot used to block here for 3-6s (per-title ns + SD reads) before the

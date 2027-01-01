@@ -15,6 +15,7 @@
 #include <nxui/core/Renderer.hpp>
 #include <switchu/smi_protocol.hpp>
 #include <switchu/file_log.hpp>
+#include <switchu/home_trace.hpp>
 #endif
 #include <switch.h>
 #include <thread>
@@ -40,7 +41,9 @@ extern "C" {
     size_t __nx_heap_size = 0xD000000;
 #else
     u32 __nx_applet_type = AppletType_LibraryApplet;
-    u32 __nx_fs_num_sessions = 3;
+    // The menu starts while the title and background modules still own
+    // their sessions. Match the pre-1.6.2 applet's startup footprint.
+    u32 __nx_fs_num_sessions = 1;
 
     size_t __nx_heap_size = kMenuAppletHeapSize;
 
@@ -584,6 +587,7 @@ extern "C" void __appInit(void) {
         rc = fsdevMountSdmc();
     }
 
+    if (R_SUCCEEDED(rc)) switchu::home_trace::beginMenu();
     DebugLog::openFileLog();
     DebugLog::log("[menu] __appInit complete (sd mount: 0x%X)", rc);
     DebugLog::log("[time] timeInitialize rc=0x%X", timeRc);
@@ -603,7 +607,9 @@ extern "C" void __appInit(void) {
     // Retrying viInitialize after a failure (e.g. 0xF601) was observed to panic VI
     // itself. Prefer an immediate clean exit; daemon delays at most one relaunch.
     {
+        switchu::home_trace::mark("vi-probe");
         auto failGfxProbe = [](const char* step, Result rc) {
+            switchu::home_trace::mark(step, rc);
             // Sticky marker so daemon.log can correlate after a hard reboot.
             if (FILE* f = std::fopen("sdmc:/config/SwitchU/last_gfx_fail.txt", "w")) {
                 std::fprintf(f, "step=%s rc=0x%X\n", step, rc);
@@ -661,6 +667,7 @@ extern "C" void __appInit(void) {
         __nx_vi_layer_id = managedLayerId;
 
     __nx_win_init();
+    switchu::home_trace::mark("window-ready");
     DebugLog::log("[menu] __nx_win_init done");
 
     if (managedLayerId)
@@ -797,6 +804,7 @@ int main(int argc, char* argv[]) {
 
     auto startMode = readStartMode();
     auto sysStatus = readSystemStatus();
+    switchu::home_trace::mark("status-read");
     readAndApplyDaemonPosixSeed();
 
     DebugLog::log("[menu] start mode=%d lock_wake=%u parental=%u suspended=0x%016lX running=%d",
@@ -868,7 +876,10 @@ int main(int argc, char* argv[]) {
         DebugLog::log("[menu] app.initialize...");
         // One-time tidy-up of config/SwitchU (old logs, obsolete debug markers).
         // Runs synchronously on the roomy main stack to avoid boot thread issues.
-        switchu::config::runConfigCleanup();
+        // Directory maintenance belongs to cold boot, never the handoff.
+        if (startMode == switchu::smi::MenuStartMode::StartupBoot)
+            switchu::config::runConfigCleanup();
+        switchu::home_trace::mark("initialize");
         if (app.initialize()) {
             DebugLog::log("[menu] resuming USB MTP if enabled...");
             switchu::usb::mtpResume();
@@ -881,6 +892,7 @@ int main(int argc, char* argv[]) {
                     threadStart(&exitWatch);
                 }
             }
+            switchu::home_trace::mark("run");
             DebugLog::log("[menu] app.run...");
             app.run();
         } else {
