@@ -12,6 +12,7 @@
 #include <iterator>
 #ifdef SWITCHU_MENU
 #include <switchu/control_cache.hpp>
+#include <switchu/catalog_name.hpp>
 #include <switchu/ns_ext.hpp>
 #endif
 
@@ -23,13 +24,6 @@ bool requiresInteractiveUserSelection(uint8_t account, uint8_t option) {
     // Launching those titles with an empty UID makes Nintendo Switch Online
     // applications exit back to HOME immediately.
     return account == 2 || (account == 1 && option == 0);
-}
-
-bool isTitleIdFallback(const std::string& title, uint64_t titleId) {
-    char expected[17]{};
-    std::snprintf(expected, sizeof(expected), "%016lX",
-                  static_cast<unsigned long>(titleId));
-    return title == expected;
 }
 
 #ifdef SWITCHU_MENU
@@ -120,7 +114,7 @@ bool fetchDaemonCatalog(std::vector<PendingApp>& out, bool prefetchIcons,
     out.clear();
     out.reserve(catalog.size());
     for (auto& ent : catalog) {
-        if (ent.titleId == 0 || ent.name.empty())
+        if (ent.titleId == 0)
             continue;
 
         std::snprintf(tidBuf, sizeof(tidBuf), "%016lX", (unsigned long)ent.titleId);
@@ -149,19 +143,19 @@ bool fetchDaemonCatalog(std::vector<PendingApp>& out, bool prefetchIcons,
         // only those incomplete entries without putting every metadata file
         // back on the fast HOME-return path.
         switchu::control_cache::Meta meta{};
-        const bool needsMetadata = prefetchIcons || isTitleIdFallback(a.title, ent.titleId)
-            || !a.startupUserKnown;
-        // Fast HOME return: do NOT open one .meta file per installed title
-        // (~170 SD opens, 0.5-1 s of menu init) just to fill englishTitle. That
-        // field is only consumed by SteamGridDB searches, which resolve it
-        // lazily (AppEntry::steamGridDbTitle) from the same .meta file.
+        // Even on fast HOME, repair unresolved entries. Complete catalog
+        // records still cost no per-title SD opens.
         bool metaRead = false;
-        if (needsMetadata && !leanCatalog
+        if (switchu::catalog::needsMeta(a.title, ent.titleId, leanCatalog,
+                                        prefetchIcons, a.startupUserKnown)
             && switchu::control_cache::readMeta(ent.titleId, meta)) {
             metaRead = true;
             a.englishTitle = meta.english_name;
-            if (meta.name[0] != '\0')
+            if (!switchu::catalog::missingName(meta.name, ent.titleId))
                 a.title = meta.name;
+            else if (switchu::catalog::missingName(a.title, ent.titleId)
+                     && !switchu::catalog::missingName(a.englishTitle, ent.titleId))
+                a.title = a.englishTitle;
             a.startupUserKnown = true;
             a.startupUserAccount = meta.startup_user_account;
             a.startupUserAccountOption = meta.startup_user_account_option;
@@ -172,7 +166,7 @@ bool fetchDaemonCatalog(std::vector<PendingApp>& out, bool prefetchIcons,
         }
         if (metaRead && a.englishTitle.empty()) a.englishTitle = a.title;
 
-        if (!switchu::control_cache::isValidUtf8(a.title.c_str(), a.title.size() + 1)) {
+        if (a.title.empty() || !switchu::control_cache::isValidUtf8(a.title.c_str(), a.title.size() + 1)) {
             DebugLog::log("[loader] invalid UTF-8 title; using title id=%016lX",
                           static_cast<unsigned long>(ent.titleId));
             a.title = tidBuf;

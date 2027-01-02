@@ -4,6 +4,7 @@
 #include "icons/IconPackManager.hpp"
 #include <switchu/sd_commit.hpp>
 #include <switchu/home_trace.hpp>
+#include <switchu/catalog_name.hpp>
 #include "widgets/GlossyIcon.hpp"
 #include "widgets/FolderPalette.hpp"
 #include "widgets/LockClockFonts.hpp"
@@ -767,14 +768,11 @@ void WiiUMenuApp::setStartupStatus(const switchu::smi::SystemStatus& status, boo
 
 bool WiiUMenuApp::presentInitialFrame(nxui::Renderer& ren) {
 #ifdef SWITCHU_MENU
-    // Lock launch: solid plate only — no Lock leave splash (clock/hero always
-    // drift from any capture). Live Lock paints as soon as init finishes.
+    // Do not display the previous game's frame during a cold Lock launch.
     if (m_startLocked) {
-        // Use the last captured Lock view when available so wake→Lock never
-        // flashes a blank/coloured plate while onCreate runs.
-        LeaveFrameSession lockSession;
         LeaveFrameImage lockImage;
-        if (LeaveFrameCache::loadFromPath(LeaveFrameCache::kLockPath, lockSession, lockImage)
+        if (!m_parentalLockActive
+            && LeaveFrameCache::loadLock(m_launcher.suspendedTitleId(), lockImage)
             && lockImage.valid()
             && m_leaveSplashTex.loadFromPixels(app().gpu(), ren,
                                                lockImage.rgba.data(),
@@ -1132,13 +1130,15 @@ void WiiUMenuApp::onAfterPresent(nxui::Renderer& ren) {
     if (m_lockFrameCapturePending) {
         m_lockFrameCapturePending = false;
         if (m_lockViewActive && m_lockScreen && m_lockScreen->isActive()
-            && !m_lockScreen->isUnlocking()
+            && !m_lockScreen->isUnlocking() && !m_lockPreviewActive && !m_parentalLockActive
+            && m_lockViewTitleId && m_lockViewTitleId == m_launcher.suspendedTitleId()
             && !(m_lockAuthOverlay && m_lockAuthOverlay->isActive())) {
             std::vector<std::uint8_t> rgba;
             int width = 0, height = 0;
             if (ren.downloadFramebufferRgba(rgba, width, height, true)) {
                 LeaveFrameSession session;
                 session.valid = true;
+                session.focusTitleId = m_lockViewTitleId;
                 LeaveFrameCache::saveToPath(LeaveFrameCache::kLockPath, session,
                                             rgba.data(), width, height, false);
                 DebugLog::log("[lock] cached lock view %dx%d", width, height);
@@ -4857,14 +4857,12 @@ void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
             continue;
         AppEntry entry;
         entry.id = pending.id;
-        if (!pending.title.empty())
-            m_catalogTitles[pending.titleId] = pending.title;
-        else if (m_catalogTitles[pending.titleId].empty() && !pending.englishTitle.empty())
-            m_catalogTitles[pending.titleId] = pending.englishTitle;
-        entry.title = displayTitleFor(pending.titleId,
-                                      pending.title.empty()
-                                          ? m_catalogTitles[pending.titleId]
-                                          : pending.title);
+        auto& catalogTitle = m_catalogTitles[pending.titleId];
+        const auto name = switchu::catalog::chooseName(pending.titleId, pending.title,
+                                                       catalogTitle, pending.englishTitle);
+        if (name != catalogTitle)
+            catalogTitle.assign(name.data(), name.size());
+        entry.title = displayTitleFor(pending.titleId, catalogTitle);
         entry.englishTitle = pending.englishTitle;
         entry.titleId = pending.titleId;
         entry.viewFlags = pending.viewFlags;
@@ -13720,7 +13718,8 @@ void WiiUMenuApp::enterLockView(bool instant) {
     if (m_steamGridDbPicker && m_steamGridDbPicker->isActive())
         m_steamGridDbPicker->hide();
 
-    if (m_lockViewActive && m_lockScreen->isActive()) {
+    if (m_lockViewActive && m_lockScreen->isActive()
+        && m_lockViewTitleId == m_launcher.suspendedTitleId()) {
         if (m_lockScreen->isUnlocking()) {
             // A second power press during exit must put the lock back in place.
             m_lockScreen->show(true);
@@ -13766,6 +13765,8 @@ void WiiUMenuApp::enterLockView(bool instant) {
     if (canResume) {
         if (const AppEntry* entry = m_model.findByTitleId(suspendedId))
             suspendedGame = entry->title;
+        if (suspendedGame.empty())
+            suspendedGame = displayTitleFor(suspendedId, catalogTitleFor(suspendedId));
         pollLockArtPrefetch();
         const bool prefetched = m_lockArtPrefetch
             && m_lockArtPrefetch->titleId == suspendedId
@@ -13837,6 +13838,7 @@ void WiiUMenuApp::enterLockView(bool instant) {
     else
         m_lockScreen->setGameArt(std::move(gameHero), heroW, heroH);
     m_lockScreen->setGameIcon(std::move(gameIcon), iconW, iconH);
+    m_lockViewTitleId = suspendedId;
     m_lockScreen->setSuspendedTitle(suspendedGame, canResume);
 
     // Fresh PSM sample — do not paint Lock from a stale HOME cache.
@@ -14270,6 +14272,7 @@ void WiiUMenuApp::finishExitLockView(bool resumeSuspended) {
 #endif
 
     m_lockViewActive = false;
+    m_lockViewTitleId = 0;
     if (m_lockScreen && m_lockScreen->isActive())
         m_lockScreen->hide();
 

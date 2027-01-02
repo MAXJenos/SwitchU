@@ -1616,6 +1616,7 @@ private:
     bool leaveSplashVisibleIconsReady() const;
     // Cache the settled Lock view to lock_frame.bin so the next wake→Lock
     // startup can paint the matching frame instead of a blank plate.
+    std::uint64_t m_lockViewTitleId = 0; // identity bound to the displayed art
     float m_lockFrameCaptureDelay = 0.f;
     bool m_lockFrameCapturePending = false;
     // Smoothed 1→0 fade of the custom wallpaper while a game hero is shown.

@@ -6,6 +6,7 @@
 #include <switchu/smi_protocol.hpp>
 #include <switchu/smi_helpers.hpp>
 #include <switchu/control_cache.hpp>
+#include <switchu/catalog_name.hpp>
 #include <switchu/ns_ext.hpp>
 #include <switchu/file_log.hpp>
 #include <switchu/home_trace.hpp>
@@ -422,7 +423,12 @@ static constexpr const char* kAppCatalogPath = "sdmc:/config/SwitchU/applist.bin
 static constexpr const char* kAppCatalogTmpPath = "sdmc:/config/SwitchU/applist.tmp";
 static constexpr const char* kAppCatalogBackupPath = "sdmc:/config/SwitchU/applist.bak";
 static std::mutex g_controlCacheQueueMutex;
-static std::vector<uint64_t> g_controlCacheQueue;
+struct ControlRequest {
+    uint64_t id;
+    unsigned retries;
+    uint64_t readyAt;
+};
+static std::vector<ControlRequest> g_controlCacheQueue;
 static std::atomic<bool> g_controlCacheRefreshPending{false};
 static std::atomic<uint64_t> g_controlCacheHoldStartTick{0};
 static constexpr uint64_t kControlCacheCoalesceNs = 600'000'000ULL;
@@ -596,7 +602,7 @@ struct CachedControlMeta {
 static std::mutex g_controlMetaCacheMutex;
 static std::unordered_map<uint64_t, CachedControlMeta> g_controlMetaCache;
 
-static CachedControlMeta lookupControlMeta(uint64_t titleId) {
+static CachedControlMeta lookupControlMeta(uint64_t titleId, bool allowDisk = true) {
     {
         std::lock_guard<std::mutex> lock(g_controlMetaCacheMutex);
         const auto it = g_controlMetaCache.find(titleId);
@@ -606,7 +612,7 @@ static CachedControlMeta lookupControlMeta(uint64_t titleId) {
 
     CachedControlMeta out;
     switchu::control_cache::Meta meta{};
-    if (!switchu::control_cache::readMeta(titleId, meta))
+    if (!allowDisk || !switchu::control_cache::readMeta(titleId, meta))
         return out;
 
     out.present = true;
@@ -618,6 +624,12 @@ static CachedControlMeta lookupControlMeta(uint64_t titleId) {
         out.name.assign(meta.name, nameLength);
     }
 
+    if (switchu::catalog::missingName(out.name, titleId)) {
+        if (switchu::catalog::missingName(meta.english_name, titleId))
+            out.name.clear();
+        else
+            out.name = meta.english_name;
+    }
     std::lock_guard<std::mutex> lock(g_controlMetaCacheMutex);
     g_controlMetaCache[titleId] = out;
     return out;
@@ -632,11 +644,11 @@ static void enqueueControlCacheRecords(const std::vector<switchu::ns::ExtApplica
     bool queued = false;
     std::lock_guard<std::mutex> lock(g_controlCacheQueueMutex);
     for (const auto& record : records) {
-        if (record.id == 0 || lookupControlMeta(record.id).present)
+        if (record.id == 0 || !lookupControlMeta(record.id).name.empty())
             continue;
-        if (std::find(g_controlCacheQueue.begin(), g_controlCacheQueue.end(), record.id) ==
-            g_controlCacheQueue.end()) {
-            g_controlCacheQueue.push_back(record.id);
+        if (std::none_of(g_controlCacheQueue.begin(), g_controlCacheQueue.end(),
+                         [&](const auto& q) { return q.id == record.id; })) {
+            g_controlCacheQueue.push_back({record.id, 0, 0});
             queued = true;
         }
     }
@@ -644,14 +656,32 @@ static void enqueueControlCacheRecords(const std::vector<switchu::ns::ExtApplica
         ueventSignal(&g_controlCacheWakeEvent);
 }
 
-static bool popControlCacheTitle(uint64_t& outTitleId) {
+// New installations can appear before NS has readable title data. Retry
+// on the worker, behind other ready titles, without polling forever.
+static void retryControlRequest(ControlRequest req) {
+    if (req.retries >= 2) return;
+    req.readyAt = armGetSystemTick() + armNsToTicks(req.retries ? 4'000'000'000ULL : 1'000'000'000ULL);
+    ++req.retries;
     std::lock_guard<std::mutex> lock(g_controlCacheQueueMutex);
-    if (g_controlCacheQueue.empty())
-        return false;
+    if (std::none_of(g_controlCacheQueue.begin(), g_controlCacheQueue.end(),
+                     [&](const auto& q) { return q.id == req.id; }))
+        g_controlCacheQueue.push_back(req);
+}
 
-    outTitleId = g_controlCacheQueue.front();
-    g_controlCacheQueue.erase(g_controlCacheQueue.begin());
-    return true;
+static bool popControlCacheTitle(ControlRequest& out, uint64_t& timeout) {
+    std::lock_guard<std::mutex> lock(g_controlCacheQueueMutex);
+    const auto now = armGetSystemTick();
+    timeout = UINT64_MAX;
+    for (auto it = g_controlCacheQueue.begin(); it != g_controlCacheQueue.end(); ++it) {
+        if (it->readyAt <= now) {
+            out = *it;
+            g_controlCacheQueue.erase(it);
+            return true;
+        }
+        const uint64_t waitNs = armTicksToNs(it->readyAt - now);
+        timeout = std::min(timeout, waitNs);
+    }
+    return false;
 }
 
 // Last catalog bytes successfully published to kAppCatalogPath. Record-update
@@ -809,13 +839,12 @@ static bool seedCatalogFromDisk() {
             s.meta.present = true;
             s.meta.startupUserAccount = eh.startup_user_account;
             s.meta.startupUserAccountOption = eh.startup_user_account_option;
-            char fallbackName[17] = {};
-            std::snprintf(fallbackName, sizeof(fallbackName), "%016lX",
-                          static_cast<unsigned long>(eh.title_id));
             std::string name(bytes.data() + pos, eh.name_len);
-            if (name != fallbackName)
+            if (!switchu::catalog::missingName(name, eh.title_id)
+                && switchu::control_cache::isValidUtf8(name.c_str(), name.size() + 1)) {
                 s.meta.name = std::move(name);
-            seeds.push_back(std::move(s));
+                seeds.push_back(std::move(s));
+            }
         }
         pos += payload;
     }
@@ -989,6 +1018,11 @@ static void purgeRemovedControlCache(
         if (stillInstalled)
             continue;
 
+        {
+            std::lock_guard<std::mutex> lock(g_controlCacheQueueMutex);
+            g_controlCacheQueue.erase(std::remove_if(g_controlCacheQueue.begin(), g_controlCacheQueue.end(),
+                [tid](const auto& q) { return q.id == tid; }), g_controlCacheQueue.end());
+        }
         invalidateControlMeta(tid);
         if (switchu::control_cache::remove(tid))
             ++purged;
@@ -1039,6 +1073,41 @@ static bool beginCatalogRebuild(const char* reason, CatalogRebuildCtx& ctx) {
     return true;
 }
 
+static void appendCatalogTitle(uint64_t tid, uint32_t flags, bool allowDisk) {
+    DaemonAppCatalogEntry ent;
+    ent.titleId = tid;
+    ent.viewFlags = flags;
+    char fallbackName[17] = {};
+    std::snprintf(fallbackName, sizeof(fallbackName), "%016lX",
+                  static_cast<unsigned long>(tid));
+    ent.name = fallbackName;
+
+    const CachedControlMeta meta = lookupControlMeta(tid, allowDisk);
+    if (meta.present) {
+        if (!meta.name.empty())
+            ent.name = meta.name;
+        ent.startupUserAccount = meta.startupUserAccount;
+        ent.startupUserAccountOption = meta.startupUserAccountOption;
+        ent.startupUserKnown = true;
+    }
+    g_appCatalog.push_back(std::move(ent));
+}
+
+// Main thread only. Publish the completed names before notifying HOME.
+// Reuse the existing record list, flags and RAM metadata without another
+// round of application-service queries or a scan of every .meta file.
+static void publishResolvedNames() {
+    if (!g_lastRecordSnapshotValid || g_lastRecordCount <= 0)
+        return;
+    g_appCatalog.clear();
+    g_appCatalog.reserve(g_lastRecordCount);
+    for (s32 i = 0; i < g_lastRecordCount; ++i)
+        appendCatalogTitle(g_lastRecordTids[i], g_lastViewFlags[i], false);
+    writeAppCatalogFile();
+    g_appCatalog.clear();
+    g_appCatalog.shrink_to_fit();
+}
+
 static bool finishCatalogRebuild(CatalogRebuildCtx& ctx, bool* outChanged) {
     const char* reason = ctx.reason;
     const uint64_t rebuildStartedAt = ctx.startedAt;
@@ -1056,23 +1125,7 @@ static bool finishCatalogRebuild(CatalogRebuildCtx& ctx, bool* outChanged) {
     // cold start reopens one .meta file per installed title.
     for (s32 i = 0; i < count; ++i) {
         const uint64_t tid = records[i].id;
-        DaemonAppCatalogEntry ent;
-        ent.titleId = tid;
-        ent.viewFlags = views[i].flags;
-        char fallbackName[17] = {};
-        std::snprintf(fallbackName, sizeof(fallbackName), "%016lX",
-                      static_cast<unsigned long>(tid));
-        ent.name = fallbackName;
-
-        const CachedControlMeta meta = lookupControlMeta(tid);
-        if (meta.present) {
-            if (!meta.name.empty())
-                ent.name = meta.name;
-            ent.startupUserAccount = meta.startupUserAccount;
-            ent.startupUserAccountOption = meta.startupUserAccountOption;
-            ent.startupUserKnown = true;
-        }
-        g_appCatalog.push_back(std::move(ent));
+        appendCatalogTitle(tid, views[i].flags, true);
     }
     const unsigned long metaDoneMs = elapsedMsSince(rebuildStartedAt);
 
@@ -3680,9 +3733,10 @@ static void mainLoop() {
             }
         }
     }
-    if (g_controlCacheRefreshPending.load() && !controlCacheHoldActive() &&
-        g_controlCacheRefreshPending.exchange(false)) {
+    if (g_controlCacheRefreshPending.load() && !controlCacheHoldActive()
+        && !shouldDeferCatalogRebuild() && g_controlCacheRefreshPending.exchange(false)) {
         g_controlCacheHoldStartTick.store(0);
+        publishResolvedNames();
         if (daemon::menu_la::isActive())
             pushNotification(smi::MenuMessage::AppRecordsChanged);
         else
@@ -4215,13 +4269,14 @@ static void controlCacheThreadFunc(void* arg) {
             continue;
         }
 
-        uint64_t titleId = 0;
-        if (!popControlCacheTitle(titleId)) {
-            waitSingle(waiterForUEvent(&g_controlCacheWakeEvent), UINT64_MAX);
+        ControlRequest request{};
+        uint64_t timeout;
+        if (!popControlCacheTitle(request, timeout)) {
+            waitSingle(waiterForUEvent(&g_controlCacheWakeEvent), timeout);
             continue;
         }
-
-        if (titleId == 0 || switchu::control_cache::hasMeta(titleId))
+        const auto titleId = request.id;
+        if (titleId == 0 || !lookupControlMeta(titleId).name.empty())
             continue;
 
         auto* controlData = new NsApplicationControlData();
@@ -4268,6 +4323,7 @@ static void controlCacheThreadFunc(void* arg) {
             delete alternate;
         }
         const uint64_t elapsedMs = armTicksToNs(armGetSystemTick() - startTick) / 1'000'000ULL;
+        bool resolved = false;
         if (R_SUCCEEDED(rc) && controlSize >= sizeof(NacpStruct)) {
             const bool ok = switchu::control_cache::writeFromControlData(
                 titleId,
@@ -4278,8 +4334,12 @@ static void controlCacheThreadFunc(void* arg) {
                                   controlSize,
                                   static_cast<unsigned long>(elapsedMs),
                                   ok ? 1 : 0);
-            if (ok) {
-                invalidateControlMeta(titleId);
+            // Icon writes may fail independently of the metadata file.
+            // Re-read this one title here, never on the handoff thread.
+            invalidateControlMeta(titleId);
+            const auto completed = lookupControlMeta(titleId);
+            resolved = !completed.name.empty();
+            if (completed.present && (resolved || request.retries == 0)) {
                 if (!g_controlCacheRefreshPending.exchange(true))
                     g_controlCacheHoldStartTick.store(armGetSystemTick());
                 ueventSignal(&g_mainWakeEvent);
@@ -4293,6 +4353,7 @@ static void controlCacheThreadFunc(void* arg) {
         }
 
         delete controlData;
+        if (!resolved) retryControlRequest(request);
         svcSleepThread(10'000'000ULL);
     }
 

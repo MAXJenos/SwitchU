@@ -171,7 +171,8 @@ bool save(const LeaveFrameSession& session,
     return saveToPath(kPath, session, rgba, width, height);
 }
 
-bool loadFromPath(const char* path, LeaveFrameSession& session, LeaveFrameImage& image) {
+static bool loadFromPath(const char* path, LeaveFrameSession& session, LeaveFrameImage& image,
+                         std::uint64_t requiredTitleId) {
     session = {};
     image = {};
     if (!path)
@@ -182,7 +183,8 @@ bool loadFromPath(const char* path, LeaveFrameSession& session, LeaveFrameImage&
         return false;
 
     Header header{};
-    if (!readHeader(in, header))
+    if (!readHeader(in, header)
+        || (requiredTitleId != 0 && header.focusTitleId != requiredTitleId))
         return false;
 
     const std::size_t bytes = static_cast<std::size_t>(header.width)
@@ -208,7 +210,16 @@ bool loadFromPath(const char* path, LeaveFrameSession& session, LeaveFrameImage&
 }
 
 bool load(LeaveFrameSession& session, LeaveFrameImage& image) {
-    return loadFromPath(kPath, session, image);
+    return loadFromPath(kPath, session, image, 0);
+}
+
+bool loadLock(std::uint64_t suspendedTitleId, LeaveFrameImage& image) {
+    if (!suspendedTitleId) {
+        image = {};
+        return false;
+    }
+    LeaveFrameSession session;
+    return loadFromPath(kLockPath, session, image, suspendedTitleId);
 }
 
 bool loadSessionOnly(LeaveFrameSession& session) {

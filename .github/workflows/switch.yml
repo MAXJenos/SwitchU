@@ -109,6 +109,12 @@ jobs:
           g++ -std=c++20 -O2 -pthread -Itests/host -Iprojects/menu/src tests/return_snapshot_test.cpp projects/menu/src/core/ReturnSnapshot.cpp -lz -o /tmp/check_snapshot
           (cd "$(mktemp -d)" && timeout 30 /tmp/check_snapshot)
 
+      - name: Test installed names and lock frame identity
+        shell: bash
+        run: |
+          g++ -std=c++20 -O2 -Iprojects/common/include -Iprojects/menu/src tests/catalog_lock_test.cpp projects/menu/src/core/LeaveFrameCache.cpp -o /tmp/check_catalog_lock
+          (cd "$(mktemp -d)" && /tmp/check_catalog_lock)
+
       - name: Build SwitchU
         run: xmake -vD --root
 

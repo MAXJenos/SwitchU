@@ -56,7 +56,9 @@ void frostRgbaInPlace(std::uint8_t* rgba, int width, int height, int radius = 2)
 
 bool load(LeaveFrameSession& session, LeaveFrameImage& image);
 
-bool loadFromPath(const char* path, LeaveFrameSession& session, LeaveFrameImage& image);
+// Lock images contain a game's identity. Reject untagged and mismatched
+// frames before reading their pixel data. HOME session restore is separate.
+bool loadLock(std::uint64_t suspendedTitleId, LeaveFrameImage& image);
 
 bool loadSessionOnly(LeaveFrameSession& session);
 
